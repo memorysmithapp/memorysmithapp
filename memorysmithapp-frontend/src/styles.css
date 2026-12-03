@@ -7536,16 +7536,27 @@ button.attachment-thumb:focus-visible {
 .print-part .markdown :is(.code-block, pre) {
   background: none;
 }
+/* A block of code on paper scrolls nothing: its long lines wrap inside its
+   frame, and it can be cut between two pages. A box that scrolls is never cut,
+   so a block taller than what was left of a page went whole to the next one,
+   leaving its heading and an empty frame behind (#564). The paginator keeps a
+   block that fits on a page whole, and cuts a longer one between its lines
+   (`keepCodeLines`). */
+.print-part .markdown pre {
+  overflow: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 /* What is there for the screen and says nothing on paper. */
 .print-part :is(.remote-notice, .copy-action, .attachment-card-actions) {
   display: none;
 }
 /* A block is read whole, never half on one page and half on the next, and a
    heading is never the last line of a page. A table longer than a page is the
-   exception: it breaks between rows. */
+   exception: it breaks between rows; a block of code is kept whole or cut
+   between its lines by the paginator (#564). */
 .print-part
   :is(
-    pre,
     tr,
     figure,
     img,

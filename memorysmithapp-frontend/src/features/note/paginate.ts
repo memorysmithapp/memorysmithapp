@@ -313,20 +313,80 @@ export function keepTitleWithTable(overflow: Range): Range | undefined {
 /** The line under a figure, a table, a listing or an equation, as the renderer draws it (#175, #184). */
 const CAPTIONS = 'p.figure-caption, p.table-caption, p.listing-caption, p.equation-caption';
 
-/** How many lines of a code block cut across two pages go with its caption (#564). */
-export const LINES_WITH_CAPTION = 3;
+/**
+ * How many lines of a code block a page break leaves on either side of it
+ * (#564): at the foot of a page, and at the top of the next, with the caption.
+ */
+export const CODE_LINES_KEPT = 3;
 
-/** The attribute the copy laid into pages marks a captioned item with. */
-const CAPTIONED = 'data-captioned';
+/** The attribute each line of a code block carries in the copy laid into the pages: its index. */
+const CODE_LINE = 'data-code-line';
+
+/** The attribute a code block carries in the copy laid into the pages: how many lines it has. */
+const CODE_LINES = 'data-code-lines';
+
+/** A heading, which the paginator never leaves alone at the foot of a page. */
+const HEADING = /^H[1-6]$/;
+
+/** `Node.TEXT_NODE` and `Node.ELEMENT_NODE`, read without the DOM's globals. */
+const TEXT_NODE = 3;
+const ELEMENT_NODE = 1;
 
 /**
- * Marks, in the copy laid into the pages, every item a caption follows
- * (#564): the paginator lays a block before the next, so while an item
- * overflows its caption is not on the page yet to be found.
+ * Lays each line of every code block of the copy in an element of its own
+ * (#564), the highlighting of the line inside it and its newline at its end,
+ * so the text of the block is the same and a page breaks only between lines.
+ *
+ * Paged.js breaks inside a block by the text it reads on the page: it finds
+ * where the next page starts by looking up that text among the block's own,
+ * and it skips a run of blank text — the newline and indentation between two
+ * highlighted words — as it would between two paragraphs. In a block of code,
+ * where the same text repeats and the blank runs are lines, that lost lines
+ * and newlines. A line of its own is one element, laid or moved whole.
  */
-export function markCaptioned(content: ParentNode): void {
-  for (const caption of content.querySelectorAll(CAPTIONS)) {
-    caption.previousElementSibling?.setAttribute(CAPTIONED, '');
+export function splitCodeLines(content: ParentNode): void {
+  for (const pre of content.querySelectorAll('pre')) {
+    if (pre.querySelector('.mermaid-diagram') || pre.querySelector(`[${CODE_LINE}]`)) continue;
+    const code = pre.querySelector(':scope > code') ?? pre;
+    const document = pre.ownerDocument;
+    const lines: Element[] = [];
+    let line = document.createElement('span');
+    // The copies, in the current line, of the elements the text being laid is in.
+    let open: { readonly from: Element; readonly to: Element }[] = [];
+    const into = (path: readonly Element[]): Element => {
+      let kept = 0;
+      while (kept < open.length && kept < path.length && open[kept]?.from === path[kept]) kept++;
+      open = open.slice(0, kept);
+      for (const from of path.slice(kept)) {
+        const to = from.cloneNode(false) as Element;
+        (open[open.length - 1]?.to ?? line).append(to);
+        open.push({ from, to });
+      }
+      return open[open.length - 1]?.to ?? line;
+    };
+    const close = () => {
+      line.setAttribute(CODE_LINE, String(lines.length));
+      lines.push(line);
+      line = document.createElement('span');
+      open = [];
+    };
+    const visit = (node: Node, path: readonly Element[]): void => {
+      if (node.nodeType === TEXT_NODE) {
+        const parts = (node.textContent ?? '').split('\n');
+        parts.forEach((part, index) => {
+          const last = index === parts.length - 1;
+          const text = last ? part : `${part}\n`;
+          if (text) into(path).append(text);
+          if (!last) close();
+        });
+      } else if (node.nodeType === ELEMENT_NODE) {
+        for (const child of [...node.childNodes]) visit(child, [...path, node as Element]);
+      }
+    };
+    for (const child of [...code.childNodes]) visit(child, []);
+    if (line.hasChildNodes()) close();
+    code.replaceChildren(...lines);
+    pre.setAttribute(CODE_LINES, String(lines.length));
   }
 }
 
@@ -351,89 +411,116 @@ function outerBlock(element: Element): Element {
   return block.parentElement ? block : element;
 }
 
-/**
- * Where the last `lines` lines of a code block start, as a point in its text,
- * or null when it holds no more lines than that.
- */
-export function lastLinesStart(
-  code: Element,
-  lines: number,
-): { readonly node: Text; readonly offset: number } | null {
-  const starts: { node: Text; offset: number }[] = [];
-  const walker = code.ownerDocument.createTreeWalker(code, NodeFilter.SHOW_TEXT);
-  let last: Text | null = null;
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const text = node as Text;
-    last = text;
-    let index = text.data.indexOf('\n');
-    while (index !== -1) {
-      starts.push({ node: text, offset: index + 1 });
-      index = text.data.indexOf('\n', index + 1);
-    }
+/** A block with the headings right above it, which go where it goes. */
+function withHeadings(block: Element): Element {
+  let first = block;
+  while (first.previousElementSibling && HEADING.test(first.previousElementSibling.tagName)) {
+    first = first.previousElementSibling;
   }
-  // A newline that ends the code starts no line.
-  const end = starts[starts.length - 1];
-  if (end && last && end.node === last && end.offset === last.data.length) starts.pop();
-  return starts.length >= lines ? (starts[starts.length - lines] ?? null) : null;
+  return first;
+}
+
+/**
+ * Whether a block laid on a page is no taller than the page: what moving it
+ * whole needs. What overflows a page is laid in the columns beside it, so a
+ * block is as tall as its pieces in all of them.
+ */
+function fitsOnAPage(block: Element): boolean {
+  const area = block.closest('.pagedjs_page_content');
+  if (!area) return false;
+  let height = 0;
+  for (const piece of block.getClientRects()) height += piece.height;
+  return height <= area.getBoundingClientRect().height;
+}
+
+/** The lines of a code block laid on this page, in order. */
+function linesOf(code: Element | null): Element[] {
+  return code ? [...code.querySelectorAll(`[${CODE_LINE}]`)] : [];
+}
+
+/** The index of a line of a code block, as `splitCodeLines` numbered it. */
+function indexOf(line: Element | undefined): number {
+  return Number(line?.getAttribute(CODE_LINE) ?? -1);
+}
+
+/**
+ * The block a page break moves to the next page, with its headings: only
+ * when something stays above it, or the same break would only move along.
+ */
+function before(overflow: Range, block: Element): Range | undefined {
+  const moved = withHeadings(block);
+  if (!moved.previousElementSibling) return undefined;
+  const range = overflow.cloneRange();
+  range.setStartBefore(moved);
+  return range;
+}
+
+/**
+ * Where a page breaks inside a code block (#564). A block that starts on the
+ * page and fits on one goes whole to the next, as any block is read whole,
+ * and so does one that would leave fewer than `CODE_LINES_KEPT` lines at the
+ * foot of the page; the headings right above it go with it. A longer one is
+ * cut between two lines, never leaving fewer than `CODE_LINES_KEPT` for the
+ * next page, where its caption is.
+ */
+export function keepCodeLines(overflow: Range): Range | undefined {
+  let node: Node | null = overflow.startContainer;
+  if (node instanceof Element) node = node.childNodes[overflow.startOffset] ?? null;
+  const element = node instanceof Element ? node : (node?.parentElement ?? null);
+  const line = element?.closest(`[${CODE_LINE}]`);
+  const pre = line?.closest('pre');
+  if (!line || !pre) return undefined;
+  const lines = linesOf(pre);
+  const first = indexOf(lines[0]);
+  const at = indexOf(line);
+  const block = outerBlock(pre);
+  if (first === 0 && (at < CODE_LINES_KEPT || fitsOnAPage(block))) {
+    const moved = before(overflow, block);
+    if (moved) return moved;
+  }
+  // Fewer than `CODE_LINES_KEPT` lines would open the next page: the break
+  // moves up to where they start, if a line of the block stays above it.
+  const from = Number(pre.getAttribute(CODE_LINES) ?? 0) - CODE_LINES_KEPT;
+  const target = lines.find((each) => indexOf(each) === from);
+  if (!target || from >= at || from <= first) return undefined;
+  const range = overflow.cloneRange();
+  range.setStartBefore(target);
+  return range;
 }
 
 /**
  * Where a page breaks when it would open the next one with a caption (#564):
  * the caption goes with the end of its item. An item that starts on the page
- * goes whole to the next one with its caption — a figure, a diagram, an
- * equation, a code block or a table. One that opens the page, because it began
- * on an earlier one or fills a page, is cut: a code block leaves its last
- * lines to go with its caption, and a table its last row. An item that opens
- * its page and cannot be cut stays: moving it would only move the same break
- * along.
+ * and fits on one goes whole to the next with its caption, and the headings
+ * above it — a figure, a diagram, an equation, a code block or a table. A
+ * longer one is cut: a code block leaves its last `CODE_LINES_KEPT` lines to
+ * go with its caption, and a table its last row. An item that opens its page
+ * and cannot be cut stays: moving it would only move the same break along.
  */
 export function keepCaptionWithItem(overflow: Range): Range | undefined {
   const caption = captionAt(overflow);
-  if (!caption) return keepLinesWithCaption(overflow);
-  const item = caption.previousElementSibling;
-  if (!item) return undefined;
-  const range = overflow.cloneRange();
-  const moved = outerBlock(item);
-  if (moved.previousElementSibling) {
-    range.setStartBefore(moved);
-    return range;
+  const item = caption?.previousElementSibling;
+  if (!caption || !item) return undefined;
+  const block = outerBlock(item);
+  const code = item.matches('pre') ? item : item.querySelector(`pre:has([${CODE_LINE}])`);
+  const lines = linesOf(code);
+  if ((lines.length === 0 || indexOf(lines[0]) === 0) && fitsOnAPage(block)) {
+    const moved = before(overflow, block);
+    if (moved) return moved;
   }
-  const code =
-    item.matches('pre, .listing, .code-block') && !item.closest('.diagram-figure')
-      ? item.matches('pre')
-        ? item
-        : item.querySelector('pre')
-      : null;
-  const start = code ? lastLinesStart(code, LINES_WITH_CAPTION) : null;
-  if (start) {
-    range.setStart(start.node, start.offset);
+  const range = overflow.cloneRange();
+  const from = lines[lines.length - CODE_LINES_KEPT];
+  if (from && from !== lines[0]) {
+    range.setStartBefore(from);
     return range;
   }
   const rows = item.querySelectorAll('tbody tr');
   const lastRow = rows[rows.length - 1];
-  if (rows.length > 1 && lastRow) {
+  if (!code && rows.length > 1 && lastRow) {
     range.setStartBefore(lastRow);
     return range;
   }
   return undefined;
-}
-
-/**
- * Where a page breaks inside a captioned code block too near its end (#564):
- * fewer than its last `LINES_WITH_CAPTION` lines would go to the next page
- * with the caption, so the break moves up to where they start.
- */
-function keepLinesWithCaption(overflow: Range): Range | undefined {
-  const start = overflow.startContainer;
-  const pre = (start instanceof Element ? start : start.parentElement)?.closest('pre');
-  // The caption is not laid yet while the code block overflows: the copy
-  // marked the items it follows before the lay-out (`markCaptioned`).
-  if (!pre?.closest(`[${CAPTIONED}]`) || pre.closest('.diagram-figure')) return undefined;
-  const lines = lastLinesStart(pre, LINES_WITH_CAPTION);
-  if (!lines || overflow.comparePoint(lines.node, lines.offset) >= 0) return undefined;
-  const range = overflow.cloneRange();
-  range.setStart(lines.node, lines.offset);
-  return range;
 }
 
 let handlersRegistered = false;
@@ -460,12 +547,15 @@ export function paginate(
       registerHandlers: (...handlers: unknown[]) => void;
     };
     if (!handlersRegistered) {
-      // A table's title never ends a page above the table's rows (#537), and
-      // a caption never opens a page apart from its item (#564).
+      // A table's title never ends a page above the table's rows (#537), a
+      // caption never opens a page apart from its item, and a code block is
+      // cut only between its lines, keeping some on either side (#564).
       class KeepTogether extends Handler {
         onOverflow(overflow: Range | undefined): Range | undefined {
           return overflow
-            ? (keepTitleWithTable(overflow) ?? keepCaptionWithItem(overflow))
+            ? (keepTitleWithTable(overflow) ??
+                keepCaptionWithItem(overflow) ??
+                keepCodeLines(overflow))
             : undefined;
         }
       }
@@ -479,7 +569,7 @@ export function paginate(
     for (const part of source.children) content.appendChild(part.cloneNode(true));
     separateIds(content);
     hangContents(source, content);
-    markCaptioned(content);
+    splitCodeLines(content);
 
     const previewer = new Previewer();
     laid = previewer;
