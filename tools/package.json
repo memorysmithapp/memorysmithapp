@@ -3,7 +3,7 @@
   "version": "0.25.0",
   "private": true,
   "type": "module",
-  "description": "The tools that operate and evaluate MemorySmith from outside: onboarding, product-data maintenance, the functional suite and the agent evaluation.",
+  "description": "The tools that operate and evaluate MemorySmith from outside: onboarding, product-data maintenance, reports of cost and use, the functional suite and the agent evaluation.",
   "scripts": {
     "cli": "tsx cli.ts",
     "typecheck": "tsc --noEmit",
@@ -12,10 +12,13 @@
   "dependencies": {
     "@aws-sdk/client-cloudformation": "^3.1165.0",
     "@aws-sdk/client-cognito-identity-provider": "^3.1165.0",
+    "@aws-sdk/client-cost-explorer": "^3.1165.0",
+    "@aws-sdk/client-dynamodb": "^3.1165.0",
     "@aws-sdk/client-lambda": "^3.1165.0",
     "@aws-sdk/client-s3": "^3.1165.0",
     "@aws-sdk/client-sfn": "^3.1165.0",
     "@aws-sdk/client-sts": "^3.1165.0",
+    "@aws-sdk/util-dynamodb": "^3.996.9",
     "@memorysmithapp/contracts": "workspace:*"
   },
   "devDependencies": {

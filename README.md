@@ -21,7 +21,7 @@ A pnpm monorepo of three projects, deployed together to AWS, and the tools that 
 | [`memorysmithapp-backend`](memorysmithapp-backend) | Six bounded contexts (access, knowledge, discovery, audit, agent, portability), the shared kernel and the contracts, in TypeScript |
 | [`memorysmithapp-frontend`](memorysmithapp-frontend) | The web interface, in React |
 | [`memorysmithapp-infra`](memorysmithapp-infra) | All of the infrastructure in AWS CDK, and the commands that deliver it |
-| [`tools`](tools) | `pnpm tools`: onboarding, product-data maintenance, the functional suite and the agent evaluation |
+| [`tools`](tools) | `pnpm tools`: onboarding, product-data maintenance, reports of cost and use, the functional suite and the agent evaluation |
 
 ## Run it locally
 

@@ -273,10 +273,12 @@ What operates and evaluates the product runs from the root with `pnpm tools <com
 | `data migrate-slots [--apply]` | Rebuilds the Guidance and the Templates written before they had a life of their own |
 | `data forget-model-versions [--apply]` | Invokes the function `mv-forget-model-versions`, which deletes the versions notebook models kept before they were read as they stand, as their owner deleting them would, says the catalog entries again without them, and answers what it found and deleted ([ADR-028](#adr-028-a-notebook-model-is-read-where-it-is-and-keeps-no-copy-of-itself)) |
 | `data discard-file-requests [--apply]` | Invokes the function `mv-forget-model-versions` with `job: "discard-file-requests"`, which discards the file requests and the inline uploads left open when `request_file` and the inline transport were retired: the records, the parts by their revision and the room they reserved (#469, #468) |
+| `report costs [--month YYYY-MM] [--months N]` | Reads Cost Explorer for the account of the credentials, by `app:environment`, by `app:project` (the site on a line of its own) and by service, and divides what production and the untagged share cost by the accounts of the environment and by those that wrote or refreshed a connector in the month; it says how many requests it made, at US$ 0.01 each |
+| `report subscriptions` | One row per account of the pool: whether its temporary password was replaced, its last change, its last activity (the latest authored event of the trail or connector refresh, since reads are not recorded), its writes and the clients they came through, its subscription, and how many notebooks it owns and was shared; it reads the keys of the notebooks and never a name, a payload or a note |
 | `functional` | The Playwright suites against staging; never production |
 | `agent-eval` | A round of the agent evaluation against staging; never production |
 
-Without `--apply`, a maintenance job only reports.
+Without `--apply`, a maintenance job only reports. The reports write nothing, anywhere: every AWS call they make reads (`tools/test/reports.test.ts`).
 
 ### 5.5 Observability
 
