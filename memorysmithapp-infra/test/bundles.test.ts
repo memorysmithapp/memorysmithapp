@@ -52,7 +52,7 @@ describe('every function, bundled as it is deployed', () => {
         bundle: true,
         platform: 'node',
         format: 'esm',
-        target: 'node22',
+        target: 'node24',
         outfile,
         banner: { js: LAMBDA_BANNER },
         // As the agent stack declares it: Mermaid is never loaded there (#291).

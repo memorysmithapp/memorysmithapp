@@ -695,7 +695,7 @@ export class ApiStack extends Stack {
     const chromium = new LayerVersion(this, 'Chromium', {
       code: Code.fromAsset(chromiumBinaries),
       compatibleArchitectures: [Architecture.X86_64],
-      compatibleRuntimes: [Runtime.NODEJS_22_X],
+      compatibleRuntimes: [Runtime.NODEJS_24_X],
       description: 'The compressed Chromium the renderer of prints opens pages in.',
     });
 

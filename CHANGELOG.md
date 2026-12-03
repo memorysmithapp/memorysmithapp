@@ -15,6 +15,10 @@ issues each entry cites.
 
 - **The operator reads what the account costs and who uses an environment.** `pnpm tools report costs` gives the month's bill split by environment, by project, with the website on a line of its own, and by service, and what production costs per account and per active person. `pnpm tools report subscriptions` lists every account with whether it ever replaced its temporary password, its last activity, how much it wrote and through which AI tools, its subscription, and how many notebooks it owns and was shared, never their names. Both only read (#580).
 
+### Changed
+
+- **MemorySmith runs on Node.js 24.** Every function of the product moves off Node.js 22, which AWS stops supporting on 2027-05-30, so it keeps receiving security patches and can keep being delivered; prints and previews of notes are drawn on the new runtime too (#579).
+
 ### Fixed
 
 - **The button that follows a failed sign-in looks like every other.** When the provider's return fails, *Try again* is a primary button of the product, no longer the browser's grey one (#575).
