@@ -278,9 +278,13 @@
     "contentsHeadings": "Contents",
     "contentsFigures": "Figures",
     "contentsTables": "Tables",
+    "contentsListings": "Listings",
+    "contentsEquations": "Equations",
     "contentsAttachments": "Attachments",
     "figureNumber": "Figure {{number}}",
-    "tableNumber": "Table {{number}}"
+    "tableNumber": "Table {{number}}",
+    "listingNumber": "Listing {{number}}",
+    "equationNumber": "Equation {{number}}"
   },
   "print": {
     "short": "Generate PDF",
@@ -381,6 +385,8 @@
       "headings": "Headings",
       "figures": "Figures",
       "tables": "Tables",
+      "listings": "Listings",
+      "equations": "Equations",
       "attachments": "Attachments"
     },
     "contentsDepth": "Heading levels",

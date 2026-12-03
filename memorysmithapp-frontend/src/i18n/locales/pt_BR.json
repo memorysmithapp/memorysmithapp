@@ -278,9 +278,13 @@
     "contentsHeadings": "Sumário",
     "contentsFigures": "Figuras",
     "contentsTables": "Tabelas",
+    "contentsListings": "Códigos",
+    "contentsEquations": "Equações",
     "contentsAttachments": "Anexos",
     "figureNumber": "Figura {{number}}",
-    "tableNumber": "Tabela {{number}}"
+    "tableNumber": "Tabela {{number}}",
+    "listingNumber": "Código {{number}}",
+    "equationNumber": "Equação {{number}}"
   },
   "print": {
     "short": "Gerar PDF",
@@ -381,6 +385,8 @@
       "headings": "Títulos",
       "figures": "Figuras",
       "tables": "Tabelas",
+      "listings": "Códigos",
+      "equations": "Equações",
       "attachments": "Anexos"
     },
     "contentsDepth": "Níveis de títulos",

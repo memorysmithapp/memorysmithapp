@@ -94,8 +94,18 @@ export const notebookPropertiesSchema = z.preprocess(
 
 export type NotebookProperties = z.infer<typeof notebookPropertiesSchema>;
 
-/** The lists a contents draws, and the options of each (§7.17). */
-export const CONTENTS_LISTS = ['headings', 'figures', 'tables', 'attachments'] as const;
+/**
+ * The lists a contents draws, and the options of each (§7.17): the listings
+ * and the equations since memorysmithapp-markdown 0.14 (#564).
+ */
+export const CONTENTS_LISTS = [
+  'headings',
+  'figures',
+  'tables',
+  'listings',
+  'equations',
+  'attachments',
+] as const;
 const contentsListSchema = z
   .object({
     title: titleSchema.optional(),
@@ -109,6 +119,8 @@ const contentsLayerShape = {
   headings: contentsListSchema.optional(),
   figures: contentsListSchema.optional(),
   tables: contentsListSchema.optional(),
+  listings: contentsListSchema.optional(),
+  equations: contentsListSchema.optional(),
   attachments: contentsListSchema.optional(),
   place: z.enum(PROPERTIES_PLACES).optional(),
 };

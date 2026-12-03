@@ -81,11 +81,17 @@ export const FORMATTING_USES: Readonly<Record<string, string>> = {
   image: 'A figure the text refers to, with a description of what it shows',
   'image-dimensions': 'A figure that has to fit: its width, or its width and height',
   'contents-block':
-    'A long note read by its sections, or printed with the page of each heading, figure and table; a notebook whose every note needs one sets it in its style instead',
+    'A long note read by its sections, or printed with the page of each heading, figure, table, listing and equation; a notebook whose every note needs one sets it in its style instead',
   'properties-block':
     "A note whose properties are drawn apart from the notebook's choice: only some keys, under a title of their own, or at its end as a colophon",
   'table-caption':
     'A table cited by its title, listed in a contents and printed above its appendix',
+  'figure-caption':
+    'An image or a diagram cited by its caption and listed among the figures of a contents; write the keyword, never a number',
+  'listing-caption':
+    'A code block cited by its caption and listed among the listings of a contents; write the keyword, never a number',
+  'equation-caption':
+    'A formula on a line of its own cited by its caption and listed among the equations of a contents; write the keyword, never a number',
 };
 
 /**
@@ -278,7 +284,8 @@ reader, and state each convention once.
 - **How its notes look is the notebook's style**, not the guidance: the face,
   the alignment of headings, text and tables, whether the headings are numbered
   1, 1.1, 1.2, which properties every note shows and where, the contents every
-  note carries, and how a note prints — which way the page lies, how wide tables
+  note carries (its headings, figures, tables, listings, equations and
+  attachments, each list on its own), and how a note prints — which way the page lies, how wide tables
   fit. When the person says how the notes should look or print, set it once with
   \`set_style\`, and keep a \`:::{style}\` block for the one passage of a note
   that differs. Never write numbers into the headings of a guidance or a
@@ -765,6 +772,16 @@ every note, is asking for \`set_style\` (\`numbering\`, \`contents\`); a content
 in one note is a \`contents\` block, which follows the note as its headings
 change, where a list of links goes stale with the first one renamed. A heading
 named for what it is keeps its name: \`## Article 75\`, \`## Fase 2\`.
+
+**The same holds for captions.** A table, a figure (an image or a \`mermaid\`
+diagram), a listing (a code block) and an equation (a \`$$\` block) are captioned
+by the paragraph after them, after a blank line, that starts with its keyword:
+\`Table:\`, \`Figure:\`, \`Listing:\` or \`Equation:\`. Write the keyword and the
+words, never \`Figure 3 —\` or any number: the page numbers each kind in its own
+sequence, draws the caption under its item and lists it in a contents, so a
+number you write goes stale with the next item added above it. A contents of the
+notebook's style lists \`listings\` and \`equations\` as it lists \`figures\` and
+\`tables\`.
 
 The notes already written with numbers in their headings, or with a contents by
 hand, stay as they are until the person changes them: never strip those numbers

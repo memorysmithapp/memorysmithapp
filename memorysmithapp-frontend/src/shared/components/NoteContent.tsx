@@ -195,13 +195,18 @@ export function noteStrings(t: TFunction, locale: string): NoteStrings {
             ? t('note.tableNumbered', { number: markdownTable })
             : t('note.tableNamed', { table }),
       }),
-    // A contents' lists, and a figure and a table by their number (§7.17, #521).
+    // A contents' lists, and a figure, a table, a listing and an equation by
+    // their number (§7.17, #521, #564).
     contentsHeadings: t('note.contentsHeadings'),
     contentsFigures: t('note.contentsFigures'),
     contentsTables: t('note.contentsTables'),
+    contentsListings: t('note.contentsListings'),
+    contentsEquations: t('note.contentsEquations'),
     contentsAttachments: t('note.contentsAttachments'),
     figureNumber: (number) => t('note.figureNumber', { number }),
     tableNumber: (number) => t('note.tableNumber', { number }),
+    listingNumber: (number) => t('note.listingNumber', { number }),
+    equationNumber: (number) => t('note.equationNumber', { number }),
     tableEmpty: t('note.tableEmpty'),
     tableSortBy: (column) => t('note.tableSortBy', { column }),
     tableProblem: (code, table) => t(`note.tableProblem.${code}`, { table: table ?? '' }),
