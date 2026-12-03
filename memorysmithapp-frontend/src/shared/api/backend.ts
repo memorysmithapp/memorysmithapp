@@ -70,6 +70,7 @@ import type {
   PublicModelContentsDto,
   PublicModelHistoryDto,
   NotebookModelDto,
+  WorkSessionDto,
 } from '@memorysmithapp/contracts';
 import type {
   FolderNode,
@@ -209,6 +210,15 @@ export async function getModelContents(notebookId: string): Promise<ModelContent
 /** The history of a notebook as its overview shows it, from its creation (#446). */
 export async function getNotebookHistory(notebookId: string): Promise<NotebookHistoryDto> {
   return request<NotebookHistoryDto>(`/audit/notebooks/${notebookId}/history`);
+}
+
+/** The Work sessions that touched a notebook, the newest first (#577, RN-KNW-103). */
+export async function getNotebookWorkSessions(
+  notebookId: string,
+): Promise<{ sessions: WorkSessionDto[] }> {
+  return request<{ sessions: WorkSessionDto[] }>(
+    `/knowledge/notebooks/${notebookId}/work-sessions`,
+  );
 }
 
 export async function getModelHistory(notebookId: string): Promise<ModelHistoryDto> {

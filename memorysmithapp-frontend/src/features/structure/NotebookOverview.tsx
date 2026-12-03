@@ -56,6 +56,7 @@ import { RenameNotebookDialog } from './RenameNotebook';
 import type { NotebookOutletContext } from './NotebookLayout';
 import { authorLabel, byAgent } from './note-author';
 import { useNotebookId } from './route-ids';
+import { NotebookWorkSessions } from './WorkSessions';
 
 /** How many notes "Changed lately" lists, and how many of each kind of loose end. */
 /** The notes changed last that the overview lists, scrolled in its tab (#447). */
@@ -90,7 +91,7 @@ function countTemplates(folders: FolderNode[]): number {
  */
 /** The lists of the overview, one tab each, ten rows a page (#447). */
 const OVERVIEW_PAGE = 10;
-const OVERVIEW_TABS = ['lately', 'pending', 'orphans', 'history'] as const;
+const OVERVIEW_TABS = ['lately', 'pending', 'orphans', 'history', 'sessions'] as const;
 type OverviewTab = (typeof OVERVIEW_TABS)[number];
 
 /**
@@ -324,6 +325,13 @@ export function NotebookOverview() {
                 shortLabel: t('overview.historyShort'),
                 hint: t('overview.historyHint'),
               },
+              // The Work sessions of the agents that wrote here (#577).
+              {
+                key: 'sessions',
+                label: t('overview.sessionsTitle'),
+                shortLabel: t('overview.sessionsShort'),
+                hint: t('overview.sessionsHint'),
+              },
             ]}
           />
           <div
@@ -390,6 +398,9 @@ export function NotebookOverview() {
               )
             ) : null}
             {tab === 'history' ? <NotebookHistory notebookId={notebookId} /> : null}
+            {tab === 'sessions' ? (
+              <NotebookWorkSessions notebookId={notebookId} pageSize={OVERVIEW_PAGE} />
+            ) : null}
           </div>
         </section>
       </article>

@@ -496,6 +496,9 @@ export {
   createNotebook,
 } from './backend';
 
+// The Work sessions of the agents that wrote in a notebook (#577).
+export { getNotebookWorkSessions } from './backend';
+
 // What Discovery says of a notebook as a whole: its orphans and pending links
 // for its overview (#417), and what each note declares for a folder (#416).
 export { getFacetsById, getNoteFacets, getNotebookGraph, getNotebookHealth } from './backend';

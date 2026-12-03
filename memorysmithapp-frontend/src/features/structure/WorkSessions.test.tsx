@@ -1,0 +1,98 @@
+// @vitest-environment happy-dom
+/**
+ * The Work sessions of a notebook, a tab of its overview (#577, RN-KNW-103):
+ * each session with how it stands, the agent and the person, every intent with
+ * its steps done and pending, and what it ran, in both languages.
+ */
+
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { WorkSessionDto } from '@memorysmithapp/contracts';
+import i18n from '../../i18n';
+import { NotebookWorkSessions } from './WorkSessions';
+
+const PARTIAL: WorkSessionDto = {
+  sessionId: '01JBQ2X0000000000000000WS1',
+  status: 'closed',
+  userId: 'u-ana',
+  agent: { clientId: 'https://claude.ai/mcp', clientName: 'Claude' },
+  intents: [
+    {
+      kind: 'keep-files',
+      description: 'Keep the photo of the whiteboard',
+      notebooks: ['01JBQ2X00000000000000000V1'],
+      releases: ['keep_file'],
+      steps: [
+        { id: 'read-skill', does: 'Read the skill keep-files', done: true },
+        { id: 'upload', does: 'Upload the file', done: true },
+        { id: 'reference', does: 'Write the note that references the file', done: false },
+      ],
+      ran: ['keep_file'],
+      addedAt: '2026-12-03T10:00:00.000Z',
+    },
+  ],
+  reads: [],
+  startedAt: '2026-12-03T10:00:00.000Z',
+  lastCallAt: '2026-12-03T10:05:00.000Z',
+  expiresAt: '2026-12-03T12:05:00.000Z',
+  finishedAt: '2026-12-03T10:06:00.000Z',
+  result: 'partial',
+  summary: 'Kept the photo; the note is still to write.',
+  pending: [],
+};
+
+vi.mock('../../shared/api/source', () => ({
+  getNotebookWorkSessions: vi.fn(async () => ({ sessions: [PARTIAL] })),
+}));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+afterEach(async () => {
+  document.body.innerHTML = '';
+  await i18n.changeLanguage('en_US');
+});
+
+async function rendered(language: string): Promise<string> {
+  await i18n.changeLanguage(language);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <NotebookWorkSessions notebookId="01JBQ2X00000000000000000V1" pageSize={10} />
+      </QueryClientProvider>,
+    );
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const text = host.textContent ?? '';
+  act(() => root.unmount());
+  return text;
+}
+
+describe('the Work sessions of a notebook', () => {
+  it('shows how a session ended, who worked, its steps and what it ran', async () => {
+    const text = await rendered('en_US');
+    expect(text).toContain('Partial');
+    expect(text).toContain('Claude for a person');
+    expect(text).toContain('2 of 3 steps done');
+    expect(text).toContain('Keep files');
+    expect(text).toContain('Keep the photo of the whiteboard');
+    expect(text).toContain('Read the skill keep-files');
+    expect(text).toContain('Pending: Write the note that shows the file');
+    expect(text).toContain('Ran: keep_file');
+  });
+
+  it('in Portuguese, with no key left unsaid', async () => {
+    const text = await rendered('pt_BR');
+    expect(text).toContain('Parcial');
+    expect(text).toContain('Guardar arquivos');
+    expect(text).toContain('Pendente: Escrever a nota que mostra o arquivo');
+    expect(text).not.toMatch(/workSessions\./);
+  });
+});

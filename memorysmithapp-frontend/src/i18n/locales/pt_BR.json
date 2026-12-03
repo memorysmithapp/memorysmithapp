@@ -1713,7 +1713,10 @@
     "orphansShort": "Órfãs",
     "historyShort": "Histórico",
     "historyTitle": "Histórico",
-    "orphansHint": "Notas para as quais nenhuma outra nota aponta."
+    "orphansHint": "Notas para as quais nenhuma outra nota aponta.",
+    "sessionsTitle": "Sessões de trabalho",
+    "sessionsShort": "Sessões",
+    "sessionsHint": "O que cada agente declarou antes de escrever aqui, os passos que fez e os que deixou, e como terminou."
   },
   "noteAuthor": {
     "you": "você",
@@ -1739,5 +1742,47 @@
       "by": "De quem é"
     },
     "yours": "Seu"
+  },
+  "workSessions": {
+    "label": "Sessão de trabalho",
+    "failed": "Não foi possível ler as sessões de trabalho.",
+    "none": "Nenhum agente trabalhou neste caderno em uma sessão de trabalho ainda.",
+    "who": "{{agent}} por {{person}}",
+    "steps_one": "{{done}} de {{count}} passo feito",
+    "steps_other": "{{done}} de {{count}} passos feitos",
+    "stepDone": "Feito: ",
+    "stepPending": "Pendente: ",
+    "ran": "Executou: {{operations}}",
+    "ranNothing": "Não executou nada",
+    "state": {
+      "open": "Aberta",
+      "done": "Concluída",
+      "partial": "Parcial",
+      "given-up": "Desistida",
+      "abandoned": "Abandonada"
+    },
+    "kind": {
+      "design-notebook": "Desenhar o caderno",
+      "write-notes": "Escrever notas",
+      "keep-files": "Guardar arquivos",
+      "keep-tables": "Manter tabelas",
+      "build-dashboards": "Montar painéis",
+      "derive-model": "Derivar um modelo de caderno"
+    },
+    "step": {
+      "read-skill": "Ler a skill {{skill}}",
+      "read-context": "Ler o contexto do caderno",
+      "upload": "Enviar o arquivo",
+      "finish": "Concluir o envio",
+      "reference": "Escrever a nota que mostra o arquivo"
+    },
+    "write": {
+      "design-notebook": "Dar forma ao caderno",
+      "write-notes": "Escrever as notas",
+      "keep-files": "Guardar o arquivo",
+      "keep-tables": "Escrever as tabelas",
+      "build-dashboards": "Escrever o painel",
+      "derive-model": "Declarar, publicar ou retirar o modelo de caderno"
+    }
   }
 }

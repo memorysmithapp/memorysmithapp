@@ -96,6 +96,7 @@ export const queryKeys = {
   modelHistory: (notebookId: string) => ['model-history', notebookId] as const,
   /** The history of a notebook, on its overview (#446). */
   notebookHistory: (notebookId: string) => ['notebook-history', notebookId] as const,
+  notebookWorkSessions: (notebookId: string) => ['notebook-work-sessions', notebookId] as const,
   /** The community catalog (#360): a search, a published model, what it holds and its history. */
   catalog: (text: string, language: string | null) => ['catalog', text, language] as const,
   catalogModel: (publicId: string) => ['catalog-model', publicId] as const,

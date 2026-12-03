@@ -8239,6 +8239,63 @@ button.attachment-thumb:focus-visible {
   }
 }
 
+/* The Work sessions of a notebook (#577): one card each, how it stands, who
+   worked, and every intent with its steps done and pending. */
+.work-session {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 18px;
+}
+.work-session-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.work-session-when,
+.work-session-steps,
+.work-session-ran {
+  color: var(--text-soft);
+  font-size: var(--text-2xs);
+}
+.work-session-state.is-open {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.work-session-state.is-partial,
+.work-session-state.is-abandoned {
+  color: var(--danger);
+}
+.work-session-summary {
+  margin: 0;
+}
+.work-session-intents {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding-left: 1.25rem;
+}
+.work-session-intent-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0;
+}
+.work-session-checklist {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+  font-size: var(--text-xs);
+}
+.work-session-checklist .is-pending {
+  color: var(--text-soft);
+}
+.work-session-ran {
+  margin: 0;
+}
+
 /* The grid of a Table's rows (#491): its columns fixed from the first answer,
    so no page and no order moves them; a cell of one line, a longer value
    ending in an ellipsis, which the row's dialog shows whole; rows that fill a

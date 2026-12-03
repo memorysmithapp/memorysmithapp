@@ -1710,7 +1710,10 @@
     "orphansShort": "Orphans",
     "historyShort": "History",
     "historyTitle": "History",
-    "orphansHint": "Notes no other note links to."
+    "orphansHint": "Notes no other note links to.",
+    "sessionsTitle": "Work sessions",
+    "sessionsShort": "Sessions",
+    "sessionsHint": "What each agent declared before writing here, the steps it did and left, and how it ended."
   },
   "noteAuthor": {
     "you": "you",
@@ -1736,5 +1739,47 @@
       "by": "Whose"
     },
     "yours": "Yours"
+  },
+  "workSessions": {
+    "label": "Work session",
+    "failed": "The work sessions could not be read.",
+    "none": "No agent has worked in this notebook in a work session yet.",
+    "who": "{{agent}} for {{person}}",
+    "steps_one": "{{done}} of {{count}} step done",
+    "steps_other": "{{done}} of {{count}} steps done",
+    "stepDone": "Done: ",
+    "stepPending": "Pending: ",
+    "ran": "Ran: {{operations}}",
+    "ranNothing": "Ran nothing",
+    "state": {
+      "open": "Open",
+      "done": "Done",
+      "partial": "Partial",
+      "given-up": "Given up",
+      "abandoned": "Abandoned"
+    },
+    "kind": {
+      "design-notebook": "Design the notebook",
+      "write-notes": "Write notes",
+      "keep-files": "Keep files",
+      "keep-tables": "Keep tables",
+      "build-dashboards": "Build dashboards",
+      "derive-model": "Derive a model"
+    },
+    "step": {
+      "read-skill": "Read the skill {{skill}}",
+      "read-context": "Read the context of the notebook",
+      "upload": "Upload the file",
+      "finish": "Finish the upload",
+      "reference": "Write the note that shows the file"
+    },
+    "write": {
+      "design-notebook": "Shape the notebook",
+      "write-notes": "Write the notes",
+      "keep-files": "Keep the file",
+      "keep-tables": "Write the tables",
+      "build-dashboards": "Write the dashboard",
+      "derive-model": "Declare, publish or withdraw the model"
+    }
   }
 }
