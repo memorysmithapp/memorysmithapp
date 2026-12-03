@@ -187,6 +187,8 @@ export class ContentPurge {
         await this.purgeFiles(context);
         // And its tables with their rows, for the same reason (#366).
         await this.purgeTables(context);
+        // And the Work sessions that worked in it alone, with its pointers (#577).
+        await this.purgeWorkSessions(context);
         // The tree itself goes last, and only once nothing under it is left:
         // what is above a unit is what says the unit is invalid, so taking it
         // away first would leave a live note nothing marked.
@@ -354,6 +356,63 @@ export class ContentPurge {
       }
       context.purged += 1;
       context.budget -= 1;
+    }
+  }
+
+  /**
+   * The Work sessions of a deleted notebook (#577), in the partition of the
+   * subscription's sessions: its pointer from each goes, and a session that
+   * touched no other notebook goes with it. One that worked in others too
+   * stays theirs: what it did there is not this notebook's to take.
+   */
+  private async purgeWorkSessions(context: Context): Promise<void> {
+    const partition = `S#${context.subscriptionId.value}#WORK`;
+    for (;;) {
+      if (context.budget <= 0) return;
+      const page = await this.deps.db.send(
+        new QueryCommand({
+          TableName: this.deps.tableName,
+          KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+          ExpressionAttributeValues: {
+            ':pk': partition,
+            ':prefix': `NOTEBOOK#${context.notebookId}#SESSION#`,
+          },
+          ConsistentRead: true,
+          Limit: 25,
+        }),
+      );
+      const pointers = (page.Items ?? []) as Item[];
+      if (pointers.length === 0) return;
+      for (const pointer of pointers) {
+        const sessionKey = { PK: partition, SK: `SESSION#${String(pointer['sessionId'])}` };
+        const session = await this.deps.db.send(
+          new GetCommand({
+            TableName: this.deps.tableName,
+            Key: sessionKey,
+            ProjectionExpression: 'pointed',
+            ConsistentRead: true,
+          }),
+        );
+        const pointed = (session.Item?.['pointed'] ?? []) as string[];
+        const alone = pointed.every((notebook) => notebook === context.notebookId);
+        await this.deps.db.send(
+          new TransactWriteCommand({
+            TransactItems: [
+              {
+                Delete: {
+                  TableName: this.deps.tableName,
+                  Key: { PK: partition, SK: String(pointer['SK']) },
+                },
+              },
+              ...(alone && session.Item
+                ? [{ Delete: { TableName: this.deps.tableName, Key: sessionKey } }]
+                : []),
+            ],
+          }),
+        );
+        context.purged += 1;
+        context.budget -= 1;
+      }
     }
   }
 

@@ -100,6 +100,24 @@ export class KnowledgeKeys {
    * A Dashboard of the notebook (#368) and the guard of its name, after `META`
    * like a table, so the tree never reads them.
    */
+  /**
+   * The Work sessions of the subscription (#577), in a partition of their own:
+   * each session under `SESSION#`, and under `NOTEBOOK#{v}#SESSION#` a pointer
+   * from every notebook it touches, so a notebook lists its sessions with one
+   * Query and a session of a notebook another subscription holds stays here.
+   */
+  work(): string {
+    return `S#${this.subscriptionId.value}#WORK`;
+  }
+
+  workSession(sessionId: string): string {
+    return `SESSION#${sessionId}`;
+  }
+
+  workPointer(notebookId: string, sessionId: string): string {
+    return `NOTEBOOK#${notebookId}#SESSION#${sessionId}`;
+  }
+
   dashboard(dashboardId: { value: string } | string): string {
     return `DASH#${typeof dashboardId === 'string' ? dashboardId : dashboardId.value}`;
   }

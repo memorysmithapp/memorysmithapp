@@ -46,6 +46,12 @@ export class Authorship {
     /** null means the write came from the UI. */
     readonly agent: AgentIdentity | null,
     readonly at: Instant,
+    /**
+     * The Work session an agent's write was made in (#577), which the audit
+     * trail records beside the connector; null outside one, and always null
+     * for a write through the interface.
+     */
+    readonly workSession: string | null = null,
   ) {}
 
   static create(
@@ -70,15 +76,28 @@ export class Authorship {
     return this.agent !== null;
   }
 
+  /**
+   * The same authorship, made inside a Work session (#577). Only an agent
+   * works in one: a write through the interface keeps none.
+   */
+  inWorkSession(workSession: string | null): Authorship {
+    if (!this.agent || !workSession) return this;
+    return new Authorship(this.user, this.agent, this.at, workSession);
+  }
+
   toJSON(): {
     userId: string;
     agent: { clientId: string; clientName: string } | null;
     at: string;
+    workSession?: string;
   } {
     return {
       userId: this.user.value,
       agent: this.agent ? this.agent.toJSON() : null,
       at: this.at.toISOString(),
+      // Written only when there is one, so every authorship recorded before
+      // reads the same.
+      ...(this.workSession ? { workSession: this.workSession } : {}),
     };
   }
 }

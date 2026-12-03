@@ -24,6 +24,12 @@ import {
   RESERVED_FRONTMATTER_KEYS,
   NOTEBOOK_DOCUMENT_ENTRY,
   notebookDocumentSchema,
+  WORK_KIND_SPECS,
+  WORK_NOTEBOOKLESS,
+  WORK_NOTE_WRITES,
+  WORK_SESSION_IDLE_MS,
+  WORK_SESSION_INTENT_LIMIT,
+  WORK_SESSION_OPEN_LIMIT,
 } from '@memorysmithapp/contracts';
 import type { NotebookDocument } from '@memorysmithapp/svc-portability/domain';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
@@ -56,6 +62,8 @@ import { DynamoTableRepository } from '@memorysmithapp/svc-knowledge/adapters/ta
 import { SystemAwareTableRepository } from '@memorysmithapp/svc-knowledge/application/system-tables';
 import { SpreadsheetReader } from '@memorysmithapp/svc-knowledge/adapters/sheets';
 import { DynamoDashboardRepository } from '@memorysmithapp/svc-knowledge/adapters/dashboards';
+import { DynamoWorkSessionRepository } from '@memorysmithapp/svc-knowledge/adapters/work-sessions';
+import type { WorkSessionRules } from '@memorysmithapp/svc-knowledge/application/work-sessions';
 import { S3FileStore } from '@memorysmithapp/svc-knowledge/adapters/file-store';
 import type { FileTypes } from '@memorysmithapp/svc-knowledge/domain';
 import { DynamoStorageMeter } from '@memorysmithapp/svc-knowledge/adapters/storage';
@@ -247,6 +255,20 @@ export const FILE_TYPE_CATALOGUE: FileTypes = {
 
 const SPREADSHEETS = new SpreadsheetReader();
 
+/**
+ * What a Work session is checked against (#577): the table of kinds of the
+ * published language, which the connector and the interface read too, handed
+ * to a domain that imports none of it.
+ */
+export const WORK_RULES: WorkSessionRules = {
+  kinds: WORK_KIND_SPECS,
+  noteWrites: WORK_NOTE_WRITES,
+  notebookless: WORK_NOTEBOOKLESS,
+  idleMs: WORK_SESSION_IDLE_MS,
+  intentLimit: WORK_SESSION_INTENT_LIMIT,
+  openLimit: WORK_SESSION_OPEN_LIMIT,
+};
+
 export function buildKnowledge(infra: Infrastructure, context: SubscriptionContext) {
   const notebooks = new DynamoNotebookRepository(context, infra.db, infra.knowledgeTable);
   const notes = new DynamoNoteRepository(context, infra.db, infra.knowledgeTable);
@@ -288,6 +310,9 @@ export function buildKnowledge(infra: Infrastructure, context: SubscriptionConte
     sheets: SPREADSHEETS,
     // The dashboards drawn from the tables (#368).
     dashboards: new DynamoDashboardRepository(context, infra.db, infra.knowledgeTable),
+    // The Work sessions of the connector (#577), checked against the one table of kinds.
+    work: new DynamoWorkSessionRepository(context, infra.db, infra.knowledgeTable),
+    workRules: WORK_RULES,
     storage: { current: () => readStorageBudget(infra, context) },
     // The one layer allowed to know which version of the specification the
     // product implements. The Notebook Context declares these names to the agent

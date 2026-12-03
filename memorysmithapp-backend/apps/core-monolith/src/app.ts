@@ -13,8 +13,13 @@
 
 import { Hono, type Context, type Next } from 'hono';
 import { etag } from 'hono/etag';
-import { type DomainError, httpStatusFor } from '@memorysmithapp/kernel';
-import { DEPLOYMENT_HEADERS, type Deployment, type HealthDto } from '@memorysmithapp/contracts';
+import { DomainError, httpStatusFor, ok } from '@memorysmithapp/kernel';
+import {
+  DEPLOYMENT_HEADERS,
+  type Deployment,
+  type HealthDto,
+  WORK_SESSION_HEADER,
+} from '@memorysmithapp/contracts';
 import { authenticate, type TokenVerifier } from '@memorysmithapp/svc-access/adapters/auth';
 import {
   createAccessRoutes,
@@ -78,6 +83,11 @@ export interface AppDependencies {
    * notebooks it does not own, so the decision comes from whoever does.
    */
   readonly canReadNotebook: (request: KnowledgeRequest, notebookId: string) => Promise<boolean>;
+  /**
+   * Whether the Work session a connector's write names is this person's and
+   * open (#577). Only then is it recorded in the write's authorship.
+   */
+  readonly holdsWorkSession: (request: KnowledgeRequest, sessionId: string) => Promise<boolean>;
   /**
    * Whether a notebook still holds a note, live. Audit asks it before answering
    * anything about a note, and only Knowledge can answer: a deleted folder
@@ -265,8 +275,31 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
       annotateCaller(deps, session.value);
       c.set('access', session.value);
 
-      const resolved = await deps.resolveContext(session.value);
-      if (!resolved.ok) return fail(c, resolved.error);
+      const found = await deps.resolveContext(session.value);
+      if (!found.ok) return fail(c, found.error);
+      // A connector's write names the Work session it was made in (#577): the
+      // session must be this person's and open, and it is then recorded in the
+      // write's authorship, which the audit trail keeps (RN-KNW-104). The
+      // routes of the sessions themselves take none.
+      const named = c.req.header(WORK_SESSION_HEADER)?.trim();
+      let resolved = found;
+      if (
+        named &&
+        !c.req.path.startsWith('/knowledge/work-sessions') &&
+        found.value.authorship.ok &&
+        found.value.authorship.value.agent
+      ) {
+        if (!(await deps.holdsWorkSession(found.value, named))) {
+          return fail(c, DomainError.notFound('Work session not found'));
+        }
+        resolved = {
+          ok: true,
+          value: {
+            ...found.value,
+            authorship: ok(found.value.authorship.value.inWorkSession(named.toUpperCase())),
+          },
+        };
+      }
       // The connector the proxy bound this token to, by the name it gave itself.
       const authorship = resolved.value.authorship;
       if (authorship.ok && authorship.value.agent) {

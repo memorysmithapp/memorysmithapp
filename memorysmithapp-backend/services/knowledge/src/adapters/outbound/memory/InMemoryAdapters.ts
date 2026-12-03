@@ -14,6 +14,7 @@ import {
   ContentId,
   ContentRef,
   DomainError,
+  err,
   Instant,
   ok,
   type DomainEvent,
@@ -52,6 +53,7 @@ import type {
   ContentStore,
   NoteRepository,
   NotebookRepository,
+  WorkSessionRepository,
 } from '../../../domain/ports/index.js';
 import type { StorageBudget, StorageState } from '../../../domain/services/StorageQuota.js';
 import {
@@ -64,6 +66,7 @@ import {
   type SubscriptionUsageCounters,
 } from '../../../domain/services/StorageUsage.js';
 import { Notebook } from '../../../domain/notebook/Notebook.js';
+import { WorkSession, type WorkSessionSnapshot } from '../../../domain/work/WorkSession.js';
 import { NotebookRoleLimit } from '@memorysmithapp/kernel';
 
 /** Records what was published, so a test can assert on the event stream. */
@@ -910,5 +913,53 @@ export class InMemoryDashboardRepository implements DashboardRepository {
     else this.dashboards.set(key, this.copy(dashboard, dashboard.nextVersion()));
     await this.events.publish(events);
     return { ok: true, value: undefined };
+  }
+}
+
+/** The Work sessions of a subscription (#577), kept as snapshots with their version. */
+export class InMemoryWorkSessionRepository implements WorkSessionRepository {
+  private readonly sessions = new Map<string, WorkSessionSnapshot>();
+
+  constructor(private readonly sub: SubscriptionContext) {}
+
+  private key(sessionId: string): string {
+    return `${this.sub.subscriptionId.value}#WORK#${sessionId}`;
+  }
+
+  async find(sessionId: string): Promise<WorkSession | null> {
+    const found = this.sessions.get(this.key(sessionId));
+    return found ? WorkSession.restore(found) : null;
+  }
+
+  async save(session: WorkSession): Promise<Result<void, DomainError | ConcurrencyError>> {
+    const snapshot = session.snapshot();
+    const stored = this.sessions.get(this.key(snapshot.sessionId));
+    if ((stored?.version ?? 0) !== snapshot.version) return err(new ConcurrencyError());
+    this.sessions.set(this.key(snapshot.sessionId), {
+      ...snapshot,
+      version: snapshot.version + 1,
+    });
+    return ok(undefined);
+  }
+
+  async unclosedOf(userId: string): Promise<WorkSession[]> {
+    return this.mine()
+      .filter((each) => each.userId.value === userId && each.finishedAt === null)
+      .map((each) => WorkSession.restore(each));
+  }
+
+  async ofNotebook(notebookId: string, limit: number): Promise<WorkSession[]> {
+    return this.mine()
+      .map((each) => WorkSession.restore(each))
+      .filter((each) => each.notebooks.includes(notebookId))
+      .sort((a, b) => b.sessionId.localeCompare(a.sessionId))
+      .slice(0, limit);
+  }
+
+  private mine(): WorkSessionSnapshot[] {
+    const prefix = `${this.sub.subscriptionId.value}#WORK#`;
+    return [...this.sessions.entries()]
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([, each]) => each);
   }
 }

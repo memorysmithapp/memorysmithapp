@@ -119,6 +119,16 @@ import {
   DeleteDashboard,
   ReadDashboardData,
 } from '@memorysmithapp/svc-knowledge/application/dashboards';
+import {
+  AddWorkIntent,
+  BeginWorkSession,
+  FinishWorkSession,
+  GetWorkSession,
+  ListNotebookWorkSessions,
+  RecordWorkCall,
+  holdsOpenWorkSession,
+} from '@memorysmithapp/svc-knowledge/application/work-sessions';
+import { DynamoWorkSessionRepository } from '@memorysmithapp/svc-knowledge/adapters/work-sessions';
 import type { AuditUseCases } from '@memorysmithapp/svc-audit/adapters/http';
 import {
   GetNoteHistory,
@@ -228,6 +238,7 @@ import {
   buildAudit,
   buildDiscovery,
   buildKnowledge,
+  WORK_RULES,
   buildModels,
   buildModelReading,
   buildModelReadingOf,
@@ -494,6 +505,16 @@ const knowledgeUseCases: KnowledgeUseCases = {
   deleteDashboard: (request) => new DeleteDashboard(buildKnowledge(infra, request.subscription)),
   readDashboardData: (request) =>
     new ReadDashboardData(buildKnowledge(infra, request.subscription)),
+  // The Work sessions of the connector (#577).
+  workRules: WORK_RULES,
+  beginWorkSession: (request) => new BeginWorkSession(buildKnowledge(infra, request.subscription)),
+  addWorkIntent: (request) => new AddWorkIntent(buildKnowledge(infra, request.subscription)),
+  recordWorkCall: (request) => new RecordWorkCall(buildKnowledge(infra, request.subscription)),
+  finishWorkSession: (request) =>
+    new FinishWorkSession(buildKnowledge(infra, request.subscription)),
+  getWorkSession: (request) => new GetWorkSession(buildKnowledge(infra, request.subscription)),
+  listNotebookWorkSessions: (request) =>
+    new ListNotebookWorkSessions(buildKnowledge(infra, request.subscription)),
 };
 
 const auditUseCases: AuditUseCases = {
@@ -906,6 +927,14 @@ const app = createApp({
     };
     return { ok: true as const, value: knowledgeRequest };
   },
+  // The Work session a connector's write names (#577).
+  holdsWorkSession: (request, sessionId) =>
+    holdsOpenWorkSession(
+      new DynamoWorkSessionRepository(request.subscription, infra.db, infra.knowledgeTable),
+      WORK_RULES,
+      request.ctx,
+      sessionId,
+    ),
   canReadNotebook: async (request, notebookId) => {
     const parsed = NotebookId.create(notebookId);
     if (!parsed.ok) return false;

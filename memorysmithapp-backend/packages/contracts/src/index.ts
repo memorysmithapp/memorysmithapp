@@ -12,6 +12,7 @@ export * from './link-check.js';
 export * from './note-order.js';
 export * from './notebook-style.js';
 export * from './edit-session.js';
+export * from './work-sessions.js';
 export * from './events.js';
 export * from './api/errors.js';
 export * from './api/access.js';

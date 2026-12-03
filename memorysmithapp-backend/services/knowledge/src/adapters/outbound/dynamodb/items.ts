@@ -64,12 +64,13 @@ export function parseAuthorship(raw: unknown): Authorship {
     userId?: string;
     agent?: { clientId: string; clientName: string } | null;
     at?: string;
+    workSession?: string;
   };
   const user = unwrapOrThrow(UserId.create(String(record.userId)));
   const at = unwrapOrThrow(Instant.fromISO(String(record.at)));
   if (!record.agent) return Authorship.byHuman(user, at);
   const agent = unwrapOrThrow(AgentIdentity.create(record.agent.clientId, record.agent.clientName));
-  return Authorship.byAgent(user, agent, at);
+  return Authorship.byAgent(user, agent, at).inWorkSession(record.workSession ?? null);
 }
 
 // ---- Notebook ------------------------------------------------------------------

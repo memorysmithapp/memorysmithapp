@@ -37,6 +37,7 @@ import type { Guidance } from '../content-slot/Guidance.js';
 import type { Template } from '../content-slot/Template.js';
 import type { NoteOrder } from '../services/NotePlacement.js';
 import type { NoteFacet } from '../table/SystemTable.js';
+import type { WorkSession } from '../work/WorkSession.js';
 
 export interface NotebookRepository {
   /**
@@ -350,6 +351,20 @@ export interface SheetReader {
   /** The types it reads, which a refusal names. */
   readonly accepted: readonly string[];
   read(bytes: Uint8Array, mimeType: string): Promise<Result<Sheet[], DomainError>>;
+}
+
+/**
+ * The Work sessions of the subscription (#577), each in the subscription's own
+ * partition beside a pointer from every notebook it touches. A save writes
+ * only over the version the session was loaded at.
+ */
+export interface WorkSessionRepository {
+  find(sessionId: string): Promise<WorkSession | null>;
+  save(session: WorkSession): Promise<Result<void, DomainError | ConcurrencyError>>;
+  /** The sessions of a person not closed yet: open, or abandoned and never closed. */
+  unclosedOf(userId: string): Promise<WorkSession[]>;
+  /** The sessions that touched a notebook, the newest first. */
+  ofNotebook(notebookId: string, limit: number): Promise<WorkSession[]>;
 }
 
 export interface EventPublisher {

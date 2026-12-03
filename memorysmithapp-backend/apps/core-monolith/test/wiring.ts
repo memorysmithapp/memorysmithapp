@@ -13,6 +13,7 @@ import {
   PICTURE_CATALOGUE,
   modelHistoryFrom,
   serializeNotebookDocument,
+  WORK_RULES,
 } from '../src/composition-root.js';
 import {
   DomainError,
@@ -91,6 +92,7 @@ import {
   InMemoryFileStore,
   InMemoryTableRepository,
   InMemoryDashboardRepository,
+  InMemoryWorkSessionRepository,
   InMemoryStorageBudget,
   InMemoryStorageUsage,
   InMemoryDatabase,
@@ -159,6 +161,15 @@ import {
   DeleteDashboard,
   ReadDashboardData,
 } from '@memorysmithapp/svc-knowledge/application/dashboards';
+import {
+  AddWorkIntent,
+  BeginWorkSession,
+  FinishWorkSession,
+  GetWorkSession,
+  ListNotebookWorkSessions,
+  RecordWorkCall,
+  holdsOpenWorkSession,
+} from '@memorysmithapp/svc-knowledge/application/work-sessions';
 import { SpreadsheetReader } from '@memorysmithapp/svc-knowledge/adapters/sheets';
 import { InMemoryAuditTrail } from '@memorysmithapp/svc-audit/adapters/trail';
 import type {
@@ -411,6 +422,15 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
     return made;
   };
 
+  const workRepositories = new Map<string, InMemoryWorkSessionRepository>();
+  const workRepositoryOf = (context: SubscriptionContext): InMemoryWorkSessionRepository => {
+    const held = workRepositories.get(context.subscriptionId.value);
+    if (held) return held;
+    const made = new InMemoryWorkSessionRepository(context);
+    workRepositories.set(context.subscriptionId.value, made);
+    return made;
+  };
+
   const knowledgeRepos = (context: SubscriptionContext) => {
     const notebooks = new InMemoryNotebookRepository(context, knowledgeDb, events);
     const notes = new InMemoryNoteRepository(context, knowledgeDb, events);
@@ -438,6 +458,9 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
       ),
       sheets: new SpreadsheetReader(),
       dashboards: dashboardRepositoryOf(context),
+      // The Work sessions of the connector (#577), as production checks them.
+      work: workRepositoryOf(context),
+      workRules: WORK_RULES,
       storage,
       // The same list production injects, from the same specification (RN-AGT-025).
       reservedVocabulary: RESERVED_FRONTMATTER_KEYS,
@@ -619,6 +642,14 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
     updateDashboard: (request) => new UpdateDashboard(knowledgeRepos(request.subscription)),
     deleteDashboard: (request) => new DeleteDashboard(knowledgeRepos(request.subscription)),
     readDashboardData: (request) => new ReadDashboardData(knowledgeRepos(request.subscription)),
+    workRules: WORK_RULES,
+    beginWorkSession: (request) => new BeginWorkSession(knowledgeRepos(request.subscription)),
+    addWorkIntent: (request) => new AddWorkIntent(knowledgeRepos(request.subscription)),
+    recordWorkCall: (request) => new RecordWorkCall(knowledgeRepos(request.subscription)),
+    finishWorkSession: (request) => new FinishWorkSession(knowledgeRepos(request.subscription)),
+    getWorkSession: (request) => new GetWorkSession(knowledgeRepos(request.subscription)),
+    listNotebookWorkSessions: (request) =>
+      new ListNotebookWorkSessions(knowledgeRepos(request.subscription)),
   };
 
   // Audit and Discovery, wired in memory. In production they are fed by the
@@ -1189,6 +1220,13 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
       return parsed.ok ? accountDirectory.nameOf(parsed.value) : null;
     },
     // Discovery holds no notebook, so it asks the context that owns it.
+    holdsWorkSession: (request, sessionId) =>
+      holdsOpenWorkSession(
+        workRepositoryOf(request.subscription),
+        WORK_RULES,
+        request.ctx,
+        sessionId,
+      ),
     canReadNotebook: async (request, notebookId) => {
       const parsed = (await import('@memorysmithapp/kernel')).NotebookId.create(notebookId);
       if (!parsed.ok) return false;

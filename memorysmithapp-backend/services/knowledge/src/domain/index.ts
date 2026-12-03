@@ -9,6 +9,21 @@ export { Folder } from './notebook/Folder.js';
 export { FolderTree } from './notebook/FolderTree.js';
 export { Note } from './note/Note.js';
 export {
+  WorkSession,
+  isWorkSessionId,
+  skillRead,
+  contextRead,
+  templateRead,
+  type WorkRules,
+  type WorkKindRule,
+  type WorkStepRule,
+  type WorkSessionSnapshot,
+  type WorkIntent,
+  type WorkSessionResult,
+  type WorkSessionStatus,
+  type WorkStepView,
+} from './work/WorkSession.js';
+export {
   NoteContexts,
   type ContextNotice,
   type ContextPart,
