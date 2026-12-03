@@ -25,9 +25,26 @@ import {
   notebookStylePatchSchema,
   type NotebookStyle,
   type NotebookStylePatch,
+  type WorkIntentRequest,
 } from '@memorysmithapp/contracts';
 import type { DashboardCross } from './gateway.js';
-import { argumentsOf, CATALOG_VERSION, TOOL_CATALOG, toolSignature } from './catalog.js';
+import {
+  argumentsOf,
+  CATALOG_VERSION,
+  SESSION_WRITES,
+  TOOL_CATALOG,
+  toolSignature,
+  WORK_SESSION_TOOLS,
+} from './catalog.js';
+import {
+  createdNotebookOf,
+  finishAnswer,
+  gateRefusal,
+  planAnswer,
+  SESSION_READS,
+  sessionRequired,
+  workCallOf,
+} from './work.js';
 import { refreshSteps } from './refresh.js';
 import { PRODUCTION_DEFAULT } from './environment.js';
 import { whoAmI } from './whoami.js';
@@ -38,6 +55,7 @@ import {
   type AccessGateway,
   type AgentCaller,
   type AuditGateway,
+  type WorkGateway,
   type DiscoveryGateway,
   type HistoryEntry,
   type KnowledgeGateway,
@@ -83,6 +101,8 @@ export interface Gateways {
   readonly knowledge: KnowledgeGateway;
   readonly discovery: DiscoveryGateway;
   readonly audit: AuditGateway;
+  /** The Work sessions every write runs in (#577). */
+  readonly work: WorkGateway;
 }
 
 function text(value: string, isError = false): ToolResult {
@@ -141,6 +161,18 @@ function canonicalIdentifiers(
     canonical[name] = parsed.data;
   }
   return canonical;
+}
+
+/** An intent of a Work session, from the arguments of begin_work and add_intent. */
+function intentOf(args: Record<string, unknown>): WorkIntentRequest {
+  const notebooks = Array.isArray(args['notebooks'])
+    ? args['notebooks'].filter((each): each is string => typeof each === 'string')
+    : [];
+  return {
+    kind: String(args['kind'] ?? '') as WorkIntentRequest['kind'],
+    description: String(args['description'] ?? ''),
+    notebooks,
+  };
 }
 
 /** The language a preview is drawn in, when the call names one (#374). */
@@ -905,13 +937,30 @@ export class McpToolAdapter {
     args: Record<string, unknown>,
     caller: AgentCaller,
   ): Promise<ToolResult> {
+    // A write with no session is told what one is before anything else: a
+    // client that kept an older list never showed the agent the argument.
+    if (SESSION_WRITES.has(name) && (typeof args['session'] !== 'string' || !args['session'])) {
+      return text(sessionRequired(name), true);
+    }
     const outOfCatalogue = this.outOfCatalogue(name, args);
     if (outOfCatalogue) return text(await this.staleList(outOfCatalogue, caller), true);
     try {
-      const canonical = canonicalIdentifiers(args, name);
-      return await this.recorded(name, canonical, caller, () =>
+      const { session, ...rest } = args;
+      const canonical = canonicalIdentifiers(
+        // The session's own tools take it as their subject.
+        (WORK_SESSION_TOOLS as readonly string[]).includes(name) ? args : rest,
+        name,
+      );
+      if (SESSION_WRITES.has(name)) {
+        return await this.inSession(name, canonical, String(session), caller);
+      }
+      const result = await this.recorded(name, canonical, caller, () =>
         this.dispatch(name, canonical, caller),
       );
+      if (typeof session === 'string' && session && SESSION_READS.includes(name)) {
+        return await this.readInSession(name, canonical, session, caller, result);
+      }
+      return result;
     } catch (error) {
       if (error instanceof GatewayError) {
         const taken = nameTakenAnswer(error, name);
@@ -921,6 +970,72 @@ export class McpToolAdapter {
         return text(`${error.code}: ${error.message}${details}`, true);
       }
       throw error;
+    }
+  }
+
+  /**
+   * A write in its Work session (#577, RN-KNW-101): checked against the plan
+   * before it runs, run with the session forwarded so the trail records it
+   * (RN-KNW-104), and its step recorded once it succeeded. A step that fails
+   * to record never fails the write: the write happened, and the session
+   * would only show the step as still open.
+   */
+  private async inSession(
+    name: string,
+    args: Record<string, unknown>,
+    session: string,
+    caller: AgentCaller,
+  ): Promise<ToolResult> {
+    const work = this.gateways.work;
+    try {
+      await work.record(caller, session, workCallOf('check', name, args));
+    } catch (error) {
+      if (error instanceof GatewayError) {
+        return text(gateRefusal(error.code, error.message, error.details, session, name), true);
+      }
+      throw error;
+    }
+    const inside: AgentCaller = { ...caller, workSession: session };
+    const result = await this.recorded(name, args, inside, () => this.dispatch(name, args, inside));
+    if (!result.isError) {
+      const created = createdNotebookOf(name, answerOf(result));
+      await work
+        .record(caller, session, workCallOf('done', name, args, created))
+        .catch(() => undefined);
+    }
+    return result;
+  }
+
+  /**
+   * A read made for a session, recorded once it answered (RN-AGT-075). A read
+   * the session could not record still answers, saying why, so the agent
+   * learns it before a write waits on it.
+   */
+  private async readInSession(
+    name: string,
+    args: Record<string, unknown>,
+    session: string,
+    caller: AgentCaller,
+    result: ToolResult,
+  ): Promise<ToolResult> {
+    if (result.isError) return result;
+    try {
+      await this.gateways.work.record(caller, session, workCallOf('read', name, args));
+      return result;
+    } catch (error) {
+      if (!(error instanceof GatewayError)) throw error;
+      return {
+        ...result,
+        content: [
+          ...result.content,
+          {
+            type: 'text',
+            text:
+              `The Work session ${session} did not record this read: ${error.code}: ${error.message} ` +
+              'A write that waits on it will be refused until a session records it.',
+          },
+        ],
+      };
     }
   }
 
@@ -1118,6 +1233,40 @@ export class McpToolAdapter {
           knowledge.listNotebooks(caller),
         ]);
         return text(whoAmI(caller, connector, notebooks, this.deployment, this.uploadsOrigin));
+      }
+
+      // The Work session every write runs in (#577, RN-AGT-075).
+      case 'begin_work': {
+        const session = await this.gateways.work.begin(caller, intentOf(args));
+        return text(planAnswer(session, this.uploadsOrigin));
+      }
+
+      case 'add_intent': {
+        const session = await this.gateways.work.addIntent(
+          caller,
+          String(args['session']),
+          intentOf(args),
+        );
+        return text(planAnswer(session, this.uploadsOrigin, session.intents.length - 1));
+      }
+
+      case 'finish_work': {
+        const session = await this.gateways.work.finish(caller, String(args['session']), {
+          result: args['result'] === 'given-up' ? 'given-up' : 'done',
+          summary: String(args['summary'] ?? ''),
+        });
+        // What the session wrote is what the trail recorded of it (RN-KNW-104);
+        // a notebook whose activity cannot be read is left out, never a refusal.
+        const notebooks = [...new Set(session.intents.flatMap((intent) => intent.notebooks))];
+        const written = await Promise.all(
+          notebooks.map(async (notebook) => ({
+            notebook,
+            entries: (
+              await audit.activity(caller, notebook, session.startedAt).catch(() => [])
+            ).filter((entry) => entry.workSession === session.sessionId),
+          })),
+        );
+        return text(finishAnswer(session, written));
       }
 
       case 'get_skill': {

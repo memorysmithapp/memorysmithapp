@@ -15,6 +15,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { WORK_KIND_SPECS, WORK_KINDS, WORK_READ_TOOLS } from '@memorysmithapp/contracts';
 import {
   BUILD_DASHBOARDS_SKILL,
   DESIGN_NOTEBOOK_SKILL,
@@ -170,7 +171,7 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'Returns the written method for one task, by name. The names come from whoami and from ' +
       'the instructions of this server, which both index them, and a skill is meant to be read ' +
       'BEFORE the task, not after it went wrong. It teaches: it never validates and never ' +
-      'writes anything.',
+      'writes in a notebook.',
     inputSchema: object(
       {
         name: {
@@ -181,6 +182,99 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       ['name'],
     ),
     annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'begin_work',
+    title: 'Begin a Work session: declare what you are about to write',
+    description:
+      'Opens the Work session every write runs in, with its first intent: the kind of work, ' +
+      'what the person asked for, and the notebooks it touches. Each kind releases its own ' +
+      'operations and asks its own reads first: the skill of the kind and the context of each ' +
+      'notebook, and for a note written in a folder with a template, that template. The answer ' +
+      'names the session, the reads to make with it and what each intent releases. Pass its ' +
+      '`sessionId` as `session` to every write and to those reads; a write outside the plan, or ' +
+      'before its reads, is refused saying what to do. Declare more work in the same session ' +
+      'with add_intent, and close it with finish_work. Reading needs no session. A person holds ' +
+      'at most three open sessions, and one with no call for two hours ends by itself. The ' +
+      'kinds: ' +
+      WORK_KINDS.map((kind) => `\`${kind}\`, ${WORK_KIND_SPECS[kind].summary.toLowerCase()}`).join(
+        ' ',
+      ),
+    inputSchema: object(
+      {
+        kind: {
+          type: 'string',
+          enum: [...WORK_KINDS],
+          description: 'The kind of work this intent is.',
+        },
+        description: {
+          type: 'string',
+          description: 'What the person asked for, in a sentence or two, as you understood it.',
+        },
+        notebooks: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'The identifiers of the notebooks this intent writes in. Required for every kind ' +
+            'but design-notebook, which may name none when it creates the notebook.',
+        },
+      },
+      ['kind', 'description'],
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  },
+  {
+    name: 'add_intent',
+    title: 'Add an intent to a Work session',
+    description:
+      'Adds another intent to an open Work session: what to do when the person asks for more, ' +
+      'or when a write was refused as outside the plan. It takes the same kind, description and ' +
+      'notebooks as begin_work, and answers what the new intent asks before its first write. A ' +
+      'session holds up to twelve intents.',
+    inputSchema: object(
+      {
+        session: { type: 'string', description: 'The session, as begin_work answered it.' },
+        kind: { type: 'string', enum: [...WORK_KINDS], description: 'The kind of work.' },
+        description: {
+          type: 'string',
+          description: 'What the person asked for, in a sentence or two.',
+        },
+        notebooks: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'The identifiers of the notebooks this intent writes in.',
+        },
+      },
+      ['session', 'kind', 'description'],
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  },
+  {
+    name: 'finish_work',
+    title: 'Finish a Work session',
+    description:
+      'Closes a Work session with how it ended and a summary for the person, and is never ' +
+      'refused, a session that ended by itself included. A session closed with a step of an ' +
+      'intent still open is recorded as partial, and the answer lists the steps still pending ' +
+      'per intent, which you tell the person. It also answers what each intent ran and what the ' +
+      'trail recorded of the session. `result` is `done` (the default), or `given-up` when the ' +
+      'person stopped or the work cannot be done.',
+    inputSchema: object(
+      {
+        session: { type: 'string', description: 'The session, as begin_work answered it.' },
+        summary: {
+          type: 'string',
+          description: 'What was done, in a few sentences, as you would tell the person.',
+        },
+        result: {
+          type: 'string',
+          enum: ['done', 'given-up'],
+          description: 'How the work ended. Left out, `done`.',
+        },
+      },
+      ['session', 'summary'],
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   },
   {
     name: 'list_notebooks',
@@ -1793,6 +1887,9 @@ const DEFINITIONS: readonly ToolDefinition[] = [
  * What every tool that writes in a notebook says of a shared one (RN-AGT-054):
  * said once here and appended, so no write tool can be added without it.
  */
+/** The tools that open, revise and close a Work session, which run in none. */
+export const WORK_SESSION_TOOLS = ['begin_work', 'add_intent', 'finish_work'] as const;
+
 const SHARED_REFUSAL =
   ' A notebook shared with this person from another subscription refuses what its access does ' +
   'not allow with FORBIDDEN, naming its owner: list_notebooks says which notebooks are shared ' +
@@ -1806,8 +1903,60 @@ function writesInANotebook(tool: ToolDefinition): boolean {
   return writes && 'notebook' in properties;
 }
 
+/**
+ * The Work session every write runs in (#577, RN-AGT-075): an argument of
+ * every tool that writes, required, and of the reads a session waits on,
+ * optional, added here so no write tool can be added without it.
+ */
+const SESSION_WRITE =
+  ' It runs in a Work session: pass the session begin_work answered as `session`. A write ' +
+  'outside the plan of the session, or before the reads it waits on, is refused saying what to ' +
+  'do, and nothing is written.';
+const SESSION_READ =
+  ' Given the `session` you are working in, the session records the read, which its writes ' +
+  'wait on; it needs none to read.';
+
+function writesInASession(tool: ToolDefinition): boolean {
+  return (
+    tool.annotations.readOnlyHint !== true &&
+    !(WORK_SESSION_TOOLS as readonly string[]).includes(tool.name)
+  );
+}
+
+function withSession(tool: ToolDefinition, required: boolean): ToolDefinition {
+  const schema = tool.inputSchema as { properties?: Record<string, unknown>; required?: string[] };
+  return {
+    ...tool,
+    description: tool.description + (required ? SESSION_WRITE : SESSION_READ),
+    inputSchema: {
+      ...schema,
+      properties: {
+        ...(schema.properties ?? {}),
+        session: {
+          type: 'string',
+          description: required
+            ? 'The Work session this write runs in, as begin_work answered it.'
+            : 'The Work session this read is made for, when you are working in one.',
+        },
+      },
+      ...(required ? { required: [...(schema.required ?? []), 'session'] } : {}),
+    },
+  };
+}
+
 export const TOOL_CATALOG: readonly ToolDefinition[] = DEFINITIONS.map((tool) =>
   writesInANotebook(tool) ? { ...tool, description: tool.description + SHARED_REFUSAL } : tool,
+).map((tool) =>
+  writesInASession(tool)
+    ? withSession(tool, true)
+    : WORK_READ_TOOLS.includes(tool.name)
+      ? withSession(tool, false)
+      : tool,
+);
+
+/** The tools that run in a Work session, every write but the session's own. */
+export const SESSION_WRITES: ReadonlySet<string> = new Set(
+  TOOL_CATALOG.filter(writesInASession).map((tool) => tool.name),
 );
 
 /** The arguments a tool declares, in the order it declares them, and the required ones. */
@@ -1856,6 +2005,7 @@ export const CATALOG_VERSION = createHash('sha256')
  */
 export const READING_PATH = [
   'list_notebooks',
+  'begin_work',
   'get_notebook_context',
   'get_template',
   'create_note',

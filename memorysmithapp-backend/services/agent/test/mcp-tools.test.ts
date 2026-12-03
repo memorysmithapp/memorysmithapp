@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CATALOG_VERSION,
   READING_PATH,
+  SESSION_WRITES,
   TOOL_CATALOG,
   argumentsOf,
   catalogIsWellFormed,
@@ -29,8 +30,12 @@ import {
   MARKDOWN_SPEC_SOURCES,
   RECOGNISED_NOTATION,
   type Deployment,
+  type WorkSessionDto,
+  WORK_KIND_SPECS,
+  WORK_KINDS,
 } from '@memorysmithapp/contracts';
 import { whoAmI } from '../src/mcp/whoami.js';
+import { serverInstructions } from '../src/mcp/instructions.js';
 import { PRODUCTION_DEFAULT } from '../src/mcp/environment.js';
 import { DEFAULT_NOTEBOOK_STYLE, UPLOAD_PROBE } from '@memorysmithapp/contracts';
 import type { VerifiedAgentToken } from '../src/auth.js';
@@ -212,7 +217,76 @@ function gateways(overrides: Record<string, unknown> = {}) {
     }),
     ...((overrides['audit'] as object) ?? {}),
   };
-  return new McpToolAdapter({ access, knowledge, discovery, audit } as never);
+  // The Work sessions (#577): a session that lets every write through and
+  // records nothing, unless a case brings its own.
+  const work = {
+    begin: async () => planned(),
+    addIntent: async () => planned(),
+    record: async () => ({ sessionId: SESSION, intent: 0 }),
+    finish: async () => planned(),
+    ...((overrides['work'] as object) ?? {}),
+  };
+  const adapter = new McpToolAdapter({ access, knowledge, discovery, audit, work } as never);
+  return overrides['inSession'] === false ? adapter : inASession(adapter);
+}
+
+/**
+ * The session every write of these cases runs in (#577). What a write does is
+ * what most cases assert, and every write takes a session, so the adapter of
+ * a case names this one on every write that names none; the cases of the gate
+ * build theirs with `inSession: false` and name their own.
+ */
+const SESSION = '01JBQ2X0000000000000000WS1';
+
+function inASession(adapter: McpToolAdapter): McpToolAdapter {
+  const call = adapter.call.bind(adapter);
+  adapter.call = (name, args, who) =>
+    call(
+      name,
+      SESSION_WRITES.has(name) && args['session'] === undefined
+        ? { ...args, session: SESSION }
+        : args,
+      who,
+    );
+  return adapter;
+}
+
+/** A Work session as the core answers it, open with one intent. */
+function planned(overrides: Partial<WorkSessionDto> = {}): WorkSessionDto {
+  return {
+    sessionId: SESSION,
+    status: 'open',
+    userId: 'user-1',
+    agent: { clientId: 'https://claude.ai/mcp', clientName: 'Claude' },
+    intents: [
+      {
+        kind: 'write-notes',
+        description: 'Write the findings',
+        notebooks: ['01JBQ2X00000000000000000V1'],
+        releases: ['create_note', 'update_note'],
+        steps: [
+          {
+            id: 'read-context',
+            does: 'Read the context of each notebook',
+            done: false,
+            missing: ['context:01JBQ2X00000000000000000V1'],
+          },
+          { id: 'write', does: 'Write the notes', done: false, tools: ['create_note'] },
+        ],
+        ran: [],
+        addedAt: '2026-12-03T10:00:00.000Z',
+      },
+    ],
+    reads: [],
+    startedAt: '2026-12-03T10:00:00.000Z',
+    lastCallAt: '2026-12-03T10:00:00.000Z',
+    expiresAt: '2026-12-03T12:00:00.000Z',
+    finishedAt: null,
+    result: null,
+    summary: null,
+    pending: [],
+    ...overrides,
+  };
 }
 
 describe('The tool catalog is the public contract', () => {
@@ -222,6 +296,9 @@ describe('The tool catalog is the public contract', () => {
     expect(TOOL_CATALOG.map((tool) => tool.name)).toEqual([
       'whoami',
       'get_skill',
+      'begin_work',
+      'add_intent',
+      'finish_work',
       'list_notebooks',
       'create_notebook',
       // A notebook renamed after it exists (#578).
@@ -328,6 +405,10 @@ describe('The tool catalog is the public contract', () => {
     // RN-AGT-010: there is no generic tool parameterized by operation.
     const writers = TOOL_CATALOG.filter((tool) => tool.annotations.readOnlyHint === false);
     expect(writers.map((tool) => tool.name)).toEqual([
+      // The Work session every other write runs in (#577).
+      'begin_work',
+      'add_intent',
+      'finish_work',
       'create_notebook',
       'update_notebook',
       'delete_notebook',
@@ -392,7 +473,8 @@ describe('The tool catalog is the public contract', () => {
     // writes no `name:` gets a note no link can reach (RN-KNW-036).
     const create = TOOL_CATALOG.find((tool) => tool.name === 'create_note');
     const update = TOOL_CATALOG.find((tool) => tool.name === 'update_note');
-    expect(create?.inputSchema.required).toEqual(['notebook', 'folder', 'content']);
+    // And the Work session it runs in (#577).
+    expect(create?.inputSchema.required).toEqual(['notebook', 'folder', 'content', 'session']);
     expect(create?.description).toContain('`name:`');
     expect(create?.description).toContain('the title the page shows');
     expect(create?.description).toContain('`write-notes`');
@@ -402,8 +484,8 @@ describe('The tool catalog is the public contract', () => {
   });
 
   it('tells the agent to read the template before writing', () => {
-    // RN-AGT-002: the server does not validate against the template, so the
-    // description is what carries the instruction.
+    // RN-AGT-077: the server does not validate against the template; the
+    // description says to read it, and the Work session waits on the read.
     const create = TOOL_CATALOG.find((tool) => tool.name === 'create_note');
     expect(create?.description).toContain('get_template');
   });
@@ -558,7 +640,7 @@ describe('an agent working from a stale list of tools is told so (#261, RN-AGT-0
     expect(answer).toContain('## Your list of tools');
     expect(answer).toContain(`\`${CATALOG_VERSION}\``);
     expect(answer).toContain(
-      '`update_note(notebook, note, content, baseRevision, message?, context?)`',
+      '`update_note(notebook, note, content, baseRevision, message?, context?, session)`',
     );
     expect(CATALOG_VERSION).toMatch(/^[0-9a-f]{8}$/);
   });
@@ -1745,8 +1827,9 @@ describe('the path an agent takes passes through the method of its task', () => 
     ].join('\n');
     // A skill is the one thing served in backticks with a hyphen in its name.
     // The access names of a share are values an answer carries, not skills,
-    // and so is the name of the system table (#517).
-    const values = new Set(['content-editor', 'notebook-editor', 'system-notes']);
+    // and so is the name of the system table (#517), and the result of a Work
+    // session given up (#577).
+    const values = new Set(['content-editor', 'notebook-editor', 'system-notes', 'given-up']);
     const cited = [...served.matchAll(/`([a-z0-9]+(?:-[a-z0-9]+)+)`/g)]
       .map((match) => match[1])
       .filter((name) => !values.has(name ?? ''));
@@ -2099,7 +2182,9 @@ describe('a note moves to another folder, keeping its history (#265, RN-AGT-049)
   it('declares a write that destroys nothing, signed with its optional anchor', () => {
     const tool = TOOL_CATALOG.find((each) => each.name === 'move_note');
     expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
-    expect(tool && toolSignature(tool)).toBe('move_note(notebook, note, folder, after?, context?)');
+    expect(tool && toolSignature(tool)).toBe(
+      'move_note(notebook, note, folder, after?, context?, session)',
+    );
     // What it keeps, and the one way it must never be done.
     expect(tool?.description).toContain('whole history');
     expect(tool?.description).toContain('a link finds a note by its name');
@@ -2637,7 +2722,7 @@ describe('a folder changes after it exists (#278, RN-AGT-051)', () => {
     const tool = TOOL_CATALOG.find((each) => each.name === 'update_folder');
     expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     expect(tool && toolSignature(tool)).toBe(
-      'update_folder(notebook, folder, name?, description?, parent?)',
+      'update_folder(notebook, folder, name?, description?, parent?, session)',
     );
     expect(tool?.description).toContain('every link keeps working');
     expect(tool?.description).toContain('A name a sibling folder holds is refused');
@@ -2726,7 +2811,7 @@ describe('a notebook is renamed from the connector (#578, RN-AGT-074)', () => {
   it('declares a write that destroys nothing, taking the notebook and its new name', () => {
     const tool = TOOL_CATALOG.find((each) => each.name === 'update_notebook');
     expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
-    expect(tool && toolSignature(tool)).toBe('update_notebook(notebook, name)');
+    expect(tool && toolSignature(tool)).toBe('update_notebook(notebook, name, session)');
     expect(tool?.description).toContain('every link keeps working');
     expect(tool?.description).toContain('Only the owner of the subscription');
     expect(tool?.description).toContain('ALREADY_EXISTS');
@@ -3989,5 +4074,340 @@ describe('what an agent does is recorded for the notebook graph (#495, RN-AGT-07
       caller,
     );
     expect(result.isError).toBe(false);
+  });
+});
+
+describe('every write runs in a Work session (#577, RN-AGT-075)', () => {
+  const NOTEBOOK = '01JBQ2X00000000000000000V1';
+  const FOLDER = '01JBQ2X00000000000000000F1';
+  const OWN = '01JBQ2X0000000000000000WS9';
+
+  /** A gate that records what it was asked, and refuses what `refuse` says. */
+  function gate(refuse?: (call: Record<string, unknown>) => GatewayError | null) {
+    const calls: Array<{ session: string; call: Record<string, unknown> }> = [];
+    return {
+      calls,
+      work: {
+        begin: async () => planned({ sessionId: OWN }),
+        addIntent: async () => planned({ sessionId: OWN }),
+        record: async (_who: AgentCaller, session: string, call: Record<string, unknown>) => {
+          calls.push({ session, call });
+          const refusal = refuse?.(call);
+          if (refusal) throw refusal;
+          return { sessionId: session, intent: 0 };
+        },
+        finish: async () => planned({ sessionId: OWN }),
+      },
+    };
+  }
+
+  it('takes a session on every write but the session’s own, and on the reads it waits on', () => {
+    const released = new Set(Object.values(WORK_KIND_SPECS).flatMap((kind) => kind.releases));
+    const writes = TOOL_CATALOG.filter((tool) => tool.annotations.readOnlyHint !== true);
+    for (const tool of writes) {
+      const { required } = argumentsOf(tool);
+      if (['begin_work', 'add_intent', 'finish_work'].includes(tool.name)) continue;
+      // Every write is released by a kind, or no plan could ever let it through.
+      expect(released.has(tool.name), tool.name).toBe(true);
+      expect(required.has('session'), tool.name).toBe(true);
+      expect(SESSION_WRITES.has(tool.name)).toBe(true);
+    }
+    for (const name of ['get_skill', 'get_notebook_context', 'get_template']) {
+      const tool = TOOL_CATALOG.find((each) => each.name === name);
+      expect(tool && argumentsOf(tool).names).toContain('session');
+      expect(tool && argumentsOf(tool).required.has('session')).toBe(false);
+    }
+  });
+
+  it('refuses a write with no session, saying how to open one, and writes nothing', async () => {
+    let written = false;
+    const { work, calls } = gate();
+    const adapter = gateways({
+      inSession: false,
+      work,
+      knowledge: {
+        createNote: async () => {
+          written = true;
+          return {};
+        },
+      },
+    });
+    const answer = await adapter.call(
+      'create_note',
+      { notebook: NOTEBOOK, folder: FOLDER, content: '---\nname: Nova\n---\n' },
+      caller,
+    );
+    expect(answer.isError).toBe(true);
+    expect(answer.content[0]?.text).toContain('WORK_SESSION_REQUIRED');
+    expect(answer.content[0]?.text).toContain('begin_work');
+    expect(answer.content[0]?.text).toContain('`write-notes`');
+    expect(written).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it('checks a write before it runs, forwards the session, and records the step after', async () => {
+    const forwarded: Array<string | undefined> = [];
+    const { work, calls } = gate();
+    const adapter = gateways({
+      inSession: false,
+      work,
+      knowledge: {
+        createNote: async (who: AgentCaller) => {
+          forwarded.push(who.workSession);
+          return {
+            noteId: '01JBQ2X00000000000000000N2',
+            name: 'Nova',
+            content: '# Nova',
+            revision: 'v1',
+            updatedAt: '2026-12-03T10:00:00.000Z',
+          };
+        },
+      },
+    });
+    const answer = await adapter.call(
+      'create_note',
+      { notebook: NOTEBOOK, folder: FOLDER, content: '---\nname: Nova\n---\n', session: OWN },
+      caller,
+    );
+    expect(answer.isError).toBe(false);
+    expect(forwarded).toEqual([OWN]);
+    expect(calls).toEqual([
+      {
+        session: OWN,
+        call: { phase: 'check', tool: 'create_note', notebook: NOTEBOOK, folder: FOLDER },
+      },
+      {
+        session: OWN,
+        call: { phase: 'done', tool: 'create_note', notebook: NOTEBOOK, folder: FOLDER },
+      },
+    ]);
+  });
+
+  it('records the notebook a write created, which joins its intent', async () => {
+    const { work, calls } = gate();
+    const adapter = gateways({ inSession: false, work });
+    await adapter.call(
+      'create_notebook',
+      { name: 'Achados', description: 'Achados de auditoria', session: OWN },
+      caller,
+    );
+    expect(calls.at(-1)?.call).toEqual({
+      phase: 'done',
+      tool: 'create_notebook',
+      createdNotebook: '01JBQ2X00000000000000000V2',
+    });
+  });
+
+  it('answers a write outside the plan with the intent to add, and writes nothing', async () => {
+    let written = false;
+    const { work } = gate(
+      () =>
+        new GatewayError('PRECONDITION_FAILED', 'create_table is not in the plan.', {
+          reason: 'outside-plan',
+          tool: 'create_table',
+        }),
+    );
+    const adapter = gateways({
+      inSession: false,
+      work,
+      knowledge: {
+        createTable: async () => {
+          written = true;
+          return {};
+        },
+      },
+    });
+    const answer = await adapter.call(
+      'create_table',
+      {
+        notebook: NOTEBOOK,
+        name: 'gastos',
+        schema: { type: 'object', properties: {} },
+        session: OWN,
+      },
+      caller,
+    );
+    expect(answer.isError).toBe(true);
+    const said = answer.content[0]?.text ?? '';
+    expect(said).toContain('PRECONDITION_FAILED: create_table is not in the plan.');
+    expect(said).toContain('`keep-tables`');
+    expect(said).toContain(`add_intent(session: "${OWN}"`);
+    expect(written).toBe(false);
+  });
+
+  it('answers a write before its reads with each read as the call that makes it', async () => {
+    const { work } = gate(
+      () =>
+        new GatewayError('PRECONDITION_FAILED', 'create_note waits on reads.', {
+          reason: 'reads-missing',
+          missing: [`context:${NOTEBOOK}`, `template:${NOTEBOOK}/${FOLDER}`, 'skill:keep-files'],
+        }),
+    );
+    const adapter = gateways({ inSession: false, work });
+    const said =
+      (
+        await adapter.call(
+          'create_note',
+          { notebook: NOTEBOOK, folder: FOLDER, content: '---\nname: Nova\n---\n', session: OWN },
+          caller,
+        )
+      ).content[0]?.text ?? '';
+    expect(said).toContain(`get_notebook_context(notebook: "${NOTEBOOK}", session: "${OWN}")`);
+    expect(said).toContain(
+      `get_template(notebook: "${NOTEBOOK}", folder: "${FOLDER}", session: "${OWN}")`,
+    );
+    expect(said).toContain(`get_skill(name: "keep-files", session: "${OWN}")`);
+  });
+
+  it('records a read made with the session, and says so when it could not', async () => {
+    const { work, calls } = gate();
+    const adapter = gateways({ inSession: false, work });
+    const read = await adapter.call(
+      'get_notebook_context',
+      { notebook: NOTEBOOK, session: OWN },
+      caller,
+    );
+    expect(read.isError).toBe(false);
+    await adapter.call('get_skill', { name: 'keep-files', session: OWN }, caller);
+    expect(calls.map((each) => each.call)).toEqual([
+      { phase: 'read', tool: 'get_notebook_context', notebook: NOTEBOOK },
+      { phase: 'read', tool: 'get_skill', skill: 'keep-files' },
+    ]);
+    // A read with no session is a read, and records nothing.
+    await adapter.call('get_notebook_context', { notebook: NOTEBOOK }, caller);
+    expect(calls).toHaveLength(2);
+
+    const closed = gate(
+      () => new GatewayError('PRECONDITION_FAILED', 'The session is closed.', { reason: 'closed' }),
+    );
+    const late = await gateways({ inSession: false, work: closed.work }).call(
+      'get_notebook_context',
+      { notebook: NOTEBOOK, session: OWN },
+      caller,
+    );
+    expect(late.isError).toBe(false);
+    expect(late.content.at(-1)?.text).toContain(`The Work session ${OWN} did not record this read`);
+  });
+
+  it('opens a session with the reads each intent waits on, and the probe for a file', async () => {
+    const adapter = new McpToolAdapter(
+      {
+        discovery: {},
+        work: {
+          begin: async (_who: AgentCaller, intent: Record<string, unknown>) => {
+            expect(intent).toEqual({
+              kind: 'keep-files',
+              description: 'A photo',
+              notebooks: [NOTEBOOK],
+            });
+            return planned({
+              intents: [
+                {
+                  kind: 'keep-files',
+                  description: 'A photo',
+                  notebooks: [NOTEBOOK],
+                  releases: ['begin_file_upload'],
+                  steps: [
+                    {
+                      id: 'read-skill',
+                      does: 'Read the skill keep-files',
+                      done: false,
+                      missing: ['skill:keep-files'],
+                    },
+                  ],
+                  ran: [],
+                  addedAt: '2026-12-03T10:00:00.000Z',
+                },
+              ],
+            });
+          },
+        },
+      } as never,
+      PRODUCTION_DEFAULT,
+      'https://uploads.memorysmith.app',
+    );
+    const said =
+      (
+        await adapter.call(
+          'begin_work',
+          { kind: 'keep-files', description: 'A photo', notebooks: [NOTEBOOK] },
+          caller,
+        )
+      ).content[0]?.text ?? '';
+    expect(said).toContain(`# Work session \`${SESSION}\``);
+    expect(said).toContain(`get_skill(name: "keep-files", session: "${SESSION}")`);
+    expect(said).toContain(`https://uploads.memorysmith.app${UPLOAD_PROBE.path}`);
+  });
+
+  it('closes a session partial, telling what was left and what the trail recorded of it', async () => {
+    const adapter = gateways({
+      inSession: false,
+      work: {
+        finish: async () =>
+          planned({
+            status: 'closed',
+            result: 'partial',
+            summary: 'Kept the photo',
+            pending: [
+              {
+                intent: 0,
+                kind: 'write-notes',
+                steps: [
+                  { id: 'write', does: 'Write the notes', done: false, tools: ['create_note'] },
+                ],
+              },
+            ],
+          }),
+      },
+      audit: {
+        activity: async () => [
+          {
+            occurredAt: '2026-12-03T10:01:00.000Z',
+            type: 'FileKept',
+            subject: 'FILE',
+            subjectId: 'F1',
+            workSession: SESSION,
+          },
+          {
+            occurredAt: '2026-12-03T10:02:00.000Z',
+            type: 'NoteCreated',
+            subject: 'NOTE',
+            subjectId: 'N9',
+            workSession: null,
+          },
+        ],
+      },
+    });
+    const said =
+      (await adapter.call('finish_work', { session: SESSION, summary: 'Kept the photo' }, caller))
+        .content[0]?.text ?? '';
+    expect(said).toContain(': partial');
+    expect(said).toContain('[ ] Write the notes');
+    expect(said).toContain('FileKept `F1`');
+    expect(said).not.toContain('N9');
+  });
+
+  it('says in whoami and in the handshake that every write runs in one', async () => {
+    const said = (await gateways().call('whoami', {}, caller)).content[0]?.text ?? '';
+    expect(said).toContain('## Every write runs in a Work session');
+    for (const kind of WORK_KINDS) expect(said).toContain(`\`${kind}\``);
+    expect(serverInstructions(PRODUCTION_DEFAULT)).toContain('`begin_work`');
+  });
+});
+
+describe('the guidance is written in four parts (#577, RN-AGT-079)', () => {
+  it('as design-notebook teaches, and derive-model keeps', () => {
+    const design = skillNamed('design-notebook')?.body ?? '';
+    for (const part of [
+      '**Role**',
+      '**Knowledge context**',
+      '**Behavioral constraints**',
+      '**Limits**',
+    ]) {
+      expect(design).toContain(part);
+    }
+    expect(skillNamed('derive-model')?.body).toContain(
+      'keep the four parts of the guidance — role, knowledge',
+    );
   });
 });

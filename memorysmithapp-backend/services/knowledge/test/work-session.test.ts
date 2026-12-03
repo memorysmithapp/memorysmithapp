@@ -78,7 +78,7 @@ describe('the plan of a Work session (RN-KNW-100)', () => {
       rules: RULES,
       userId: USER,
       agent: AGENT,
-      intent: { kind: 'keep-file', description: 'A photo', notebooks: [] },
+      intent: { kind: 'keep-files', description: 'A photo', notebooks: [] },
     });
     expect(refusal(bare).code).toBe('VALIDATION');
     // Designing a notebook may name none: it creates one.
@@ -90,11 +90,11 @@ describe('the plan of a Work session (RN-KNW-100)', () => {
     expect(
       session.addIntent(
         RULES,
-        { kind: 'keep-file', description: 'Then the photo', notebooks: [NOTEBOOK] },
+        { kind: 'keep-files', description: 'Then the photo', notebooks: [NOTEBOOK] },
         at(1),
       ).ok,
     ).toBe(true);
-    expect(session.intents.map((each) => each.kind)).toEqual(['design-notebook', 'keep-file']);
+    expect(session.intents.map((each) => each.kind)).toEqual(['design-notebook', 'keep-files']);
     for (let index = session.intents.length; index < RULES.intentLimit; index++) {
       need(
         session.addIntent(RULES, {
@@ -131,7 +131,7 @@ describe('the gate of a Work session (RN-KNW-101)', () => {
   });
 
   it('refuses a write whose reads are not done, naming them, and lets it through once they are', () => {
-    const session = begun('keep-file');
+    const session = begun('keep-files');
     const before = session.check(RULES, { tool: 'begin_file_upload', notebook: NOTEBOOK }, at(1));
     expect(refusal(before).details).toMatchObject({
       reason: 'reads-missing',
@@ -180,7 +180,7 @@ describe('the gate of a Work session (RN-KNW-101)', () => {
     expect(session.check(RULES, { tool: 'create_folder', notebook: created }).ok).toBe(true);
     // Keeping a file in it is another kind: it waits on its own reads.
     need(
-      session.addIntent(RULES, { kind: 'keep-file', description: 'A file', notebooks: [created] }),
+      session.addIntent(RULES, { kind: 'keep-files', description: 'A file', notebooks: [created] }),
     );
     const upload = session.check(RULES, { tool: 'begin_file_upload', notebook: created });
     expect(refusal(upload).details).toMatchObject({
@@ -206,7 +206,7 @@ describe('the gate of a Work session (RN-KNW-101)', () => {
 
 describe('closing a Work session (RN-KNW-102)', () => {
   it('records partial, with the steps still pending, when a step is open', () => {
-    const session = begun('keep-file');
+    const session = begun('keep-files');
     need(session.read(RULES, skillRead('keep-files')));
     need(session.read(RULES, contextRead(NOTEBOOK)));
     session.done(RULES, { tool: 'begin_file_upload', notebook: NOTEBOOK });
@@ -217,7 +217,7 @@ describe('closing a Work session (RN-KNW-102)', () => {
     expect(session.pending(RULES)).toEqual([
       {
         intent: 0,
-        kind: 'keep-file',
+        kind: 'keep-files',
         steps: [
           expect.objectContaining({
             id: 'reference',

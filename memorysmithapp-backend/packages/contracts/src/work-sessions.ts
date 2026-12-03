@@ -14,9 +14,9 @@ import { z } from 'zod';
 export const WORK_KINDS = [
   'design-notebook',
   'write-notes',
-  'keep-file',
+  'keep-files',
   'keep-tables',
-  'build-dashboard',
+  'build-dashboards',
   'derive-model',
 ] as const;
 export type WorkKind = (typeof WORK_KINDS)[number];
@@ -111,8 +111,8 @@ export const WORK_KIND_SPECS: Readonly<Record<WorkKind, WorkKindSpec>> = {
       },
     ],
   },
-  'keep-file': {
-    kind: 'keep-file',
+  'keep-files': {
+    kind: 'keep-files',
     summary: 'Keep a file in a notebook, and the note that references it.',
     skill: 'keep-files',
     createsNotebook: false,
@@ -169,8 +169,8 @@ export const WORK_KIND_SPECS: Readonly<Record<WorkKind, WorkKindSpec>> = {
       },
     ],
   },
-  'build-dashboard': {
-    kind: 'build-dashboard',
+  'build-dashboards': {
+    kind: 'build-dashboards',
     summary: 'Build, change or delete a dashboard over the tables of a notebook.',
     skill: 'build-dashboards',
     createsNotebook: false,

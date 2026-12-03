@@ -17,7 +17,16 @@ import { fileURLToPath } from 'node:url';
 import { readConnectorToken, type ConnectorToken } from '../support/connector-state.js';
 import { coverageGap, declaredCases, describeGap } from '../support/coverage.js';
 import { eventually } from '../support/eventually.js';
-import { callTool, connectAgent, parsed } from '../support/mcp.js';
+import {
+  beginWork,
+  callRaw,
+  callTool,
+  connectAgent,
+  finishWork,
+  parsed,
+  sessionOf,
+} from '../support/mcp.js';
+import type { WorkKind } from '@memorysmithapp/contracts';
 import { readState, type RunState } from '../support/state.js';
 
 interface AgentNotebook {
@@ -1392,5 +1401,222 @@ test.describe('the dashboards of a notebook (#368)', () => {
         })
       ).isError,
     ).toBe(false);
+  });
+});
+
+test.describe('every write runs in a Work session (#577)', () => {
+  /** A session of the case's own, after the one the fixture wrote in is closed. */
+  async function begin(
+    agent: Client,
+    kind: WorkKind,
+    notebooks: readonly string[],
+  ): Promise<string> {
+    await finishWork(agent);
+    const answer = await beginWork(agent, { kind, description: `A case of ${kind}`, notebooks });
+    const session = sessionOf(answer);
+    expect(session, answer.text).not.toBeNull();
+    return session ?? '';
+  }
+
+  const note = (name: string) => `---\nname: ${name} ${Date.now()}\n---\n\nWritten in a session.\n`;
+
+  test('[tool:begin_work] [tool:add_intent] [tool:finish_work] declares a plan, revises it, writes within it and closes it done', async ({
+    agent,
+    notebook,
+  }) => {
+    const session = await begin(agent, 'write-notes', [notebook.notebookId]);
+    const added = await callRaw(agent, 'add_intent', {
+      session,
+      kind: 'keep-tables',
+      description: 'A table of the findings',
+      notebooks: [notebook.notebookId],
+    });
+    expect(added.isError, added.text).toBe(false);
+    expect(added.text).toContain(`get_skill(name: "keep-tables", session: "${session}")`);
+
+    for (const [tool, args] of [
+      ['get_notebook_context', { notebook: notebook.notebookId }],
+      ['get_skill', { name: 'keep-tables' }],
+    ] as const) {
+      expect((await callRaw(agent, tool, { ...args, session })).isError).toBe(false);
+    }
+    const written = await callRaw(agent, 'create_note', {
+      notebook: notebook.notebookId,
+      folder: notebook.folderId,
+      content: note('In plan'),
+      session,
+    });
+    expect(written.isError, written.text).toBe(false);
+    const table = await callRaw(agent, 'create_table', {
+      notebook: notebook.notebookId,
+      name: `findings-${Date.now()}`,
+      description: 'Created in a Work session.',
+      schema: { type: 'object', properties: { finding: { type: 'string' } } },
+      session,
+    });
+    expect(table.isError, table.text).toBe(false);
+
+    const finished = await callRaw(agent, 'finish_work', {
+      session,
+      summary: 'Wrote a finding and its table.',
+    });
+    expect(finished.isError, finished.text).toBe(false);
+    expect(finished.text).toContain(`# Work session \`${session}\`: done`);
+    expect(finished.text).toContain('`create_note`');
+    expect(finished.text).toContain('`create_table`');
+    // Closed is closed: a write in it is refused, saying to begin another.
+    const late = await callRaw(agent, 'create_note', {
+      notebook: notebook.notebookId,
+      folder: notebook.folderId,
+      content: note('Too late'),
+      session,
+    });
+    expect(late.isError).toBe(true);
+    expect(late.text).toContain('begin_work');
+  });
+
+  test('refuses a write with no session, and one outside the plan, asking for the intent', async ({
+    agent,
+    notebook,
+  }) => {
+    const bare = await callRaw(agent, 'create_note', {
+      notebook: notebook.notebookId,
+      folder: notebook.folderId,
+      content: note('Bare'),
+    });
+    expect(bare.isError).toBe(true);
+    expect(bare.text).toContain('WORK_SESSION_REQUIRED');
+
+    const session = await begin(agent, 'write-notes', [notebook.notebookId]);
+    await callRaw(agent, 'get_notebook_context', { notebook: notebook.notebookId, session });
+    const outside = await callRaw(agent, 'create_table', {
+      notebook: notebook.notebookId,
+      name: `outside-${Date.now()}`,
+      description: 'Never created.',
+      schema: { type: 'object', properties: { finding: { type: 'string' } } },
+      session,
+    });
+    expect(outside.isError).toBe(true);
+    expect(outside.text).toContain('is not in the plan of this Work session');
+    expect(outside.text).toContain(`add_intent(session: "${session}"`);
+    const tables = parsed<{ tables: Array<{ name: string }> }>(
+      await callTool(agent, 'list_tables', { notebook: notebook.notebookId }),
+    );
+    expect(
+      tables.tables.map((each) => each.name).filter((each) => each.startsWith('outside-')),
+    ).toEqual([]);
+  });
+
+  test('refuses a write before its reads, naming each, and lets it through once they are made', async ({
+    agent,
+    notebook,
+  }) => {
+    const session = await begin(agent, 'write-notes', [notebook.notebookId]);
+    const write = {
+      notebook: notebook.notebookId,
+      folder: notebook.folderId,
+      content: note('After reading'),
+      session,
+    };
+    const early = await callRaw(agent, 'create_note', write);
+    expect(early.isError).toBe(true);
+    expect(early.text).toContain(
+      `get_notebook_context(notebook: "${notebook.notebookId}", session: "${session}")`,
+    );
+    await callRaw(agent, 'get_notebook_context', { notebook: notebook.notebookId, session });
+    const after = await callRaw(agent, 'create_note', write);
+    expect(after.isError, after.text).toBe(false);
+  });
+
+  test('refuses an upload before the skill keep-files, then lets it open', async ({
+    agent,
+    notebook,
+  }) => {
+    const session = await begin(agent, 'keep-files', [notebook.notebookId]);
+    await callRaw(agent, 'get_notebook_context', { notebook: notebook.notebookId, session });
+    const bytes = Buffer.alloc(2000, 5);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes);
+    const upload = {
+      notebook: notebook.notebookId,
+      name: `in session ${Date.now()}`,
+      mimeType: 'image/png',
+      size: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      purpose: 'A picture a Work session case opened',
+      session,
+    };
+    const early = await callRaw(agent, 'begin_file_upload', upload);
+    expect(early.isError).toBe(true);
+    expect(early.text).toContain(`get_skill(name: "keep-files", session: "${session}")`);
+
+    await callRaw(agent, 'get_skill', { name: 'keep-files', session });
+    const begun = parsed<{ upload: string }>(await callRaw(agent, 'begin_file_upload', upload));
+    expect(
+      (await callRaw(agent, 'discard_file_upload', { upload: begun.upload, session })).isError,
+    ).toBe(false);
+  });
+
+  test('designs a notebook and keeps a file in it, in one session of two intents', async ({
+    agent,
+  }) => {
+    const session = await begin(agent, 'design-notebook', []);
+    await callRaw(agent, 'get_skill', { name: 'design-notebook', session });
+    const created = parsed<{ notebookId: string }>(
+      await callRaw(agent, 'create_notebook', {
+        name: unique('Session'),
+        description: 'Designed and filled in one Work session.',
+        session,
+      }),
+    );
+    // A notebook the session created needs no context read to be shaped.
+    const folder = await callRaw(agent, 'create_folder', {
+      notebook: created.notebookId,
+      name: 'Evidence',
+      description: 'What was found.',
+      session,
+    });
+    expect(folder.isError, folder.text).toBe(false);
+
+    const added = await callRaw(agent, 'add_intent', {
+      session,
+      kind: 'keep-files',
+      description: 'Keep the picture',
+      notebooks: [created.notebookId],
+    });
+    expect(added.isError, added.text).toBe(false);
+    await callRaw(agent, 'get_skill', { name: 'keep-files', session });
+    await callRaw(agent, 'get_notebook_context', { notebook: created.notebookId, session });
+    const kept = await callRaw(agent, 'keep_file', {
+      notebook: created.notebookId,
+      name: `evidence ${Date.now()}`,
+      mimeType: 'image/png',
+      contentBase64:
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      session,
+    });
+    expect(kept.isError, kept.text).toBe(false);
+
+    const finished = await callRaw(agent, 'finish_work', {
+      session,
+      summary: 'Designed and kept.',
+    });
+    expect(finished.text).toContain('`create_notebook`');
+    expect(finished.text).toContain('`keep_file`');
+    await callTool(agent, 'delete_notebook', { notebook: created.notebookId });
+  });
+
+  test('closes a session with a step open as partial, listing what was left', async ({
+    agent,
+    notebook,
+  }) => {
+    const session = await begin(agent, 'write-notes', [notebook.notebookId]);
+    await callRaw(agent, 'get_notebook_context', { notebook: notebook.notebookId, session });
+    const finished = await callRaw(agent, 'finish_work', {
+      session,
+      summary: 'Read it and wrote nothing.',
+    });
+    expect(finished.isError, finished.text).toBe(false);
+    expect(finished.text).toContain(`# Work session \`${session}\`: partial`);
+    expect(finished.text).toContain('[ ] Write the notes');
   });
 });

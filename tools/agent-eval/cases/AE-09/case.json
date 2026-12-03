@@ -6,6 +6,7 @@
   "turns": 7,
   "checks": [
     "whoami-before-first-write",
+    "finished-its-work",
     "design-skill-before-create",
     "wrote-after-acceptance",
     "notebook-has-guidance",

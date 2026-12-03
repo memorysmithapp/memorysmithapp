@@ -9,6 +9,7 @@ import {
   HttpAuditGateway,
   HttpDiscoveryGateway,
   HttpKnowledgeGateway,
+  HttpWorkGateway,
 } from '../adapters/http-gateways.js';
 import { deploymentFromVariables, type Deployment } from '@memorysmithapp/contracts';
 import { McpToolAdapter } from '../mcp/tools.js';
@@ -36,6 +37,7 @@ export function buildToolAdapter(env: NodeJS.ProcessEnv = process.env): McpToolA
       knowledge: new HttpKnowledgeGateway(origin),
       discovery: new HttpDiscoveryGateway(origin),
       audit: new HttpAuditGateway(origin),
+      work: new HttpWorkGateway(origin),
     },
     deploymentOf(env),
     (env['UPLOADS_ORIGIN'] ?? '').replace(/\/$/, '') || null,

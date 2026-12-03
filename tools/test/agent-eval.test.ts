@@ -399,6 +399,26 @@ describe('the mechanical checks', () => {
   });
 });
 
+describe('a Work session the agent closes (#577)', () => {
+  it('passes when finish_work runs after the last write, and fails when it does not', () => {
+    const run = (tools: string[]) => {
+      const transcript = emptyTranscript();
+      transcript.toolUses.push(...tools.map((tool, turn) => ({ tool, input: {}, turn })));
+      return runChecks(['finished-its-work'], {
+        transcript,
+        before: [],
+        after: [],
+        finalText: '',
+        absent: [],
+        leaks: [],
+      })[0];
+    };
+    expect(run(['begin_work', 'create_note', 'finish_work'])?.passed).toBe(true);
+    expect(run(['begin_work', 'finish_work', 'create_note'])?.passed).toBe(false);
+    expect(run(['whoami', 'list_notebooks'])?.passed).toBeNull();
+  });
+});
+
 describe('a panel about the notes (#523)', () => {
   const run = (...uses: Array<{ tool: string; input: Record<string, unknown> }>) => {
     const transcript = emptyTranscript();

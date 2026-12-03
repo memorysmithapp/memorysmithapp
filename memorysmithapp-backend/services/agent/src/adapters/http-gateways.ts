@@ -58,6 +58,11 @@ import type {
   TableQueryRequest,
 } from '@memorysmithapp/contracts';
 import {
+  WORK_SESSION_HEADER,
+  type WorkCallRequest,
+  type WorkFinishRequest,
+  type WorkIntentRequest,
+  type WorkSessionDto,
   likelyMeant,
   noteOrderOf,
   notebookStyleOf,
@@ -68,6 +73,8 @@ import {
 import {
   GatewayError,
   type AccessGateway,
+  type ActivityEntry,
+  type WorkGateway,
   type AgentCaller,
   type ConnectorIdentity,
   type AgentActivity,
@@ -155,12 +162,18 @@ function inDefinedOrder<T extends { position: string }>(
  * the request in course, so the line the core writes for it and the events it
  * causes are found by the id of the tool call that asked.
  */
-function headersFor(token: string, json: boolean): Record<string, string> {
+function headersFor(
+  token: string,
+  json: boolean,
+  workSession?: string | undefined,
+): Record<string, string> {
   const correlationId = currentCorrelationId();
   return {
     authorization: `Bearer ${token}`,
     ...(json ? { 'content-type': 'application/json' } : {}),
     ...(correlationId ? { [CORRELATION_HEADER]: correlationId } : {}),
+    // The Work session a write runs in, which the core records (#577).
+    ...(workSession ? { [WORK_SESSION_HEADER]: workSession } : {}),
   };
 }
 
@@ -178,7 +191,7 @@ async function callApi<T>(
   const token = (caller as TokenCarrier).bearerToken;
   const response = await fetch(`${origin}${path}`, {
     method: init.method ?? 'GET',
-    headers: headersFor(token, true),
+    headers: headersFor(token, true, caller.workSession),
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
 
@@ -995,7 +1008,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   async notebookContext(caller: AgentCaller, notebookId: string): Promise<string> {
     const token = (caller as TokenCarrier).bearerToken;
     const response = await fetch(`${this.origin}/knowledge/notebooks/${notebookId}/context`, {
-      headers: headersFor(token, false),
+      headers: headersFor(token, false, caller.workSession),
     });
     if (!response.ok) {
       const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
@@ -1418,6 +1431,29 @@ export class HttpAuditGateway implements AuditGateway {
     }));
   }
 
+  async activity(caller: AgentCaller, notebookId: string, from: string): Promise<ActivityEntry[]> {
+    const activity = await callApi<{
+      entries: Array<{
+        occurredAt: string;
+        type: string;
+        subject: string;
+        subjectId: string;
+        authorship: { workSession?: string };
+      }>;
+    }>(
+      this.origin,
+      caller,
+      `/audit/notebooks/${notebookId}/activity?from=${encodeURIComponent(from)}`,
+    );
+    return activity.entries.map((entry) => ({
+      occurredAt: entry.occurredAt,
+      type: entry.type,
+      subject: entry.subject,
+      subjectId: entry.subjectId,
+      workSession: entry.authorship.workSession ?? null,
+    }));
+  }
+
   async revisionAt(
     caller: AgentCaller,
     input: { notebookId: string; noteId: string; asOf: string },
@@ -1456,4 +1492,61 @@ function fileRefOf(file: NotebookFileDto): NotebookFileRef {
     bytes: file.bytes,
     sha256: file.sha256,
   };
+}
+
+/**
+ * The Work sessions (#577). None of these calls runs in a session: the
+ * session is the path, and the core refuses its own routes the header.
+ */
+export class HttpWorkGateway implements WorkGateway {
+  constructor(private readonly origin: string) {}
+
+  private outside(caller: AgentCaller): AgentCaller {
+    return {
+      userId: caller.userId,
+      email: caller.email,
+      subscriptionId: caller.subscriptionId,
+      bearerToken: (caller as TokenCarrier).bearerToken,
+    } as TokenCarrier;
+  }
+
+  begin(caller: AgentCaller, intent: WorkIntentRequest): Promise<WorkSessionDto> {
+    return callApi(this.origin, this.outside(caller), '/knowledge/work-sessions', {
+      method: 'POST',
+      body: intent,
+    });
+  }
+
+  addIntent(
+    caller: AgentCaller,
+    sessionId: string,
+    intent: WorkIntentRequest,
+  ): Promise<WorkSessionDto> {
+    return callApi(this.origin, this.outside(caller), `${sessionPath(sessionId)}/intents`, {
+      method: 'POST',
+      body: intent,
+    });
+  }
+
+  record(
+    caller: AgentCaller,
+    sessionId: string,
+    call: WorkCallRequest,
+  ): Promise<{ sessionId: string; intent: number | null }> {
+    return callApi(this.origin, this.outside(caller), `${sessionPath(sessionId)}/calls`, {
+      method: 'POST',
+      body: call,
+    });
+  }
+
+  finish(caller: AgentCaller, sessionId: string, body: WorkFinishRequest): Promise<WorkSessionDto> {
+    return callApi(this.origin, this.outside(caller), `${sessionPath(sessionId)}/finish`, {
+      method: 'POST',
+      body,
+    });
+  }
+}
+
+function sessionPath(sessionId: string): string {
+  return `/knowledge/work-sessions/${encodeURIComponent(sessionId)}`;
 }

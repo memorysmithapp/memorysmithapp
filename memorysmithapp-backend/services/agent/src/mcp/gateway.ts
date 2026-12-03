@@ -10,6 +10,12 @@
  */
 
 import type {
+  WorkCallRequest,
+  WorkFinishRequest,
+  WorkIntentRequest,
+  WorkSessionDto,
+} from '@memorysmithapp/contracts';
+import type {
   DashboardDataDto,
   ImportTableRequest,
   NotebookDashboardDto,
@@ -55,6 +61,12 @@ export interface AgentCaller {
   readonly email?: string | undefined;
   /** Fixed at consent and unchanged for the life of the token (RN-SUB-014). */
   readonly subscriptionId: string;
+  /**
+   * The Work session a write runs in (#577), forwarded to the core with every
+   * call the write makes, so the trail records it (RN-KNW-104). Set by the
+   * gate of the tool adapter, never by an argument the agent sends straight.
+   */
+  readonly workSession?: string | undefined;
 }
 
 /**
@@ -693,12 +705,45 @@ export interface AgentActivity {
   readonly person?: string | undefined;
 }
 
+/** One entry of a notebook's activity, as the trail recorded it (RN-AUD-001). */
+export interface ActivityEntry {
+  readonly occurredAt: string;
+  readonly type: string;
+  readonly subject: string;
+  readonly subjectId: string;
+  /** The Work session the write was made in, or null (RN-KNW-104). */
+  readonly workSession: string | null;
+}
+
 export interface AuditGateway {
   noteHistory(caller: AgentCaller, notebookId: string, noteId: string): Promise<HistoryEntry[]>;
+  /** What the trail recorded in a notebook since an instant, oldest first. */
+  activity(caller: AgentCaller, notebookId: string, from: string): Promise<ActivityEntry[]>;
   revisionAt(
     caller: AgentCaller,
     input: { notebookId: string; noteId: string; asOf: string },
   ): Promise<NoteContent>;
+}
+
+/**
+ * The Work sessions of the person (#577): the plan a write is checked
+ * against, kept by the core, which answers every refusal of it with the
+ * reason and what to do.
+ */
+export interface WorkGateway {
+  begin(caller: AgentCaller, intent: WorkIntentRequest): Promise<WorkSessionDto>;
+  addIntent(
+    caller: AgentCaller,
+    sessionId: string,
+    intent: WorkIntentRequest,
+  ): Promise<WorkSessionDto>;
+  /** The check before a write, the step after it, or a read. */
+  record(
+    caller: AgentCaller,
+    sessionId: string,
+    call: WorkCallRequest,
+  ): Promise<{ sessionId: string; intent: number | null }>;
+  finish(caller: AgentCaller, sessionId: string, body: WorkFinishRequest): Promise<WorkSessionDto>;
 }
 
 /**
