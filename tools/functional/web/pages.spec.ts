@@ -2593,7 +2593,8 @@ test.describe('the pages of an account', () => {
         ),
       ];
       const links = [...scope.querySelectorAll('.pagedjs_page svg [marker-end]')];
-      const code = scope.querySelector('.pagedjs_page pre code, .pagedjs_page pre');
+      // A diagram is drawn inside a pre too, and takes no code face: the block of code is the pre without one.
+      const code = scope.querySelector('.pagedjs_page pre:not(:has(.mermaid-diagram)) code');
       return {
         fills: shapes.map((shape) => view.getComputedStyle(shape).fill),
         // Every arrow points at a marker the printed copy holds.

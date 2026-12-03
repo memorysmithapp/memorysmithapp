@@ -597,19 +597,26 @@ test.describe('the files of a notebook', () => {
   });
 });
 
-/** A read of `path` once the projections stopped changing it: two reads in a row answer the same tag. */
-async function settled(api: Api, path: string) {
-  let last = await api.call('GET', path);
+/**
+ * A read of `path` and the poll that follows it with the read's tag, once a
+ * poll answered unchanged (#582). The note the fixture wrote reaches the
+ * notebook's counts and its updatedAt through projections, a moment after it
+ * was answered (INV-10), and one can land between any two reads: until the
+ * projections are done a poll rightly answers the new body. So the pair is
+ * asked again until nothing changed between its two reads, for as long as a
+ * projection is promised to take.
+ */
+async function polledUnchanged(api: Api, path: string) {
   return eventually(
-    `${path} to stop changing`,
+    `${path} to answer its poll unchanged`,
     async () => {
-      const previous = last;
-      last = await api.call('GET', path);
-      return { previous, last };
+      const first = await api.call('GET', path);
+      const tag = first.headers.get('etag');
+      const again = tag ? await api.call('GET', path, undefined, { 'if-none-match': tag }) : null;
+      return { first, tag, again };
     },
-    ({ previous, last: current }) =>
-      current.status === 200 && current.headers.get('etag') === previous.headers.get('etag'),
-  ).then(({ last: current }) => current);
+    ({ first, again }) => first.status === 200 && again?.status === 304,
+  );
 }
 
 test.describe('a notebook nobody changed (#547)', () => {
@@ -625,18 +632,12 @@ test.describe('a notebook nobody changed (#547)', () => {
       `/discovery/notebooks/${notebook.notebookId}/names`,
     ];
     for (const path of reads) {
-      // The note the fixture wrote reaches the notebook's counts and its
-      // updatedAt through a projection, a moment after it was answered
-      // (INV-10): the poll is taken once two reads in a row agree (#582).
-      const first = await settled(owner, path);
+      const { first, tag, again } = await polledUnchanged(owner, path);
       expect(first.status, path).toBe(200);
-      const tag = first.headers.get('etag');
       expect(tag, `${path} carries the tag of its body`).toBeTruthy();
       expect(first.headers.get('cache-control')).toBe('private, no-cache');
-
-      const again = await owner.call('GET', path, undefined, { 'if-none-match': tag! });
-      expect(again.status, `${path} unchanged`).toBe(304);
-      expect(again.body, `${path} sends no body`).toBe('');
+      expect(again?.status, `${path} unchanged`).toBe(304);
+      expect(again?.body, `${path} sends no body`).toBe('');
 
       // Another subscription never learns the notebook is there, unchanged (INV-09).
       const stranger = await other.call('GET', path, undefined, { 'if-none-match': tag! });
