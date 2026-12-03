@@ -18,6 +18,7 @@ issues each entry cites.
 ### Fixed
 
 - **The button that follows a failed sign-in looks like every other.** When the provider's return fails, *Try again* is a primary button of the product, no longer the browser's grey one (#575).
+- **The user menu keeps working when the session ends under it.** It called one hook more once a person was signed in, which React answers by taking the whole screen down; nobody met it, because the menu only renders inside a session, and now it holds outside one too. The lint refuses a hook called after an early return anywhere in the interface (#576).
 
 ## [0.25.0] - 2026-11-24
 

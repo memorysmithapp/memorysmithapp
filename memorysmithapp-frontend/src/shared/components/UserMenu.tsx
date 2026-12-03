@@ -74,6 +74,9 @@ export function UserMenu() {
   const [borrowedName, setBorrowedName] = useState<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
+  // Every hook before the early return below, so the menu calls the same ones
+  // with a person and without (#576).
+  const location = useLocation();
 
   /**
    * The identity provider has no name for everyone, and when it has none the
@@ -121,7 +124,6 @@ export function UserMenu() {
     endHostedSession(authConfig());
   }
 
-  const location = useLocation();
   function go(to: string) {
     setOpen(false);
     navigate(to);
