@@ -15,6 +15,10 @@ issues each entry cites.
 
 - **The operator reads what the account costs and who uses an environment.** `pnpm tools report costs` gives the month's bill split by environment, by project, with the website on a line of its own, and by service, and what production costs per account and per active person. `pnpm tools report subscriptions` lists every account with whether it ever replaced its temporary password, its last activity, how much it wrote and through which AI tools, its subscription, and how many notebooks it owns and was shared, never their names. Both only read (#580).
 
+### Fixed
+
+- **The button that follows a failed sign-in looks like every other.** When the provider's return fails, *Try again* is a primary button of the product, no longer the browser's grey one (#575).
+
 ## [0.25.0] - 2026-11-24
 
 ### Added
