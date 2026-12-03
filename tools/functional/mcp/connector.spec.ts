@@ -207,6 +207,40 @@ test.describe('the tools', () => {
     expect(listed).not.toContain(created.notebookId);
   });
 
+  test('[tool:update_notebook] renames a notebook, which keeps its identifier and its notes, and refuses a name another notebook holds (#578)', async ({
+    agent,
+  }) => {
+    const create = async (name: string) =>
+      parsed<{ notebookId: string }>(
+        await callTool(agent, 'create_notebook', {
+          name,
+          description: 'Renamed by an agent case.',
+        }),
+      ).notebookId;
+    const taken = unique('Taken');
+    const renamed = unique('Renamed');
+    const notebookId = await create(unique('Before'));
+    const other = await create(taken);
+    try {
+      const answered = parsed<{ notebookId: string; name: string }>(
+        await callTool(agent, 'update_notebook', { notebook: notebookId, name: renamed }),
+      );
+      expect(answered).toMatchObject({ notebookId, name: renamed });
+      const context = await callTool(agent, 'get_notebook_context', { notebook: notebookId });
+      expect(context.text).toContain(renamed);
+
+      const refused = await callTool(agent, 'update_notebook', {
+        notebook: notebookId,
+        name: taken,
+      });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain('CONFLICT');
+    } finally {
+      await callTool(agent, 'delete_notebook', { notebook: notebookId });
+      await callTool(agent, 'delete_notebook', { notebook: other });
+    }
+  });
+
   test('[tool:get_guidance] [tool:set_guidance] [tool:get_notebook_context] writes the Guidance on the revision it read, and the context carries it', async ({
     agent,
     notebook,
