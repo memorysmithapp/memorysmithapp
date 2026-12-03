@@ -4,8 +4,17 @@
  * page that shows its note and not on the hidden drawing of the same note.
  */
 
-import { describe, expect, it } from 'vitest';
-import { type ContentsMeasure, hangContents, pageRules, PRINTED_ID, separateIds } from './paginate';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  type ContentsMeasure,
+  hangContents,
+  lastLinesStart,
+  LINES_WITH_CAPTION,
+  markCaptioned,
+  pageRules,
+  PRINTED_ID,
+  separateIds,
+} from './paginate';
 
 /** An element as `separateIds` reads it: its attributes, nothing else. */
 class Element {
@@ -145,5 +154,47 @@ describe('hangContents (#545)', () => {
     const { drawn, copy, copies } = lists([[]]);
     hangContents(drawn, copy, measure);
     expect(copies[0]?.set.size).toBe(0);
+  });
+});
+
+/** A code block as `lastLinesStart` walks it: its text nodes, in order. */
+function codeOf(...texts: string[]): globalThis.Element {
+  const nodes = texts.map((data) => ({ data }));
+  const ownerDocument = {
+    createTreeWalker: () => {
+      let next = 0;
+      return { nextNode: () => nodes[next++] ?? null };
+    },
+  };
+  return { ownerDocument } as unknown as globalThis.Element;
+}
+
+describe('lastLinesStart (#564)', () => {
+  vi.stubGlobal('NodeFilter', { SHOW_TEXT: 4 });
+
+  it('finds where the last lines of a code block start, a final newline starting none', () => {
+    const start = lastLinesStart(codeOf('one\ntwo\nthree\n', 'four\nfive\n'), LINES_WITH_CAPTION);
+    expect(start?.node.data).toBe('one\ntwo\nthree\n');
+    expect(start?.offset).toBe('one\ntwo\n'.length);
+  });
+
+  it('has nothing to cut in a block with no more lines than go with the caption', () => {
+    expect(lastLinesStart(codeOf('one\ntwo\nthree\n'), LINES_WITH_CAPTION)).toBeNull();
+  });
+});
+
+describe('markCaptioned (#564)', () => {
+  it('marks every item a caption follows, so a cut code block knows it has one', () => {
+    const marked: string[] = [];
+    const item = { setAttribute: (name: string) => marked.push(name) };
+    const content = {
+      querySelectorAll: (selector: string) => {
+        expect(selector).toContain('p.listing-caption');
+        expect(selector).toContain('p.equation-caption');
+        return [{ previousElementSibling: item }, { previousElementSibling: null }];
+      },
+    } as unknown as ParentNode;
+    markCaptioned(content);
+    expect(marked).toEqual(['data-captioned']);
   });
 });

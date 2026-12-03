@@ -1349,6 +1349,20 @@ describe('skills: the method, indexed by whoami', () => {
     expect(design).toContain('with no number of yours: numbering them is the style');
   });
 
+  it('teaches the captions of figures, listings and equations, written with their keyword and no number (#564)', () => {
+    const notes = skillNamed('write-notes')?.body ?? '';
+    for (const keyword of ['`Table:`', '`Figure:`', '`Listing:`', '`Equation:`']) {
+      expect(notes).toContain(keyword);
+    }
+    expect(notes).toContain('never `Figure 3 —` or any number');
+    expect(notes).toContain('lists `listings` and `equations`');
+    for (const id of ['figure-caption', 'listing-caption', 'equation-caption']) {
+      expect(FORMATTING_USES[id]).toContain('write the keyword, never a number');
+    }
+    const design = skillNamed('design-notebook')?.body ?? '';
+    expect(design).toContain('headings, figures, tables, listings, equations and\n  attachments');
+  });
+
   it('builds the notation skill from the declaration, never beside it', async () => {
     const body = skillNamed('write-notes')?.body ?? '';
 
@@ -3734,6 +3748,38 @@ describe("the notebook's style through the connector (#493, RN-AGT-071)", () => 
     expect(
       styleSection({ ...DEFAULT_NOTEBOOK_STYLE, contents: contents as never, contentsPages: true }),
     ).toContain('printed, each list of a contents opens a page, and so does the text after it');
+  });
+
+  it('sets a contents that lists the listings and the equations of every note (#564)', async () => {
+    const asked: unknown[] = [];
+    const adapter = gateways({
+      knowledge: {
+        setStyle: async (_caller: unknown, _notebook: string, style: Record<string, unknown>) => {
+          asked.push(style);
+          return { ...DEFAULT_NOTEBOOK_STYLE, ...style };
+        },
+      },
+    });
+    const contents = { print: { listings: { title: 'Code' }, equations: {} } };
+    const result = await adapter.call(
+      'set_style',
+      { notebook: '01JBQ2X00000000000000000V1', contents },
+      caller,
+    );
+    expect(result.isError).toBe(false);
+    expect(asked).toEqual([{ contents }]);
+    const refused = await adapter.call(
+      'set_style',
+      { notebook: '01JBQ2X00000000000000000V1', contents: { listings: { depth: 2 } } },
+      caller,
+    );
+    expect(refused.isError).toBe(true);
+    const described = JSON.stringify(TOOL_CATALOG.find((tool) => tool.name === 'set_style'));
+    expect(described).toContain('listings');
+    expect(described).toContain('equations');
+    expect(styleSection(DEFAULT_NOTEBOOK_STYLE)).toContain(
+      'headings, figures, tables, listings, equations or attachments',
+    );
   });
 
   it('refuses a value it cannot take, a setting it does not have, and a call that names none', async () => {

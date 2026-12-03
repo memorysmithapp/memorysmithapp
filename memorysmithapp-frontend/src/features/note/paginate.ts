@@ -310,6 +310,132 @@ export function keepTitleWithTable(overflow: Range): Range | undefined {
   return range;
 }
 
+/** The line under a figure, a table, a listing or an equation, as the renderer draws it (#175, #184). */
+const CAPTIONS = 'p.figure-caption, p.table-caption, p.listing-caption, p.equation-caption';
+
+/** How many lines of a code block cut across two pages go with its caption (#564). */
+export const LINES_WITH_CAPTION = 3;
+
+/** The attribute the copy laid into pages marks a captioned item with. */
+const CAPTIONED = 'data-captioned';
+
+/**
+ * Marks, in the copy laid into the pages, every item a caption follows
+ * (#564): the paginator lays a block before the next, so while an item
+ * overflows its caption is not on the page yet to be found.
+ */
+export function markCaptioned(content: ParentNode): void {
+  for (const caption of content.querySelectorAll(CAPTIONS)) {
+    caption.previousElementSibling?.setAttribute(CAPTIONED, '');
+  }
+}
+
+/** The caption an overflow starts at, when the page would end right above it. */
+function captionAt(overflow: Range): Element | null {
+  let node: Node | null = overflow.startContainer;
+  if (node instanceof Element) node = node.childNodes[overflow.startOffset] ?? null;
+  while (node && node.nodeType === Node.TEXT_NODE && !(node.textContent ?? '').trim()) {
+    node = node.nextSibling;
+  }
+  const element = node instanceof Element ? node : (node?.parentElement ?? null);
+  const caption = element?.closest(CAPTIONS) ?? null;
+  // Only a caption whose first line would open the next page: one already
+  // begun on this page breaks between its lines, as any paragraph does.
+  return caption && overflow.comparePoint(caption, 0) >= 0 ? caption : null;
+}
+
+/** The block right under the note's body that holds an element, or the element itself. */
+function outerBlock(element: Element): Element {
+  let block = element;
+  while (block.parentElement && !isBody(block.parentElement)) block = block.parentElement;
+  return block.parentElement ? block : element;
+}
+
+/**
+ * Where the last `lines` lines of a code block start, as a point in its text,
+ * or null when it holds no more lines than that.
+ */
+export function lastLinesStart(
+  code: Element,
+  lines: number,
+): { readonly node: Text; readonly offset: number } | null {
+  const starts: { node: Text; offset: number }[] = [];
+  const walker = code.ownerDocument.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+  let last: Text | null = null;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node as Text;
+    last = text;
+    let index = text.data.indexOf('\n');
+    while (index !== -1) {
+      starts.push({ node: text, offset: index + 1 });
+      index = text.data.indexOf('\n', index + 1);
+    }
+  }
+  // A newline that ends the code starts no line.
+  const end = starts[starts.length - 1];
+  if (end && last && end.node === last && end.offset === last.data.length) starts.pop();
+  return starts.length >= lines ? (starts[starts.length - lines] ?? null) : null;
+}
+
+/**
+ * Where a page breaks when it would open the next one with a caption (#564):
+ * the caption goes with the end of its item. An item that starts on the page
+ * goes whole to the next one with its caption — a figure, a diagram, an
+ * equation, a code block or a table. One that opens the page, because it began
+ * on an earlier one or fills a page, is cut: a code block leaves its last
+ * lines to go with its caption, and a table its last row. An item that opens
+ * its page and cannot be cut stays: moving it would only move the same break
+ * along.
+ */
+export function keepCaptionWithItem(overflow: Range): Range | undefined {
+  const caption = captionAt(overflow);
+  if (!caption) return keepLinesWithCaption(overflow);
+  const item = caption.previousElementSibling;
+  if (!item) return undefined;
+  const range = overflow.cloneRange();
+  const moved = outerBlock(item);
+  if (moved.previousElementSibling) {
+    range.setStartBefore(moved);
+    return range;
+  }
+  const code =
+    item.matches('pre, .listing, .code-block') && !item.closest('.diagram-figure')
+      ? item.matches('pre')
+        ? item
+        : item.querySelector('pre')
+      : null;
+  const start = code ? lastLinesStart(code, LINES_WITH_CAPTION) : null;
+  if (start) {
+    range.setStart(start.node, start.offset);
+    return range;
+  }
+  const rows = item.querySelectorAll('tbody tr');
+  const lastRow = rows[rows.length - 1];
+  if (rows.length > 1 && lastRow) {
+    range.setStartBefore(lastRow);
+    return range;
+  }
+  return undefined;
+}
+
+/**
+ * Where a page breaks inside a captioned code block too near its end (#564):
+ * fewer than its last `LINES_WITH_CAPTION` lines would go to the next page
+ * with the caption, so the break moves up to where they start.
+ */
+function keepLinesWithCaption(overflow: Range): Range | undefined {
+  const start = overflow.startContainer;
+  const pre = (start instanceof Element ? start : start.parentElement)?.closest('pre');
+  // The caption is not laid yet while the code block overflows: the copy
+  // marked the items it follows before the lay-out (`markCaptioned`).
+  if (!pre?.closest(`[${CAPTIONED}]`) || pre.closest('.diagram-figure')) return undefined;
+  const lines = lastLinesStart(pre, LINES_WITH_CAPTION);
+  if (!lines || overflow.comparePoint(lines.node, lines.offset) >= 0) return undefined;
+  const range = overflow.cloneRange();
+  range.setStart(lines.node, lines.offset);
+  return range;
+}
+
 let handlersRegistered = false;
 
 let queue: Promise<unknown> = Promise.resolve();
@@ -334,13 +460,16 @@ export function paginate(
       registerHandlers: (...handlers: unknown[]) => void;
     };
     if (!handlersRegistered) {
-      // A table's title never ends a page above the table's rows (#537).
-      class KeepTitleWithTable extends Handler {
+      // A table's title never ends a page above the table's rows (#537), and
+      // a caption never opens a page apart from its item (#564).
+      class KeepTogether extends Handler {
         onOverflow(overflow: Range | undefined): Range | undefined {
-          return overflow ? keepTitleWithTable(overflow) : undefined;
+          return overflow
+            ? (keepTitleWithTable(overflow) ?? keepCaptionWithItem(overflow))
+            : undefined;
         }
       }
-      registerHandlers(KeepTitleWithTable);
+      registerHandlers(KeepTogether);
       handlersRegistered = true;
     }
     laid?.polisher.destroy();
@@ -350,6 +479,7 @@ export function paginate(
     for (const part of source.children) content.appendChild(part.cloneNode(true));
     separateIds(content);
     hangContents(source, content);
+    markCaptioned(content);
 
     const previewer = new Previewer();
     laid = previewer;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CONTENTS_LISTS,
   DEFAULT_NOTEBOOK_STYLE,
   contentsOf,
   notebookStyleOf,
@@ -88,5 +89,26 @@ describe("a notebook's contents setting (#521)", () => {
     expect(contentsOf({ tables: { depth: 2 } })).toBeNull();
     expect(contentsOf({ headings: { depth: 7 } })).toBeNull();
     expect(contentsOf(null)).toBeNull();
+  });
+
+  it('lists listings and equations, with a title and no depth (#564)', () => {
+    expect(CONTENTS_LISTS).toEqual([
+      'headings',
+      'figures',
+      'tables',
+      'listings',
+      'equations',
+      'attachments',
+    ]);
+    expect(
+      contentsOf({ listings: { title: 'Code' }, equations: {}, print: { listings: {} } }),
+    ).toEqual({ listings: { title: 'Code' }, equations: {}, print: { listings: {} } });
+    expect(contentsOf({ listings: { depth: 2 } })).toBeNull();
+    expect(contentsOf({ equations: { depth: 1 } })).toBeNull();
+  });
+
+  it('keeps drawing a contents written before listings and equations (#564)', () => {
+    const before = { headings: { depth: 2 }, figures: {}, tables: {} };
+    expect(contentsOf(before)).toEqual(before);
   });
 });

@@ -722,7 +722,8 @@ export function styleSection(style: NotebookStyle): string {
     }; a note's own \`properties\` block wins over it`,
     `- Contents: ${
       style.contents === null
-        ? "none, only a note's own `contents` block draws one"
+        ? "none, only a note's own `contents` block draws one; set_style can give every note one " +
+          'listing its headings, figures, tables, listings, equations or attachments'
         : `\`${JSON.stringify(style.contents)}\`, for every note that writes no \`contents\` block`
     }${style.contentsPages ? '; printed, each list of a contents opens a page, and so does the text after it' : ''}`,
     `- Printed: ${style.orientation}, tables ${style.printTables === 'appendices' ? `as appendices at the end (${appendix})` : style.printTables === 'shrink' ? 'shrunk to the page' : 'wrapping their text'}`,

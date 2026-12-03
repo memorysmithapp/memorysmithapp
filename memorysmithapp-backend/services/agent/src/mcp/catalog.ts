@@ -412,7 +412,8 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       '(start or end), with screen and print groups for one medium or "none" there, as ' +
       '{ "print": { "place": "end", "keys": ["status", "data"], "title": "Registro" } }; {} draws ' +
       'every key at the top. contents is the table of contents every note draws when it writes no ' +
-      'contents block: headings (title, depth 1 to 6), figures, tables and attachments (title), ' +
+      'contents block: headings (title, depth 1 to 6), figures (images and diagrams), tables, ' +
+      'listings (code blocks), equations ($$ blocks) and attachments (title), ' +
       'place, and screen and print groups, as { "print": { "place": "start", "headings": {} } }; ' +
       'null draws none; contentsPages (true or false, false by default) makes each list of the ' +
       'printed contents open a page, and the text after it start a new one. Both are replaced whole, in the shape of their blocks, which write-notes ' +
@@ -450,7 +451,8 @@ const DEFINITIONS: readonly ToolDefinition[] = [
           type: ['object', 'null'],
           description:
             'The contents every note draws when it writes no contents block (#521), replaced ' +
-            'whole: headings, figures, tables, attachments, place, and screen and print groups ' +
+            'whole: headings, figures, tables, listings, equations, attachments, place, and screen and ' +
+            'print groups ' +
             'or "none"; null for none.',
         },
         orientation: { type: 'string', enum: ['portrait', 'landscape'] },
