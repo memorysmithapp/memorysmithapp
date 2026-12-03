@@ -2476,7 +2476,9 @@ test.describe('the pages of an account', () => {
           '',
         ].join('\n'),
       });
-      const paper = await app.context().newPage();
+      // The print page in the tab the session was given to: a tab opened
+      // before any page of the site holds no session and lands on the sign-in.
+      const paper = app;
       await paper.goto(notebook.page(`/notes/${noteId.toLowerCase()}/print`));
       const preview = paper.locator('.print-preview');
       await expect(preview).toHaveAttribute('data-ready', 'true');
