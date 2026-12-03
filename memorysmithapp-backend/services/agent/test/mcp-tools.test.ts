@@ -224,6 +224,8 @@ describe('The tool catalog is the public contract', () => {
       'get_skill',
       'list_notebooks',
       'create_notebook',
+      // A notebook renamed after it exists (#578).
+      'update_notebook',
       'delete_notebook',
       'get_notebook_context',
       'get_guidance',
@@ -327,6 +329,7 @@ describe('The tool catalog is the public contract', () => {
     const writers = TOOL_CATALOG.filter((tool) => tool.annotations.readOnlyHint === false);
     expect(writers.map((tool) => tool.name)).toEqual([
       'create_notebook',
+      'update_notebook',
       'delete_notebook',
       'set_guidance',
       'delete_guidance',
@@ -2693,6 +2696,85 @@ describe('a folder changes after it exists (#278, RN-AGT-051)', () => {
     const body = skillNamed('design-notebook')?.body ?? '';
     expect(body).toContain('`update_folder`');
     expect(body).toContain('never recreate a\n  folder to change it');
+  });
+});
+
+describe('a notebook is renamed from the connector (#578, RN-AGT-074)', () => {
+  const notebook = '01jbq2x00000000000000000v1';
+  const listing = {
+    notebookId: '01JBQ2X00000000000000000V1',
+    name: 'Achados de auditoria',
+    description: 'Um achado por nota.',
+    noteCount: 3,
+    ownership: 'own',
+  };
+
+  it('declares a write that destroys nothing, taking the notebook and its new name', () => {
+    const tool = TOOL_CATALOG.find((each) => each.name === 'update_notebook');
+    expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+    expect(tool && toolSignature(tool)).toBe('update_notebook(notebook, name)');
+    expect(tool?.description).toContain('every link keeps working');
+    expect(tool?.description).toContain('Only the owner of the subscription');
+    expect(tool?.description).toContain('ALREADY_EXISTS');
+  });
+
+  it('renames through the core and answers the notebook as it now is', async () => {
+    const seen: Array<Record<string, unknown>> = [];
+    const adapter = gateways({
+      knowledge: {
+        renameNotebook: async (_caller: unknown, input: Record<string, unknown>) => {
+          seen.push(input);
+        },
+        listNotebooks: async () => [listing],
+      },
+    });
+
+    const answer = await adapter.call(
+      'update_notebook',
+      { notebook, name: 'Achados de auditoria' },
+      caller,
+    );
+
+    expect(answer.isError).toBe(false);
+    expect(JSON.parse(answer.content[0]?.text ?? '')).toEqual(listing);
+    expect(seen).toEqual([
+      { notebookId: '01JBQ2X00000000000000000V1', name: 'Achados de auditoria' },
+    ]);
+  });
+
+  it('refuses a missing or empty name before anything is written', async () => {
+    let written = false;
+    const adapter = gateways({
+      knowledge: {
+        renameNotebook: async () => {
+          written = true;
+        },
+      },
+    });
+
+    const missing = await adapter.call('update_notebook', { notebook }, caller);
+    const empty = await adapter.call('update_notebook', { notebook, name: '  ' }, caller);
+
+    expect(missing.isError).toBe(true);
+    expect(missing.content[0]?.text).toContain('requires the argument "name"');
+    expect(empty.isError).toBe(true);
+    expect(empty.content[0]?.text).toContain('"name" as text that is not empty');
+    expect(written).toBe(false);
+  });
+
+  it('passes on the refusal of the core, for someone who may not administer the notebook', async () => {
+    const adapter = gateways({
+      knowledge: {
+        renameNotebook: async () => {
+          throw new GatewayError('FORBIDDEN', 'Only the owner renames a notebook.');
+        },
+      },
+    });
+
+    const answer = await adapter.call('update_notebook', { notebook, name: 'Outro' }, caller);
+
+    expect(answer.isError).toBe(true);
+    expect(answer.content[0]?.text).toContain('FORBIDDEN');
   });
 });
 

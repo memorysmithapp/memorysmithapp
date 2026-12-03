@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -42,6 +42,7 @@ import {
   HistoryIcon,
   LinkIcon,
   PaperclipIcon,
+  PencilIcon,
   TableIcon,
   TemplateIcon,
   UnlinkedIcon,
@@ -50,7 +51,8 @@ import { SkeletonBar } from '../../shared/components/Skeleton';
 import { lastNoteOf } from '../../shared/store/last-note';
 import type { FolderNode, NoteSummary } from '../../shared/types/api';
 import { formatDay } from '../dashboard/NotebookCard';
-import { NotebookBar } from './NotebookBreadcrumb';
+import { BarButton, NotebookBar } from './NotebookBreadcrumb';
+import { RenameNotebookDialog } from './RenameNotebook';
 import type { NotebookOutletContext } from './NotebookLayout';
 import { authorLabel, byAgent } from './note-author';
 import { useNotebookId } from './route-ids';
@@ -116,6 +118,8 @@ export function NotebookOverview() {
   const [tab, selectTab] = useOverviewTab();
   useDocumentTitle(structure.notebook.name);
   const live = useLiveInterval();
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const [renaming, setRenaming] = useState(false);
 
   const health = useQuery({
     queryKey: queryKeys.notebookHealth(notebookId),
@@ -171,7 +175,24 @@ export function NotebookOverview() {
 
   return (
     <>
-      <NotebookBar crumbs={[{ label: t('overview.title') }]} />
+      <NotebookBar crumbs={[{ label: t('overview.title') }]}>
+        {/* The name of the notebook is its owner's to change (#578, RN-KNW-099). */}
+        {structure.permissions.administer ? (
+          <BarButton
+            ref={renameButton}
+            icon={<PencilIcon />}
+            label={t('notebookRename.short')}
+            title={t('notebookRename.open')}
+            onClick={() => setRenaming(true)}
+          />
+        ) : null}
+      </NotebookBar>
+      <RenameNotebookDialog
+        open={renaming}
+        onClose={() => setRenaming(false)}
+        notebook={{ id: notebookId, name: structure.notebook.name }}
+        returnFocus={renameButton}
+      />
       <article className="content-pane is-wide overview-page">
         {last ? (
           <Link to={noteAddress(notebookId, last.note.id)} className="overview-resume">

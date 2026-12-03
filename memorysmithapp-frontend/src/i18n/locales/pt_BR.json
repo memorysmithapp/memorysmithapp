@@ -217,6 +217,16 @@
     "saving": "Salvando…",
     "nameTaken": "Já existe uma pasta chamada “{{name}}” neste nível. Nada foi alterado."
   },
+  "notebookRename": {
+    "short": "Renomear",
+    "open": "Renomear este caderno",
+    "title": "Renomear o caderno",
+    "name": "Nome",
+    "explain": "O caderno mantém a Orientação, as pastas, os Modelos de nota e todas as notas, e todo link continua funcionando.",
+    "save": "Salvar",
+    "saving": "Salvando…",
+    "nameTaken": "Você já tem um caderno chamado “{{name}}”. Nada foi alterado."
+  },
   "note": {
     "propertyTrue": "Sim",
     "propertyFalse": "Não",

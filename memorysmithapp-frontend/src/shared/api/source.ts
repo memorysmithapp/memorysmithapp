@@ -162,6 +162,10 @@ export function readUsage(): Promise<SubscriptionUsageDto> {
   return backend.readUsage();
 }
 
+export function renameNotebook(notebookId: string, name: string): Promise<void> {
+  return backend.renameNotebook(notebookId, name);
+}
+
 export function deleteNotebook(notebookId: string): Promise<void> {
   return backend.deleteNotebook(notebookId);
 }

@@ -162,6 +162,15 @@ export async function deleteNotebook(notebookId: string): Promise<void> {
   await request<void>(`/knowledge/notebooks/${notebookId}`, { method: 'DELETE' });
 }
 
+/**
+ * A new name for a notebook, its owner's alone (RN-KNW-099): the identifier,
+ * the folders, the notes and every link stay, and a name another notebook of
+ * the subscription holds is refused (RN-KNW-032).
+ */
+export async function renameNotebook(notebookId: string, name: string): Promise<void> {
+  await request<void>(`/knowledge/notebooks/${notebookId}`, { method: 'PATCH', body: { name } });
+}
+
 // ---- Notebook models (#353, #354, #359) ------------------------------------
 
 export async function listModels(): Promise<ModelListDto['models']> {

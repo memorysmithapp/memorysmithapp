@@ -297,6 +297,16 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     };
   }
 
+  async renameNotebook(
+    caller: AgentCaller,
+    input: { notebookId: string; name: string },
+  ): Promise<void> {
+    await callApi(this.origin, caller, `/knowledge/notebooks/${input.notebookId}`, {
+      method: 'PATCH',
+      body: { name: input.name },
+    });
+  }
+
   async deleteNotebook(caller: AgentCaller, notebookId: string): Promise<void> {
     await callApi(this.origin, caller, `/knowledge/notebooks/${notebookId}`, { method: 'DELETE' });
   }

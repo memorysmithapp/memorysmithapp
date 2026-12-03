@@ -302,6 +302,12 @@ export interface KnowledgeGateway {
     caller: AgentCaller,
     input: { name: string; description: string },
   ): Promise<NotebookListing>;
+  /**
+   * A new name, the owner's alone (RN-AGT-074): the identifier, the folders,
+   * the notes and every link stay, and a name whose slug another notebook
+   * holds is refused (RN-KNW-032).
+   */
+  renameNotebook(caller: AgentCaller, input: { notebookId: string; name: string }): Promise<void>;
   /** Definitive: the notebook leaves every listing and its content is purged. */
   deleteNotebook(caller: AgentCaller, notebookId: string): Promise<void>;
   /**

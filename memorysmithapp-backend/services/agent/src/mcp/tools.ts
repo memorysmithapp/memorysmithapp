@@ -1156,6 +1156,19 @@ export class McpToolAdapter {
         return json(created);
       }
 
+      case 'update_notebook': {
+        // The notebook as it now is, the way update_folder answers its folder (RN-AGT-074).
+        const notebookId = requireString(args, 'notebook', 'update_notebook');
+        const name =
+          changedText(args, 'name', 'update_notebook') ??
+          requireString(args, 'name', 'update_notebook');
+        await knowledge.renameNotebook(caller, { notebookId, name });
+        const listed = (await knowledge.listNotebooks(caller)).find(
+          (notebook) => notebook.notebookId === notebookId,
+        );
+        return json(listed ?? { notebookId, name });
+      }
+
       case 'delete_notebook': {
         const notebook = requireString(args, 'notebook', 'delete_notebook');
         const kept = await knowledge.keptExportsOf(caller, notebook);

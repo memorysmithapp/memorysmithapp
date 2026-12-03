@@ -227,6 +227,25 @@ const DEFINITIONS: readonly ToolDefinition[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   },
   {
+    name: 'update_notebook',
+    title: 'Rename a notebook',
+    description:
+      'Gives a notebook a new name, keeping its identifier, its guidance, its folders, its ' +
+      'templates and every note. Nothing is written to any note, and every link keeps working: ' +
+      'a link finds a notebook by its identifier, never by its name. Only the owner of the ' +
+      'subscription may rename a notebook, and a name of 1 to 120 characters whose address ' +
+      'another notebook of the subscription already holds is refused with ALREADY_EXISTS, ' +
+      'naming that notebook; a refusal changes nothing. Answers the notebook as it now is.',
+    inputSchema: object(
+      {
+        notebook: notebookArgument,
+        name: { type: 'string', description: 'The new name of the notebook, 1 to 120 characters.' },
+      },
+      ['notebook', 'name'],
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  },
+  {
     name: 'delete_notebook',
     title: 'Delete a notebook',
     description:

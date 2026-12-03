@@ -217,6 +217,16 @@
     "saving": "Saving…",
     "nameTaken": "A folder named “{{name}}” already exists at this level. Nothing was changed."
   },
+  "notebookRename": {
+    "short": "Rename",
+    "open": "Rename this notebook",
+    "title": "Rename the notebook",
+    "name": "Name",
+    "explain": "The notebook keeps its Guidance, its folders, its Templates and every note, and every link keeps working.",
+    "save": "Save",
+    "saving": "Saving…",
+    "nameTaken": "You already have a notebook named “{{name}}”. Nothing was changed."
+  },
   "note": {
     "propertyTrue": "Yes",
     "propertyFalse": "No",

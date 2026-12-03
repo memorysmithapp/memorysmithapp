@@ -14,6 +14,7 @@ issues each entry cites.
 ### Added
 
 - **The operator reads what the account costs and who uses an environment.** `pnpm tools report costs` gives the month's bill split by environment, by project, with the website on a line of its own, and by service, and what production costs per account and per active person. `pnpm tools report subscriptions` lists every account with whether it ever replaced its temporary password, its last activity, how much it wrote and through which AI tools, its subscription, and how many notebooks it owns and was shared, never their names. Both only read (#580).
+- **A notebook is renamed after it exists.** Its owner renames it from the *Rename* button on the notebook's page, and an agent with the new `update_notebook` tool; it keeps its Guidance, folders, Templates, notes and links, a name another notebook already has is refused saying so, and the new name shows in the notebook's bar, the trail and the shelf without reloading the page (#578).
 
 ### Changed
 
