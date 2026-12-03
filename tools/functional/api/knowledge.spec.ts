@@ -597,6 +597,21 @@ test.describe('the files of a notebook', () => {
   });
 });
 
+/** A read of `path` once the projections stopped changing it: two reads in a row answer the same tag. */
+async function settled(api: Api, path: string) {
+  let last = await api.call('GET', path);
+  return eventually(
+    `${path} to stop changing`,
+    async () => {
+      const previous = last;
+      last = await api.call('GET', path);
+      return { previous, last };
+    },
+    ({ previous, last: current }) =>
+      current.status === 200 && current.headers.get('etag') === previous.headers.get('etag'),
+  ).then(({ last: current }) => current);
+}
+
 test.describe('a notebook nobody changed (#547)', () => {
   test('[route:GET /knowledge/notebooks/:v] [route:GET /knowledge/notebooks/:v/notes] [route:GET /knowledge/notebooks/:v/files] [route:GET /discovery/notebooks/:v/names] answers its poll with a 304 and no body, and the next change with the whole', async ({
     owner,
@@ -610,7 +625,10 @@ test.describe('a notebook nobody changed (#547)', () => {
       `/discovery/notebooks/${notebook.notebookId}/names`,
     ];
     for (const path of reads) {
-      const first = await owner.call('GET', path);
+      // The note the fixture wrote reaches the notebook's counts and its
+      // updatedAt through a projection, a moment after it was answered
+      // (INV-10): the poll is taken once two reads in a row agree (#582).
+      const first = await settled(owner, path);
       expect(first.status, path).toBe(200);
       const tag = first.headers.get('etag');
       expect(tag, `${path} carries the tag of its body`).toBeTruthy();
