@@ -197,6 +197,34 @@ export const PRINTED_ID = 'printed-';
 /** The attributes that name other elements by their ids, one or several. */
 const ID_REFERENCES = ['aria-describedby', 'aria-labelledby'] as const;
 
+/** The attributes of an SVG that reach another element by `url(#id)` (#585). */
+const URL_REFERENCES = [
+  'marker-start',
+  'marker-mid',
+  'marker-end',
+  'fill',
+  'stroke',
+  'clip-path',
+  'mask',
+  'filter',
+  'style',
+] as const;
+
+/** An id named in CSS or in `url(#…)`: `#` and what follows it, up to a character an id of a note does not take. */
+const NAMED_ID = /#(-?[A-Za-z_][\w-]*)/g;
+
+/**
+ * A stylesheet, or a value that takes `url(#…)`, with every id it names that
+ * the note holds renamed as `separateIds` renamed it (#585): the SVG that
+ * mermaid draws styles its shapes from a `<style>` of its own, every rule under
+ * the SVG's id, and reaches its arrowheads by `url(#…)`.
+ */
+export function renamedIds(text: string, ids: ReadonlySet<string>): string {
+  return text.replace(NAMED_ID, (named, id: string) =>
+    ids.has(id) ? `#${PRINTED_ID}${id}` : named,
+  );
+}
+
 /**
  * Gives the copy laid into the pages ids of its own (#520), and points every
  * link inside it that reaches one of them at the renamed one.
@@ -207,7 +235,8 @@ const ID_REFERENCES = ['aria-describedby', 'aria-labelledby'] as const;
  * link pointed at the hidden note, and the PDF got no destination for it.
  * Renamed, the ids of the pages are the only ones of their names, and each
  * link of the PDF lands on the page that shows its target. A link to anything
- * outside the note is left as it was.
+ * outside the note is left as it was. A diagram's stylesheet and its
+ * `url(#…)` follow the renamed ids, or its shapes fall back to black (#585).
  */
 export function separateIds(content: ParentNode): void {
   const ids = new Set<string>();
@@ -224,6 +253,16 @@ export function separateIds(content: ParentNode): void {
     for (const element of content.querySelectorAll(`[${name}]`)) {
       const named = (element.getAttribute(name) ?? '').split(/\s+/).filter(Boolean);
       element.setAttribute(name, named.map((id) => (ids.has(id) ? PRINTED_ID + id : id)).join(' '));
+    }
+  }
+  // A diagram keeps its look: its stylesheet and its url(#…) follow its ids (#585).
+  for (const style of content.querySelectorAll('style')) {
+    style.textContent = renamedIds(style.textContent ?? '', ids);
+  }
+  for (const name of URL_REFERENCES) {
+    for (const element of content.querySelectorAll(`[${name}]`)) {
+      const value = element.getAttribute(name) ?? '';
+      if (value.includes('url(')) element.setAttribute(name, renamedIds(value, ids));
     }
   }
 }

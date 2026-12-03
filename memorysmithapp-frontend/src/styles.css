@@ -102,7 +102,10 @@
     --graph-11: #9acd32;
     --graph-12: #8b1e3f;
     --graph-none: #0e1526;
-    --mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+    /* The code face, served with the others (#584): a browser's own monospace
+       is whatever its system has, and the Chromium that prints the PDF has
+       none, so code printed in Open Sans. */
+    --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
     --sans: 'Inter', 'Segoe UI', system-ui, sans-serif;
     /* The serif face a notebook's style may choose (#492, #493). */
     --serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
@@ -8313,10 +8316,12 @@ button.attachment-thumb:focus-visible {
 }
 
 /* The pager of a `table` block, drawn by the renderer as the app's own quiet
-   small buttons (#491), and the serif face a note's style or a `:::{style}`
-   block may choose: Source Serif 4, decided by the owner (#492, #493). */
+   small buttons (#491), the serif face a note's style or a `:::{style}`
+   block may choose: Source Serif 4, decided by the owner (#492, #493), and
+   the app's code face, on the screen and on paper alike (#584). */
 .markdown {
   --markdown-font-serif: var(--serif);
+  --markdown-font-mono: var(--mono);
   --markdown-title-size: var(--title-size);
   --markdown-pager-bg: var(--surface);
   --markdown-pager-color: var(--text);

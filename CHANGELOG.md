@@ -25,6 +25,8 @@ issues each entry cites.
 
 - **The button that follows a failed sign-in looks like every other.** When the provider's return fails, *Try again* is a primary button of the product, no longer the browser's grey one (#575).
 - **The user menu keeps working when the session ends under it.** It called one hook more once a person was signed in, which React answers by taking the whole screen down; nobody met it, because the menu only renders inside a session, and now it holds outside one too. The lint refuses a hook called after an early return anywhere in the interface (#576).
+- **A diagram prints as it shows.** In the PDF and in the print preview a mermaid diagram came out as solid black boxes, its labels and arrowheads lost; it now keeps its colours, its text and its arrows (#585).
+- **Code prints in a monospace face.** The PDF made by the server set a note's code in a proportional face, its columns out of line; the app now serves its own code face, JetBrains Mono, used alike on the screen and on paper (#584).
 - **A code block longer than what is left of a page prints whole.** In the PDF it starts where it stands, under its heading, and continues on the next page, cut between two lines with at least three on either side; it no longer leaves its heading alone on a page, and no line or newline of it is lost where the page turns. A line too long for the page wraps inside the block instead of running past its edge (#564).
 
 ## [0.25.0] - 2026-11-24

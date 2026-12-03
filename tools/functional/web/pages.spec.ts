@@ -2540,6 +2540,81 @@ test.describe('the pages of an account', () => {
     }
   });
 
+  test("[page:/notebooks/:notebookId/notes/:noteId/print] prints a diagram as it shows, its shapes filled and its arrows tipped, and code in the app's monospace face (#584, #585)", async ({
+    app,
+    owner,
+    notebook,
+  }, testInfo) => {
+    const path = `/knowledge/notebooks/${notebook.notebookId}`;
+    const { noteId } = await owner.ok<{ noteId: string }>('POST', `${path}/notes`, {
+      folderId: notebook.folderId,
+      content: [
+        '---',
+        `name: Diagram on paper ${randomBytes(3).toString('hex')}`,
+        '---',
+        '',
+        '```mermaid',
+        'graph LR',
+        '  A[Write] --> B[Read]',
+        '  B --> C[Print]',
+        '```',
+        '',
+        'Figure: The flow of a note',
+        '',
+        '```python',
+        'def total(items):',
+        '    return sum(item.price for item in items)',
+        '```',
+        '',
+      ].join('\n'),
+    });
+    await app.goto(notebook.page(`/notes/${noteId.toLowerCase()}/print`));
+    const preview = app.locator('.print-preview');
+    await expect(preview).toHaveAttribute('data-ready', 'true');
+    await testInfo.attach('page-1.png', {
+      body: await preview.locator('.pagedjs_page').first().screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    });
+    const printed = await preview.evaluate(async (root) => {
+      type Styled = { fill: string; fontFamily: string };
+      type Piece = { getAttribute(name: string): string | null };
+      const scope = root as unknown as {
+        querySelectorAll(selector: string): Iterable<Piece>;
+        querySelector(selector: string): Piece | null;
+      };
+      const view = globalThis as unknown as {
+        getComputedStyle(element: Piece): Styled;
+        document: { fonts: { ready: Promise<unknown>; check(font: string): boolean } };
+      };
+      await view.document.fonts.ready;
+      const shapes = [
+        ...scope.querySelectorAll(
+          '.pagedjs_page svg g.node :is(rect, polygon, circle, ellipse, path)',
+        ),
+      ];
+      const links = [...scope.querySelectorAll('.pagedjs_page svg [marker-end]')];
+      const code = scope.querySelector('.pagedjs_page pre code, .pagedjs_page pre');
+      return {
+        fills: shapes.map((shape) => view.getComputedStyle(shape).fill),
+        // Every arrow points at a marker the printed copy holds.
+        arrows: links.map((link) => {
+          const id = /url\(["']?#([^"')]+)/.exec(link.getAttribute('marker-end') ?? '')?.[1];
+          return id ? scope.querySelector(`[id="${id}"]`) !== null : false;
+        }),
+        codeFace: code ? view.getComputedStyle(code).fontFamily : '',
+        loaded: view.document.fonts.check('16px "JetBrains Mono"'),
+      };
+    });
+    // The shapes keep the colours of the diagram: none fell back to black.
+    expect(printed.fills.length).toBeGreaterThan(0);
+    for (const fill of printed.fills) expect(fill).not.toBe('rgb(0, 0, 0)');
+    expect(printed.arrows.length).toBeGreaterThan(0);
+    expect(printed.arrows.every(Boolean)).toBe(true);
+    // The code is set in the face the app serves, which the server's browser has too.
+    expect(printed.codeFace).toMatch(/^"?JetBrains Mono"?,/);
+    expect(printed.loaded).toBe(true);
+  });
+
   test('[page:/notebooks/:notebookId/style] [route:PATCH /knowledge/notebooks/:v/style] sets how every note of the notebook is drawn, seen in a sample before it is saved, and the notes follow, their name above their first heading (#493, #497)', async ({
     app,
     owner,

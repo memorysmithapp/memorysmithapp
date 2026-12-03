@@ -32,6 +32,7 @@ class Element {
   matches(selector: string): boolean {
     if (selector === 'a[href^="#"]')
       return this.attributes['tag'] === 'a' && (this.attributes['href'] ?? '').startsWith('#');
+    if (selector === 'style') return this.attributes['tag'] === 'style';
     const named = /^\[([\w-]+)\]$/.exec(selector)?.[1];
     if (!named) throw new Error(`no fake for ${selector}`);
     return named in this.attributes;
