@@ -4,16 +4,14 @@
  * page that shows its note and not on the hidden drawing of the same note.
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   type ContentsMeasure,
   hangContents,
-  lastLinesStart,
-  LINES_WITH_CAPTION,
-  markCaptioned,
   pageRules,
   PRINTED_ID,
   separateIds,
+  splitCodeLines,
 } from './paginate';
 
 /** An element as `separateIds` reads it: its attributes, nothing else. */
@@ -157,44 +155,135 @@ describe('hangContents (#545)', () => {
   });
 });
 
-/** A code block as `lastLinesStart` walks it: its text nodes, in order. */
-function codeOf(...texts: string[]): globalThis.Element {
-  const nodes = texts.map((data) => ({ data }));
-  const ownerDocument = {
-    createTreeWalker: () => {
-      let next = 0;
-      return { nextNode: () => nodes[next++] ?? null };
-    },
-  };
-  return { ownerDocument } as unknown as globalThis.Element;
+/** A text node as `splitCodeLines` reads one. */
+class FakeText {
+  readonly nodeType = 3;
+  constructor(readonly data: string) {}
+  get textContent(): string {
+    return this.data;
+  }
 }
 
-describe('lastLinesStart (#564)', () => {
-  vi.stubGlobal('NodeFilter', { SHOW_TEXT: 4 });
+/** An element as `splitCodeLines` reads and builds one: enough of the DOM, nothing else. */
+class FakeElement {
+  readonly nodeType = 1;
+  childNodes: (FakeElement | FakeText)[] = [];
+  private readonly attributes = new Map<string, string>();
+  constructor(
+    readonly tagName: string,
+    readonly className = '',
+  ) {}
+  get ownerDocument() {
+    return { createElement: (tag: string) => new FakeElement(tag.toUpperCase()) };
+  }
+  get textContent(): string {
+    return this.childNodes.map((child) => child.textContent).join('');
+  }
+  append(...nodes: (FakeElement | FakeText | string)[]): void {
+    for (const node of nodes)
+      this.childNodes.push(typeof node === 'string' ? new FakeText(node) : node);
+  }
+  replaceChildren(...nodes: FakeElement[]): void {
+    this.childNodes = nodes;
+  }
+  cloneNode(): FakeElement {
+    return new FakeElement(this.tagName, this.className);
+  }
+  hasChildNodes(): boolean {
+    return this.childNodes.length > 0;
+  }
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
+  }
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+  private all(): FakeElement[] {
+    return this.childNodes.flatMap((child) =>
+      child instanceof FakeElement ? [child, ...child.all()] : [],
+    );
+  }
+  querySelectorAll(selector: string): FakeElement[] {
+    if (selector === 'pre') return this.all().filter((each) => each.tagName === 'PRE');
+    throw new Error(`no fake for ${selector}`);
+  }
+  querySelector(selector: string): FakeElement | null {
+    if (selector === ':scope > code')
+      return (
+        this.childNodes.find(
+          (child): child is FakeElement => child instanceof FakeElement && child.tagName === 'CODE',
+        ) ?? null
+      );
+    if (selector === '.mermaid-diagram')
+      return this.all().find((each) => each.className === 'mermaid-diagram') ?? null;
+    if (selector === '[data-code-line]')
+      return this.all().find((each) => each.getAttribute('data-code-line') !== null) ?? null;
+    throw new Error(`no fake for ${selector}`);
+  }
+  /** The element written out, its classes after a dot and its line after a hash. */
+  toString(): string {
+    const line = this.getAttribute('data-code-line');
+    const name = `${this.tagName.toLowerCase()}${this.className ? `.${this.className}` : ''}${line === null ? '' : `#${line}`}`;
+    const inside = this.childNodes
+      .map((child) =>
+        child instanceof FakeElement ? child.toString() : JSON.stringify(child.data),
+      )
+      .join(' ');
+    return `<${name} ${inside}>`;
+  }
+}
 
-  it('finds where the last lines of a code block start, a final newline starting none', () => {
-    const start = lastLinesStart(codeOf('one\ntwo\nthree\n', 'four\nfive\n'), LINES_WITH_CAPTION);
-    expect(start?.node.data).toBe('one\ntwo\nthree\n');
-    expect(start?.offset).toBe('one\ntwo\n'.length);
+function element(
+  tag: string,
+  className: string,
+  ...children: (FakeElement | string)[]
+): FakeElement {
+  const made = new FakeElement(tag.toUpperCase(), className);
+  made.append(...children);
+  return made;
+}
+
+describe('splitCodeLines (#564)', () => {
+  it('lays each line of a code block in an element of its own, its highlighting and newline inside it, and the text unchanged', () => {
+    const highlighted = [
+      element('span', 'keyword', 'def'),
+      ' compute(n):\n  ',
+      element('span', 'string', '"two\nlines"'),
+      '\n  ',
+      element('span', 'keyword', 'return'),
+      ' n\n',
+    ];
+    const code = element('code', 'language-python', ...highlighted);
+    const before = code.textContent;
+    const pre = element('pre', '', code);
+    const content = element('div', 'markdown', element('div', 'listing', pre));
+
+    splitCodeLines(content as unknown as ParentNode);
+
+    expect(code.textContent).toBe(before);
+    expect(pre.getAttribute('data-code-lines')).toBe('4');
+    expect(code.childNodes.map(String)).toEqual([
+      '<span#0 <span.keyword "def"> " compute(n):\\n">',
+      // A word highlighted across two lines is in both, each with its part.
+      '<span#1 "  " <span.string "\\"two\\n">>',
+      '<span#2 <span.string "lines\\""> "\\n">',
+      // The blank run before a word is in the line, never between two lines.
+      '<span#3 "  " <span.keyword "return"> " n\\n">',
+    ]);
   });
 
-  it('has nothing to cut in a block with no more lines than go with the caption', () => {
-    expect(lastLinesStart(codeOf('one\ntwo\nthree\n'), LINES_WITH_CAPTION)).toBeNull();
-  });
-});
+  it('leaves a diagram, and a block already laid in lines, as they are', () => {
+    const diagram = element('pre', '', element('div', 'mermaid-diagram', 'graph'));
+    const code = element('code', '', 'one\ntwo');
+    const pre = element('pre', '', code);
+    const content = element('div', 'markdown', diagram, pre);
 
-describe('markCaptioned (#564)', () => {
-  it('marks every item a caption follows, so a cut code block knows it has one', () => {
-    const marked: string[] = [];
-    const item = { setAttribute: (name: string) => marked.push(name) };
-    const content = {
-      querySelectorAll: (selector: string) => {
-        expect(selector).toContain('p.listing-caption');
-        expect(selector).toContain('p.equation-caption');
-        return [{ previousElementSibling: item }, { previousElementSibling: null }];
-      },
-    } as unknown as ParentNode;
-    markCaptioned(content);
-    expect(marked).toEqual(['data-captioned']);
+    splitCodeLines(content as unknown as ParentNode);
+    const once = code.childNodes.map(String);
+    splitCodeLines(content as unknown as ParentNode);
+
+    expect(diagram.toString()).toBe('<pre <div.mermaid-diagram "graph">>');
+    expect(once).toEqual(['<span#0 "one\\n">', '<span#1 "two">']);
+    expect(code.childNodes.map(String)).toEqual(once);
   });
 });

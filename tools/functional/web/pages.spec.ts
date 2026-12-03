@@ -2423,6 +2423,121 @@ test.describe('the pages of an account', () => {
     }
   });
 
+  test('[page:/notebooks/:notebookId/notes/:noteId/print] prints a code block longer than a page whole: every line and newline on the pages, cut only between its lines, never a heading or an empty frame alone on a page, and its caption with at least three of its lines (#564)', async ({
+    app,
+    owner,
+    notebook,
+  }, testInfo) => {
+    const path = `/knowledge/notebooks/${notebook.notebookId}`;
+    // The contents lists the listings and the equations, as a notebook that
+    // captions them would (#564); the case gives the style back as it found it.
+    await owner.ok('PATCH', `${path}/style`, {
+      contents: {
+        headings: {},
+        figures: {},
+        tables: {},
+        listings: {},
+        equations: {},
+        place: 'start',
+      },
+    });
+    try {
+      const code = [
+        'def compute(n):',
+        ...Array.from({ length: 70 }, (_, index) => `  line_${index + 1} = compute(${index + 1})`),
+        '  return n',
+      ];
+      const filler = Array.from(
+        { length: 6 },
+        (_, index) =>
+          `Paragraph ${index + 1}. ` +
+          'A sentence long enough to fill most of a page before the code begins. '.repeat(8),
+      ).join('\n\n');
+      const { noteId } = await owner.ok<{ noteId: string }>('POST', `${path}/notes`, {
+        folderId: notebook.folderId,
+        content: [
+          '---',
+          `name: Long code ${randomBytes(3).toString('hex')}`,
+          '---',
+          '',
+          filler,
+          '',
+          '# Code',
+          '',
+          '```python',
+          ...code,
+          '```',
+          '',
+          'Listing: A long function that crosses a page',
+          '',
+          '# After',
+          '',
+          filler,
+          '',
+        ].join('\n'),
+      });
+      const paper = await app.context().newPage();
+      await paper.goto(notebook.page(`/notes/${noteId.toLowerCase()}/print`));
+      const preview = paper.locator('.print-preview');
+      await expect(preview).toHaveAttribute('data-ready', 'true');
+      const pages = preview.locator('.pagedjs_page');
+      for (let index = 0; index < (await pages.count()); index++) {
+        await testInfo.attach(`page-${index + 1}.png`, {
+          body: await pages.nth(index).screenshot({ animations: 'disabled' }),
+          contentType: 'image/png',
+        });
+      }
+      const laid = await preview.evaluate((root) => {
+        type Piece = {
+          textContent: string | null;
+          innerText: string;
+          previousElementSibling: Piece | null;
+          matches(selector: string): boolean;
+          querySelector(selector: string): Piece | null;
+          querySelectorAll(selector: string): Iterable<Piece>;
+        };
+        const scope = root as unknown as Piece;
+        const listing = (pre: Piece) => !pre.querySelector('.mermaid-diagram');
+        const contents = [...scope.querySelectorAll('.pagedjs_page .pagedjs_page_content')];
+        const text = (element: Piece) => element.innerText.trim();
+        return {
+          // The code as the pages hold it, piece after piece.
+          code: contents
+            .flatMap((content) => [...content.querySelectorAll('pre')].filter(listing))
+            .map((pre) => pre.textContent ?? '')
+            .join(''),
+          pages: contents.map((content) => ({
+            text: text(content).replace(/\s+/g, ' '),
+            headings: [...content.querySelectorAll('h1, h2, h3, h4, h5, h6')].map(text).join(' '),
+            emptyFrames: [...content.querySelectorAll('pre')].filter(
+              (pre) => listing(pre) && !(pre.textContent ?? '').trim(),
+            ).length,
+            captioned: [...content.querySelectorAll('p.listing-caption')].map((caption) => {
+              const item = caption.previousElementSibling;
+              const pre = item?.matches('pre') ? item : item?.querySelector('pre');
+              return (pre?.textContent ?? '').replace(/^\n|\n$/g, '').split('\n').length;
+            }),
+          })),
+        };
+      });
+      // No line is lost, and every newline is kept.
+      expect(laid.code.replace(/\n$/, '')).toBe(code.join('\n'));
+      expect(laid.pages.length).toBeGreaterThan(1);
+      for (const page of laid.pages) {
+        // No page holds nothing, only a heading, or an empty piece of the block.
+        expect(page.text).not.toBe('');
+        expect(page.text).not.toBe(page.headings);
+        expect(page.emptyFrames).toBe(0);
+      }
+      // The caption is on a page with at least three lines of its block.
+      const captioned = laid.pages.flatMap((page) => page.captioned);
+      expect(captioned).toHaveLength(1);
+      expect(captioned[0]).toBeGreaterThanOrEqual(3);
+    } finally {
+      await owner.ok('PATCH', `${path}/style`, { contents: null });
+    }
+  });
+
   test('[page:/notebooks/:notebookId/style] [route:PATCH /knowledge/notebooks/:v/style] sets how every note of the notebook is drawn, seen in a sample before it is saved, and the notes follow, their name above their first heading (#493, #497)', async ({
     app,
     owner,
