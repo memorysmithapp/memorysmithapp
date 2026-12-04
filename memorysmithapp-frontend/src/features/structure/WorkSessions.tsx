@@ -8,7 +8,7 @@ import { queryKeys } from '../../shared/api/query-keys';
 import { useLiveSession } from '../../shared/auth/session';
 import { ListPager, useListPage } from '../../shared/components/ListPager';
 import { RowsSkeleton } from '../../shared/components/skeletons';
-import { sessionState, skillOfKind, stepCount } from './work-sessions';
+import { intentsOf, profileOf, sessionState, skillOfKind, stepCount } from './work-sessions';
 
 /**
  * The Work sessions that touched a notebook, a tab of its overview (#577,
@@ -34,14 +34,18 @@ export function NotebookWorkSessions({
   if (listed.data.sessions.length === 0) {
     return <p className="hint">{t('workSessions.none')}</p>;
   }
-  return <SessionList sessions={listed.data.sessions} pageSize={pageSize} />;
+  return (
+    <SessionList sessions={listed.data.sessions} notebookId={notebookId} pageSize={pageSize} />
+  );
 }
 
 function SessionList({
   sessions,
+  notebookId,
   pageSize,
 }: {
   sessions: readonly WorkSessionDto[];
+  notebookId: string;
   pageSize: number;
 }) {
   const { rows, page, pages, setPage } = useListPage(sessions, pageSize);
@@ -50,7 +54,7 @@ function SessionList({
       <ul className="row-card work-sessions">
         {rows.map((session) => (
           <li key={session.sessionId}>
-            <SessionRow session={session} />
+            <SessionRow session={session} notebookId={notebookId} />
           </li>
         ))}
       </ul>
@@ -65,7 +69,7 @@ function SessionList({
   );
 }
 
-function SessionRow({ session }: { session: WorkSessionDto }) {
+function SessionRow({ session, notebookId }: { session: WorkSessionDto; notebookId: string }) {
   const { t, i18n } = useTranslation();
   const me = useLiveSession((s) => s.session?.userId ?? '');
   const when = new Intl.DateTimeFormat(intlLocale(i18n.language), {
@@ -73,9 +77,10 @@ function SessionRow({ session }: { session: WorkSessionDto }) {
     timeStyle: 'short',
   });
   const state = sessionState(session);
-  const steps = stepCount(session);
-  // The one profile its intents worked as, said beside the agent (#586).
-  const profiles = [...new Set(session.intents.flatMap((intent) => intent.profile ?? []))];
+  // Only the intents of this notebook, and the profile all of them worked as (#586, #588).
+  const intents = intentsOf(session, notebookId);
+  const steps = stepCount(intents);
+  const profile = profileOf(intents);
   const person = session.userId === me ? t('noteAuthor.you') : t('noteAuthor.person');
   return (
     <article className="work-session" aria-label={t('workSessions.label')}>
@@ -84,12 +89,8 @@ function SessionRow({ session }: { session: WorkSessionDto }) {
           {t(`workSessions.state.${state}`)}
         </span>
         <span className="work-session-who">
-          {profiles.length === 1
-            ? t('workSessions.whoAs', {
-                agent: session.agent.clientName,
-                profile: profiles[0],
-                person,
-              })
+          {profile
+            ? t('workSessions.whoAs', { agent: session.agent.clientName, profile, person })
             : t('workSessions.who', { agent: session.agent.clientName, person })}
         </span>
         <time dateTime={session.startedAt} className="work-session-when">
@@ -101,7 +102,7 @@ function SessionRow({ session }: { session: WorkSessionDto }) {
       </header>
       {session.summary ? <p className="work-session-summary">{session.summary}</p> : null}
       <ol className="work-session-intents">
-        {session.intents.map((intent, index) => (
+        {intents.map((intent, index) => (
           <IntentItem key={`${intent.kind}-${index}`} intent={intent} />
         ))}
       </ol>

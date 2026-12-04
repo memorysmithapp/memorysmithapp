@@ -1,4 +1,9 @@
-import { WORK_KIND_SPECS, type WorkKind, type WorkSessionDto } from '@memorysmithapp/contracts';
+import {
+  WORK_KIND_SPECS,
+  type WorkIntentDto,
+  type WorkKind,
+  type WorkSessionDto,
+} from '@memorysmithapp/contracts';
 
 /**
  * How a Work session stands, as the notebook's list says it (#577): open
@@ -12,9 +17,36 @@ export function sessionState(session: WorkSessionDto): WorkSessionState {
   return session.status;
 }
 
-/** The steps of every intent of a session, done and in all. */
-export function stepCount(session: WorkSessionDto): { done: number; of: number } {
-  const steps = session.intents.flatMap((intent) => intent.steps);
+/**
+ * The intents of a session that belong in the tab of one notebook (#588):
+ * those that name it, and those that name no notebook, which may be the one
+ * that created it. A session listed there with none of them keeps them all,
+ * rather than drawing an empty card.
+ */
+export function intentsOf(session: WorkSessionDto, notebookId: string): readonly WorkIntentDto[] {
+  const wanted = notebookId.trim().toUpperCase();
+  const own = session.intents.filter(
+    (intent) =>
+      intent.notebooks.length === 0 ||
+      intent.notebooks.some((notebook) => notebook.trim().toUpperCase() === wanted),
+  );
+  return own.length > 0 ? own : session.intents;
+}
+
+/**
+ * The agent profile a card says beside the agent (#586, #588): the one every
+ * intent it shows worked as, and none when any of them worked as another or
+ * as none, which the chip of each intent then says.
+ */
+export function profileOf(intents: readonly WorkIntentDto[]): string | null {
+  const first = intents[0]?.profile ?? null;
+  if (!first) return null;
+  return intents.every((intent) => intent.profile === first) ? first : null;
+}
+
+/** The steps of the given intents, done and in all. */
+export function stepCount(intents: readonly WorkIntentDto[]): { done: number; of: number } {
+  const steps = intents.flatMap((intent) => intent.steps);
   return { done: steps.filter((step) => step.done).length, of: steps.length };
 }
 
