@@ -37,6 +37,8 @@ interface StoredIntent {
   kind: string;
   description: string;
   notebooks: string[];
+  /** The agent profile it works as (#586), absent when none. */
+  profile?: { notebook: string; name: string };
   created: string[];
   ran: string[];
   addedAt: string;
@@ -192,6 +194,7 @@ function itemOf(session: WorkSession): Item {
       kind: intent.kind,
       description: intent.description,
       notebooks: [...intent.notebooks],
+      ...(intent.profile ? { profile: { ...intent.profile } } : {}),
       created: [...intent.created],
       ran: [...intent.ran],
       addedAt: intent.addedAt.toISOString(),
@@ -217,6 +220,7 @@ function parse(item: Item): WorkSession {
       kind: intent.kind,
       description: intent.description,
       notebooks: intent.notebooks ?? [],
+      profile: intent.profile ?? null,
       created: intent.created ?? [],
       ran: intent.ran ?? [],
       addedAt: instant(intent.addedAt),

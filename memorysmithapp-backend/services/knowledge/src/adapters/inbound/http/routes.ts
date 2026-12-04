@@ -67,6 +67,7 @@ import {
 import { registerTableRoutes, type TableUseCases } from './table-routes.js';
 import { registerDashboardRoutes, type DashboardUseCases } from './dashboard-routes.js';
 import { registerWorkRoutes, type WorkUseCases } from './work-routes.js';
+import { type AgentProfileUseCases, registerAgentProfileRoutes } from './agent-profile-routes.js';
 import {
   fileToDto,
   folderToDto,
@@ -96,7 +97,8 @@ export interface KnowledgeUseCases
   extends
     TableUseCases<KnowledgeRequest>,
     DashboardUseCases<KnowledgeRequest>,
-    WorkUseCases<KnowledgeRequest> {
+    WorkUseCases<KnowledgeRequest>,
+    AgentProfileUseCases<KnowledgeRequest> {
   readonly createNotebook: (request: KnowledgeRequest) => CreateNotebook;
   readonly listNotebooks: (request: KnowledgeRequest) => ListNotebooks;
   readonly getNotebook: (request: KnowledgeRequest) => GetNotebook;
@@ -928,6 +930,7 @@ export function createKnowledgeRoutes(useCases: KnowledgeUseCases): Hono<{ Varia
   // And its Dashboards, drawn from the tables (#368).
   registerDashboardRoutes(app, useCases, fail);
   registerWorkRoutes(app, useCases, fail);
+  registerAgentProfileRoutes(app, useCases, fail);
 
   return app;
 }

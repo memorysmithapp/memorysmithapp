@@ -50,6 +50,7 @@
     "./application/dashboards": "./src/application/dashboards.ts",
     "./adapters/dashboards": "./src/adapters/outbound/dynamodb/DynamoDashboardRepository.ts",
     "./application/work-sessions": "./src/application/work-sessions.ts",
+    "./application/agent-profiles": "./src/application/agent-profiles.ts",
     "./adapters/work-sessions": "./src/adapters/outbound/dynamodb/DynamoWorkSessionRepository.ts",
     "./adapters/sheets": "./src/adapters/outbound/sheets/SpreadsheetReader.ts",
     "./adapters/tables": "./src/adapters/outbound/dynamodb/DynamoTableRepository.ts",

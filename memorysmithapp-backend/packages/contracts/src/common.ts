@@ -67,6 +67,8 @@ export const authorshipSchema = z.object({
   at: instantSchema,
   /** The Work session an agent's write was made in (#577), absent outside one. */
   workSession: z.string().min(1).max(64).optional(),
+  /** The agent profile of the notebook the write was made as (#586), absent when none. */
+  agentProfile: z.string().min(1).max(40).optional(),
 });
 
 export const contentRoleSchema = z.enum(['body', 'guidance', 'template']);

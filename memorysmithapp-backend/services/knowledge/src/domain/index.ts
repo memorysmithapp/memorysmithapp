@@ -14,6 +14,9 @@ export {
   skillRead,
   contextRead,
   templateRead,
+  profileRead,
+  type WorkIntentProfile,
+  type WorkIntentDeclaration,
   type WorkRules,
   type WorkKindRule,
   type WorkStepRule,
@@ -33,6 +36,11 @@ export {
 export { ContentSlot, type ContentSlotRole } from './content-slot/ContentSlot.js';
 export { Guidance } from './content-slot/Guidance.js';
 export { Template } from './content-slot/Template.js';
+export {
+  AgentProfile,
+  agentProfileDescription,
+  agentProfileName,
+} from './content-slot/AgentProfile.js';
 export {
   FolderDescription,
   FolderName,

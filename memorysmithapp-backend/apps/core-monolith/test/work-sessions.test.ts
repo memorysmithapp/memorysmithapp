@@ -5,7 +5,12 @@
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
-import { WORK_SESSION_HEADER, type WorkSessionDto } from '@memorysmithapp/contracts';
+import {
+  type AgentProfileDto,
+  WORK_PROFILE_HEADER,
+  WORK_SESSION_HEADER,
+  type WorkSessionDto,
+} from '@memorysmithapp/contracts';
 import { buildTestApp, CONNECTOR_CLIENT_ID, SIGNED_WITH_IAM } from './wiring.js';
 
 type App = ReturnType<typeof buildTestApp>;
@@ -22,7 +27,13 @@ let AGENT = '';
 
 async function call(
   path: string,
-  init: { method?: string; body?: unknown; token?: string; session?: string } = {},
+  init: {
+    method?: string;
+    body?: unknown;
+    token?: string;
+    session?: string;
+    profile?: string;
+  } = {},
 ): Promise<Response> {
   return harness.app.request(path, {
     method: init.method ?? 'GET',
@@ -30,6 +41,7 @@ async function call(
       authorization: `Bearer ${init.token ?? AGENT}`,
       'content-type': 'application/json',
       ...(init.session ? { [WORK_SESSION_HEADER]: init.session } : {}),
+      ...(init.profile ? { [WORK_PROFILE_HEADER]: init.profile } : {}),
     },
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
@@ -214,7 +226,7 @@ describe('the gate (RN-KNW-101)', () => {
       folder: where.folderId,
     });
     expect(through.status).toBe(200);
-    expect(await through.json()).toEqual({ sessionId, intent: 0 });
+    expect(await through.json()).toEqual({ sessionId, intent: 0, profile: null });
   });
 
   it('asks for the Template of the folder a note lands in, when the folder has one', async () => {
@@ -325,5 +337,185 @@ describe('closing a Work session (RN-KNW-102)', () => {
       call(`/knowledge/notebooks/${where.notebookId}/work-sessions`, { token: OWNER }),
     );
     expect(listed.sessions.map((each) => each.sessionId)).toEqual([sessionId]);
+  });
+});
+
+describe('the agent profiles of a notebook (#586)', () => {
+  const SMITH = [
+    '## Role',
+    '',
+    'A financial auditor.',
+    '',
+    '## Knowledge context',
+    '',
+    'The entries of the year.',
+    '',
+    '## Behavioural constraints',
+    '',
+    'Never changes an entry.',
+    '',
+    '## Limits',
+    '',
+    'Stops and asks before deleting.',
+  ].join('\n');
+
+  function declare(notebookId: string, name: string, token = OWNER, baseRevision = null) {
+    return call(`/knowledge/notebooks/${notebookId}/agent-profiles/${name}`, {
+      method: 'PUT',
+      token,
+      body: { description: `${name}, a role of this notebook`, content: SMITH, baseRevision },
+    });
+  }
+
+  it('declares, lists, reads, rewrites and deletes a profile (RN-KNW-105)', async () => {
+    const where = await place();
+    const declared = await declare(where.notebookId, 'Smith');
+    expect(declared.status).toBe(200);
+    const { revision } = (await declared.json()) as { revision: string };
+
+    const listed = await json<{ profiles: Array<{ name: string; description: string }> }>(
+      call(`/knowledge/notebooks/${where.notebookId}/agent-profiles`, { token: OWNER }),
+    );
+    expect(listed.profiles).toEqual([
+      expect.objectContaining({ name: 'Smith', description: 'Smith, a role of this notebook' }),
+    ]);
+    const read = await json<AgentProfileDto>(
+      call(`/knowledge/notebooks/${where.notebookId}/agent-profiles/smith`, { token: OWNER }),
+    );
+    expect(read).toMatchObject({ name: 'Smith', content: SMITH, revision });
+
+    // A write that states no revision of a profile that exists is refused.
+    expect((await declare(where.notebookId, 'SMITH')).status).toBe(409);
+    const rewritten = await call(`/knowledge/notebooks/${where.notebookId}/agent-profiles/smith`, {
+      method: 'PUT',
+      token: OWNER,
+      body: { description: 'An auditor', content: `${SMITH}\n`, baseRevision: revision },
+    });
+    expect(rewritten.status).toBe(200);
+    // The name it keeps is the one it was declared with.
+    expect(await rewritten.json()).toMatchObject({ name: 'Smith', description: 'An auditor' });
+
+    const context = await (
+      await call(`/knowledge/notebooks/${where.notebookId}/context`, { token: OWNER })
+    ).text();
+    expect(context).toContain('## Agent profiles');
+    expect(context).toContain('- **Smith**: An auditor');
+
+    const deleted = await call(`/knowledge/notebooks/${where.notebookId}/agent-profiles/Smith`, {
+      method: 'DELETE',
+      token: OWNER,
+    });
+    expect(deleted.status).toBe(204);
+    expect(
+      (
+        await call(`/knowledge/notebooks/${where.notebookId}/agent-profiles/smith`, {
+          token: OWNER,
+        })
+      ).status,
+    ).toBe(404);
+  });
+
+  it('refuses a name of two words', async () => {
+    const where = await place();
+    expect((await declare(where.notebookId, 'Agent%20Smith')).status).toBe(400);
+  });
+
+  it('takes the only profile by default, and the intent reads it before writing (RN-KNW-106)', async () => {
+    const where = await place();
+    await declare(where.notebookId, 'Smith');
+    const session = await json<WorkSessionDto>(begin('write-notes', [where.notebookId]));
+    expect(session.intents[0]?.profile).toBe('Smith');
+    expect(session.intents[0]?.steps[0]).toMatchObject({ id: 'read-profile', done: false });
+
+    await record(session.sessionId, { phase: 'read', tool: 'get_skill', skill: 'write-notes' });
+    await record(session.sessionId, {
+      phase: 'read',
+      tool: 'get_notebook_context',
+      notebook: where.notebookId,
+    });
+    const check = { phase: 'check', tool: 'create_note', notebook: where.notebookId };
+    expect(await (await record(session.sessionId, check)).json()).toMatchObject({
+      details: { missing: [`profile:${where.notebookId}/smith`] },
+    });
+    await record(session.sessionId, {
+      phase: 'read',
+      tool: 'get_agent_profile',
+      notebook: where.notebookId,
+      profile: 'Smith',
+    });
+    expect(await (await record(session.sessionId, check)).json()).toMatchObject({
+      intent: 0,
+      profile: 'Smith',
+    });
+  });
+
+  it('requires a choice when the notebook declares several, and lists them', async () => {
+    const where = await place();
+    await declare(where.notebookId, 'Smith');
+    await declare(where.notebookId, 'Alfred');
+    const refused = await begin('write-notes', [where.notebookId]);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({
+      details: { reason: 'profile-required', profiles: ['Alfred', 'Smith'] },
+    });
+
+    const unknown = await call('/knowledge/work-sessions', {
+      method: 'POST',
+      body: {
+        kind: 'write-notes',
+        description: 'Audit',
+        notebooks: [where.notebookId],
+        profile: 'Blue',
+      },
+    });
+    expect(await unknown.json()).toMatchObject({ details: { reason: 'profile-unknown' } });
+
+    const chosen = await json<WorkSessionDto>(
+      call('/knowledge/work-sessions', {
+        method: 'POST',
+        body: {
+          kind: 'write-notes',
+          description: 'Audit',
+          notebooks: [where.notebookId],
+          profile: 'alfred',
+        },
+      }),
+    );
+    expect(chosen.intents[0]?.profile).toBe('Alfred');
+  });
+
+  it('records the profile beside the person and the client, and never without its session', async () => {
+    const where = await place();
+    await declare(where.notebookId, 'Smith');
+    const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [where.notebookId]));
+    for (const name of ['Smith', 'Blue']) {
+      const created = await call(`/knowledge/notebooks/${where.notebookId}/notes`, {
+        method: 'POST',
+        session: sessionId,
+        profile: name,
+        body: { folderId: where.folderId, content: `---\nname: Achado ${name}\n---\n\nTexto.` },
+      });
+      expect(created.status).toBe(201);
+    }
+    await drainAudit();
+    const activity = await json<{
+      entries: Array<{ type: string; authorship: Record<string, unknown> }>;
+    }>(call(`/audit/notebooks/${where.notebookId}/activity`));
+    const writes = activity.entries.filter((entry) => entry.type === 'NoteCreated');
+    expect(writes.map((entry) => entry.authorship['agentProfile'] ?? null).sort()).toEqual([
+      'Smith',
+      null,
+    ]);
+    for (const entry of writes) {
+      expect(entry.authorship).toMatchObject({ userId: 'user-owner', agent: CLAUDE });
+    }
+  });
+
+  it('is declared only by whoever administers the notebook', async () => {
+    const where = await place();
+    // The connector of the owner administers too, through the person.
+    expect((await declare(where.notebookId, 'Smith', AGENT)).status).toBe(200);
+    const stranger = await connectorToken('proxy-other', 'user-other', 'other@example.com');
+    expect((await declare(where.notebookId, 'Alfred', stranger)).status).toBe(404);
   });
 });

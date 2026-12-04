@@ -62,8 +62,9 @@ The terms as the code names them. In the `pt_BR` locale, and only there, four ar
 | **Folder**              | An ordered node of a notebook's tree, with a description of what is kept there                                    |
 | **Note**                | A Markdown document in a folder, named by the `name:` of its frontmatter                                          |
 | **Guidance**            | The notebook's document saying what it is for and how its notes are written; zero or one                          |
+| **Agent profile**       | A role a notebook declares for the assistant that works in it, by name, with its role, knowledge context, behavioural constraints and limits; zero or more; in pt_BR, *Perfil de agente* |
 | **Template**            | The suggested shape of a folder's notes; zero or one per folder, never enforced                                   |
-| **Notebook Context**    | The Guidance and the annotated tree, composed for an agent on every call, never stored                            |
+| **Notebook Context**    | The Guidance, the agent profiles and the annotated tree, composed for an agent on every call, never stored        |
 | **Kept file**           | Bytes a notebook keeps, with a name, description, type, tags and path; a note shows it by its name                |
 | **Dashboard**           | A layout of components a notebook keeps, drawn from its tables each time it is read; in pt_BR, *Painel*          |
 | **Table**               | A schema and the rows a notebook keeps, written by an agent and read through a filter, an order and a page        |
@@ -76,7 +77,7 @@ The terms as the code names them. In the `pt_BR` locale, and only there, four ar
 | **Alias**               | Another spelling of a note's name, by which a link may reach it                                                   |
 | **Orphan**              | A note nothing links to                                                                                           |
 | **Facet**               | A frontmatter attribute the notebook can be filtered by, classified by the shape of its values                    |
-| **Authorship**          | Who wrote: the person, the agent they wrote through or none, and when; carried by every change                    |
+| **Authorship**          | Who wrote: the person, the agent they wrote through or none, the agent profile it wrote as or none, and when; carried by every change |
 | **Revision**            | The content of a note at one instant, as the trail records it                                                     |
 | **Edit session**        | The saves of one visit to the editor, one entry of a note's history                                               |
 | **Work session**        | An agent's declared plan of one or more intents, which its writes through the connector run in; in pt_BR, *Sessão de trabalho* |
@@ -291,6 +292,9 @@ Business rules are coded `RN-{AREA}-{NNN}`, append-only: a code is never renumbe
 | RN-KNW-102 | Closing a session is never refused: it keeps the agent's result and summary, records it partial when a step of an intent is still open, and answers the steps still pending per intent; a session with no call for 2 hours is abandoned and refuses every call but its closing. | |
 | RN-KNW-103 | A notebook lists the Work sessions that touched it, newest first, to whoever reads it, in a tab of its overview after its history, ten a page: who wrote, through which agent, each intent with its steps done and pending, the operations it ran and how it ended; a session of a person of another subscription, writing through a share, is kept in their own and not listed. Deleting a notebook takes the sessions that touched it alone. | |
 | RN-KNW-104 | A write made in a Work session carries it in its authorship, and the audit trail keeps it; a write that names a session that is not the person's own and open is refused as missing. | |
+| RN-KNW-105 | A notebook declares zero to 20 agent profiles, each a role the assistant that works in it takes: a name of one word — a letter, then letters, digits or hyphens, at most 40 — kept as declared and unique whatever its case, a description of at most 300 characters, and a body written in four parts, role, knowledge context, behavioural constraints and limits, which the server never interprets; whoever administers the notebook declares, rewrites and deletes them, each write stating the revision it read, whoever reads it reads them, and the Notebook Context lists them after the Guidance, which holds for every one of them. What a profile limits is taught, never enforced. | |
+| RN-KNW-106 | An intent of a Work session works as an agent profile of a notebook it names: the one it names, the only one its notebooks declare when it names none, and none when they declare none; when they declare several and it names none, or it names one they do not declare, it is refused, listing those they declare. A notebook the person cannot read declares none. Reading the profile is the first step of the intent, and none of its writes runs before it. | |
+| RN-KNW-107 | A write made in a Work session as an agent profile carries the profile in its authorship, beside the person and the connector, which it replaces neither of, and the audit trail keeps it; a profile no intent of that session works as is not recorded. | |
 
 ### Discovery
 

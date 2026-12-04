@@ -204,6 +204,7 @@ function parse(item: Item): AuditEvent {
     agent: { clientId: string; clientName: string } | null;
     at: string;
     workSession?: string;
+    agentProfile?: string;
   };
   const at = need(Instant.fromISO(authorshipRaw.at));
   const user = need(UserId.create(authorshipRaw.userId));
@@ -212,7 +213,7 @@ function parse(item: Item): AuditEvent {
         user,
         need(AgentIdentity.create(authorshipRaw.agent.clientId, authorshipRaw.agent.clientName)),
         at,
-      ).inWorkSession(authorshipRaw.workSession ?? null)
+      ).inWorkSession(authorshipRaw.workSession ?? null, authorshipRaw.agentProfile ?? null)
     : Authorship.byHuman(user, at);
 
   const refRaw = item['contentRef'] as {

@@ -29,9 +29,12 @@ import type {
 } from '../domain/ports/index.js';
 import {
   contextRead,
+  profileRead,
   skillRead,
   templateRead,
   type WorkCall,
+  type WorkIntentDeclaration,
+  type WorkIntentProfile,
   type WorkRules,
   WorkSession,
   type WorkSessionResult,
@@ -54,6 +57,8 @@ export interface WorkIntentInput {
   readonly kind: string;
   readonly description: string;
   readonly notebooks: readonly string[];
+  /** The agent profile it works as, by name (#586). */
+  readonly profile?: string | undefined;
 }
 
 /** A call the connector records: the gate before a write, the step after it, or a read. */
@@ -64,6 +69,8 @@ export interface WorkCallInput {
   readonly folder?: string | undefined;
   readonly note?: string | undefined;
   readonly skill?: string | undefined;
+  /** The agent profile a `get_agent_profile` read (#586). */
+  readonly profile?: string | undefined;
   readonly createdNotebook?: string | undefined;
 }
 
@@ -107,7 +114,9 @@ async function changed<T>(
 
 /**
  * Whether a write may be recorded in this session (#577): it is the person's,
- * in the subscription the repository holds, and still open.
+ * in the subscription the repository holds, and still open. With it, the
+ * agent profile the write was made as (#586): the one the connector named,
+ * as an intent of the session declared it, or none when no intent works as it.
  */
 export async function holdsOpenWorkSession(
   work: WorkSessionRepository,
@@ -115,10 +124,64 @@ export async function holdsOpenWorkSession(
   ctx: RequestContext,
   sessionId: string,
   now: Instant = Instant.now(),
-): Promise<boolean> {
+  profile: string | null = null,
+): Promise<{ readonly profile: string | null } | null> {
   const session = await work.find(sessionId.trim().toUpperCase());
-  return (
-    session !== null && session.userId.equals(ctx.user) && session.statusAt(rules, now) === 'open'
+  if (!session || !session.userId.equals(ctx.user) || session.statusAt(rules, now) !== 'open') {
+    return null;
+  }
+  const wanted = profile?.trim().toLowerCase() ?? '';
+  const declared = wanted
+    ? session.intents.find((intent) => intent.profile?.name.toLowerCase() === wanted)
+    : undefined;
+  return { profile: declared?.profile?.name ?? null };
+}
+
+/**
+ * The agent profile an intent works as (#586, RN-KNW-106), resolved against
+ * the notebooks it names: the one it names, the only one they declare when it
+ * names none, and a refusal listing them when they declare several. A notebook
+ * the person cannot read, or one this subscription does not hold, declares
+ * none, so a plan reveals nothing about it.
+ */
+async function resolveProfile(
+  deps: WorkDependencies,
+  ctx: RequestContext,
+  intent: WorkIntentInput,
+): Promise<Result<WorkIntentDeclaration, DomainError>> {
+  const declared: WorkIntentProfile[] = [];
+  for (const raw of new Set(intent.notebooks.map((each) => each.trim().toUpperCase()))) {
+    const id = NotebookId.create(raw);
+    if (!id.ok) continue;
+    const readable = await loadAuthorized(deps, ctx, id.value, 'read');
+    if (!readable.ok) continue;
+    for (const profile of await deps.slots.listAgentProfiles(id.value)) {
+      declared.push({ notebook: id.value.value, name: profile.name });
+    }
+  }
+  const base = { kind: intent.kind, description: intent.description, notebooks: intent.notebooks };
+  const names = declared.map((each) => each.name);
+  const wanted = intent.profile?.trim();
+  if (wanted) {
+    const found = declared.find((each) => each.name.toLowerCase() === wanted.toLowerCase());
+    if (found) return ok({ ...base, profile: found });
+    return err(
+      DomainError.validation(
+        declared.length === 0
+          ? `No notebook of this intent declares an agent profile, so it cannot work as ${wanted}. Leave profile out.`
+          : `No notebook of this intent declares the agent profile ${wanted}. The profiles it declares are: ${names.join(', ')}.`,
+        { reason: 'profile-unknown', profile: wanted, profiles: names },
+      ),
+    );
+  }
+  if (declared.length === 0) return ok({ ...base, profile: null });
+  if (declared.length === 1) return ok({ ...base, profile: declared[0] ?? null });
+  return err(
+    DomainError.validation(
+      `The notebooks of this intent declare several agent profiles: ${names.join(', ')}. ` +
+        'Name the one the intent works as in profile, after reading their descriptions in get_notebook_context.',
+      { reason: 'profile-required', profiles: names },
+    ),
   );
 }
 
@@ -142,6 +205,8 @@ export class BeginWorkSession {
     const open = (await this.deps.work.unclosedOf(input.ctx.user.value)).filter(
       (each) => each.statusAt(rules, now) === 'open',
     );
+    const intent = await resolveProfile(this.deps, input.ctx, input.intent);
+    if (!intent.ok) return intent;
     if (open.length >= rules.openLimit) {
       return err(
         DomainError.limitExceeded(
@@ -155,7 +220,7 @@ export class BeginWorkSession {
       rules,
       userId: input.ctx.user,
       agent,
-      intent: input.intent,
+      intent: intent.value,
       now,
     });
     if (!session.ok) return session;
@@ -173,8 +238,14 @@ export class AddWorkIntent {
     intent: WorkIntentInput;
     now?: Instant;
   }): Promise<Result<WorkSession, DomainError>> {
+    // The session is the person's before anything about the notebooks it names
+    // is looked at: a session of somebody else answers as missing (INV-09).
+    const session = await owned(this.deps, input.ctx, input.sessionId);
+    if (!session.ok) return session;
+    const intent = await resolveProfile(this.deps, input.ctx, input.intent);
+    if (!intent.ok) return intent;
     const done = await changed(this.deps, input.ctx, input.sessionId, (session) =>
-      session.addIntent(this.deps.workRules, input.intent, input.now ?? Instant.now()),
+      session.addIntent(this.deps.workRules, intent.value, input.now ?? Instant.now()),
     );
     return done.ok ? ok(done.value.session) : done;
   }
@@ -262,6 +333,9 @@ function readOf(call: WorkCallInput, notebook: string | null): Result<string, Do
   if (call.tool === 'get_notebook_context' && notebook) return ok(contextRead(notebook));
   if (call.tool === 'get_template' && notebook && call.folder) {
     return ok(templateRead(notebook, call.folder.trim().toUpperCase()));
+  }
+  if (call.tool === 'get_agent_profile' && notebook && call.profile) {
+    return ok(profileRead(notebook, call.profile));
   }
   return err(DomainError.validation(`${call.tool} is not a read a Work session records`));
 }

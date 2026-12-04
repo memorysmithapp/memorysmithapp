@@ -42,7 +42,10 @@ function toAuditEvent(envelope: EventEnvelope, importedBy: string | null = null)
           ),
         ),
         need(Instant.fromISO(envelope.authorship.at)),
-      ).inWorkSession(envelope.authorship.workSession ?? null)
+      ).inWorkSession(
+        envelope.authorship.workSession ?? null,
+        envelope.authorship.agentProfile ?? null,
+      )
     : Authorship.byHuman(
         need(UserId.create(envelope.authorship.userId)),
         need(Instant.fromISO(envelope.authorship.at)),

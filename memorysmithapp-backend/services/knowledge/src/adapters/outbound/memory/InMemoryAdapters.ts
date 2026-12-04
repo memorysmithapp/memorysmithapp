@@ -35,6 +35,7 @@ import { rowBytes, type Row } from '../../../domain/table/Row.js';
 import { createHash } from 'node:crypto';
 import type { Note } from '../../../domain/note/Note.js';
 import type { NotebookFile } from '../../../domain/file/NotebookFile.js';
+import { AgentProfile } from '../../../domain/content-slot/AgentProfile.js';
 import type { ContentSlot } from '../../../domain/content-slot/ContentSlot.js';
 import type { Guidance } from '../../../domain/content-slot/Guidance.js';
 import type { Template } from '../../../domain/content-slot/Template.js';
@@ -237,6 +238,10 @@ function guidanceKey(sub: SubscriptionContext, notebook: NotebookId): string {
 
 function templateKey(sub: SubscriptionContext, notebook: NotebookId, folder: FolderId): string {
   return `${notebookKey(sub, notebook)}#TEMPLATE#${folder.value}`;
+}
+
+function agentProfileKey(sub: SubscriptionContext, notebook: NotebookId, name: string): string {
+  return `${notebookKey(sub, notebook)}#PROFILE#${name.trim().toLowerCase()}`;
 }
 
 /**
@@ -455,10 +460,27 @@ export class InMemoryContentSlotRepository implements ContentSlotRepository {
       .map(([, entry]) => entry.slot as Template);
   }
 
+  async findAgentProfile(notebook: NotebookId, name: string): Promise<AgentProfile | null> {
+    return (
+      (this.db.slots.get(agentProfileKey(this.sub, notebook, name))?.slot as AgentProfile) ?? null
+    );
+  }
+
+  async listAgentProfiles(notebook: NotebookId): Promise<AgentProfile[]> {
+    const prefix = `${notebookKey(this.sub, notebook)}#PROFILE#`;
+    return [...this.db.slots.entries()]
+      .filter(([key]) => key.startsWith(prefix))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, entry]) => entry.slot as AgentProfile);
+  }
+
   async save(slot: ContentSlot): Promise<Result<void, ConcurrencyError>> {
-    const key = slot.folderId
-      ? templateKey(this.sub, slot.notebookId, slot.folderId)
-      : guidanceKey(this.sub, slot.notebookId);
+    const key =
+      slot instanceof AgentProfile
+        ? agentProfileKey(this.sub, slot.notebookId, slot.name)
+        : slot.folderId
+          ? templateKey(this.sub, slot.notebookId, slot.folderId)
+          : guidanceKey(this.sub, slot.notebookId);
     const stored = this.db.slots.get(key);
     if (stored && stored.version !== slot.version) {
       return { ok: false, error: new ConcurrencyError() };

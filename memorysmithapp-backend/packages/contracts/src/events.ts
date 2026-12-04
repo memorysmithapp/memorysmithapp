@@ -83,8 +83,12 @@ export const domainEventTypeSchema = z.enum([
   'GuidancePurged',
   'TemplatePurged',
   'NotePurged',
+  'AgentProfilePurged',
   'GuidanceUpdated',
   'GuidanceDeleted',
+  // The agent profiles a notebook declares (#586).
+  'AgentProfileUpdated',
+  'AgentProfileDeleted',
   'FolderAdded',
   'FolderRenamed',
   'FolderDescribed',
@@ -307,6 +311,25 @@ export const guidanceDeletedPayload = z.object({
   notebookId: ulidSchema,
 });
 
+/**
+ * An agent profile of a notebook was written (#586, RN-KNW-105): created, or
+ * a new revision of its body or a new description. Filed under the notebook,
+ * like its Guidance; the envelope carries the `ContentRef` of its body.
+ */
+export const agentProfileUpdatedPayload = z.object({
+  notebookId: ulidSchema,
+  profile: z.string().min(1).max(40),
+  created: slotCreatedSchema,
+  /** False when only its description changed: no new revision of its body. */
+  revised: z.boolean().optional(),
+});
+
+/** An agent profile of a notebook was deleted, and the notebook stays (RN-KNW-105). */
+export const agentProfileDeletedPayload = z.object({
+  notebookId: ulidSchema,
+  profile: z.string().min(1).max(40),
+});
+
 export const folderAddedPayload = z.object({
   notebookId: ulidSchema,
   folderId: ulidSchema,
@@ -416,6 +439,12 @@ export const templatePurgedPayload = z.object({
 
 export const guidancePurgedPayload = z.object({
   notebookId: ulidSchema,
+  ...purgedUnitShape,
+});
+
+export const agentProfilePurgedPayload = z.object({
+  notebookId: ulidSchema,
+  profile: z.string().min(1).max(40),
   ...purgedUnitShape,
 });
 
@@ -611,6 +640,8 @@ export const eventPayloadSchemas = {
   NotebookRestored: notebookRestoredPayload,
   GuidanceUpdated: guidanceUpdatedPayload,
   GuidanceDeleted: guidanceDeletedPayload,
+  AgentProfileUpdated: agentProfileUpdatedPayload,
+  AgentProfileDeleted: agentProfileDeletedPayload,
   FolderAdded: folderAddedPayload,
   FolderRenamed: folderRenamedPayload,
   FolderDescribed: folderDescribedPayload,
@@ -624,6 +655,7 @@ export const eventPayloadSchemas = {
   NotePurged: notePurgedPayload,
   TemplatePurged: templatePurgedPayload,
   GuidancePurged: guidancePurgedPayload,
+  AgentProfilePurged: agentProfilePurgedPayload,
   NotebookPurged: notebookPurgedPayload,
   FileKept: fileKeptPayload,
   FileDeleted: fileDeletedPayload,

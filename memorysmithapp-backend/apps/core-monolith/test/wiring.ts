@@ -162,6 +162,12 @@ import {
   ReadDashboardData,
 } from '@memorysmithapp/svc-knowledge/application/dashboards';
 import {
+  DeleteAgentProfile,
+  GetAgentProfile,
+  ListAgentProfiles,
+  PutAgentProfile,
+} from '@memorysmithapp/svc-knowledge/application/agent-profiles';
+import {
   AddWorkIntent,
   BeginWorkSession,
   FinishWorkSession,
@@ -603,6 +609,10 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
       ),
     putGuidance: (request) => new PutGuidance(knowledgeRepos(request.subscription)),
     deleteGuidance: (request) => new DeleteGuidance(knowledgeRepos(request.subscription)),
+    listAgentProfiles: (request) => new ListAgentProfiles(knowledgeRepos(request.subscription)),
+    getAgentProfile: (request) => new GetAgentProfile(knowledgeRepos(request.subscription)),
+    putAgentProfile: (request) => new PutAgentProfile(knowledgeRepos(request.subscription)),
+    deleteAgentProfile: (request) => new DeleteAgentProfile(knowledgeRepos(request.subscription)),
     getNotebookContext: (request) => new GetNotebookContext(knowledgeRepos(request.subscription)),
     setNotebookLimit: (request) => new SetNotebookRoleLimit(knowledgeRepos(request.subscription)),
     clearNotebookLimit: (request) =>
@@ -1220,12 +1230,14 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
       return parsed.ok ? accountDirectory.nameOf(parsed.value) : null;
     },
     // Discovery holds no notebook, so it asks the context that owns it.
-    holdsWorkSession: (request, sessionId) =>
+    holdsWorkSession: (request, sessionId, profile) =>
       holdsOpenWorkSession(
         workRepositoryOf(request.subscription),
         WORK_RULES,
         request.ctx,
         sessionId,
+        undefined,
+        profile,
       ),
     canReadNotebook: async (request, notebookId) => {
       const parsed = (await import('@memorysmithapp/kernel')).NotebookId.create(notebookId);

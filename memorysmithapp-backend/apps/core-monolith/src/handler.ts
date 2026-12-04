@@ -128,6 +128,12 @@ import {
   RecordWorkCall,
   holdsOpenWorkSession,
 } from '@memorysmithapp/svc-knowledge/application/work-sessions';
+import {
+  DeleteAgentProfile,
+  GetAgentProfile,
+  ListAgentProfiles,
+  PutAgentProfile,
+} from '@memorysmithapp/svc-knowledge/application/agent-profiles';
 import { DynamoWorkSessionRepository } from '@memorysmithapp/svc-knowledge/adapters/work-sessions';
 import type { AuditUseCases } from '@memorysmithapp/svc-audit/adapters/http';
 import {
@@ -463,6 +469,13 @@ const knowledgeUseCases: KnowledgeUseCases = {
     ),
   putGuidance: (request) => new PutGuidance(buildKnowledge(infra, request.subscription)),
   deleteGuidance: (request) => new DeleteGuidance(buildKnowledge(infra, request.subscription)),
+  // The agent profiles of a notebook (#586).
+  listAgentProfiles: (request) =>
+    new ListAgentProfiles(buildKnowledge(infra, request.subscription)),
+  getAgentProfile: (request) => new GetAgentProfile(buildKnowledge(infra, request.subscription)),
+  putAgentProfile: (request) => new PutAgentProfile(buildKnowledge(infra, request.subscription)),
+  deleteAgentProfile: (request) =>
+    new DeleteAgentProfile(buildKnowledge(infra, request.subscription)),
   getNotebookContext: (request) =>
     new GetNotebookContext(buildKnowledge(infra, request.subscription)),
   setNotebookLimit: (request) =>
@@ -928,12 +941,14 @@ const app = createApp({
     return { ok: true as const, value: knowledgeRequest };
   },
   // The Work session a connector's write names (#577).
-  holdsWorkSession: (request, sessionId) =>
+  holdsWorkSession: (request, sessionId, profile) =>
     holdsOpenWorkSession(
       new DynamoWorkSessionRepository(request.subscription, infra.db, infra.knowledgeTable),
       WORK_RULES,
       request.ctx,
       sessionId,
+      undefined,
+      profile,
     ),
   canReadNotebook: async (request, notebookId) => {
     const parsed = NotebookId.create(notebookId);

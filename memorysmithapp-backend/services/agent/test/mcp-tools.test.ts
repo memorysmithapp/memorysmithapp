@@ -263,6 +263,7 @@ function planned(overrides: Partial<WorkSessionDto> = {}): WorkSessionDto {
         kind: 'write-notes',
         description: 'Write the findings',
         notebooks: ['01JBQ2X00000000000000000V1'],
+        profile: null,
         releases: ['create_note', 'update_note'],
         steps: [
           {
@@ -4306,6 +4307,7 @@ describe('every write runs in a Work session (#577, RN-AGT-075)', () => {
                   kind: 'keep-files',
                   description: 'A photo',
                   notebooks: [NOTEBOOK],
+                  profile: null,
                   releases: ['begin_file_upload'],
                   steps: [
                     {

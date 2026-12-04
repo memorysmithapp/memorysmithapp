@@ -26,6 +26,7 @@ import {
   notebookDocumentSchema,
   WORK_KIND_SPECS,
   WORK_NOTEBOOKLESS,
+  WORK_PROFILE_STEP,
   WORK_NOTE_WRITES,
   WORK_SESSION_IDLE_MS,
   WORK_SESSION_INTENT_LIMIT,
@@ -267,6 +268,7 @@ export const WORK_RULES: WorkSessionRules = {
   idleMs: WORK_SESSION_IDLE_MS,
   intentLimit: WORK_SESSION_INTENT_LIMIT,
   openLimit: WORK_SESSION_OPEN_LIMIT,
+  profileStep: WORK_PROFILE_STEP,
 };
 
 export function buildKnowledge(infra: Infrastructure, context: SubscriptionContext) {

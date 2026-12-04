@@ -74,6 +74,7 @@ export function workSessionToDto(
       kind: intent.kind as WorkSessionDto['intents'][number]['kind'],
       description: intent.description,
       notebooks: [...new Set([...intent.notebooks, ...intent.created])],
+      profile: intent.profile?.name ?? null,
       releases: rules.kinds[intent.kind]?.releases ?? [],
       steps: session.stepsOf(rules, index).map(stepDto),
       ran: intent.ran,
@@ -171,6 +172,12 @@ export function registerWorkRoutes<R extends WorkRequest>(
       ? c.json({
           sessionId: recorded.value.session.sessionId,
           intent: recorded.value.intent,
+          // The profile the write is made as, which the connector names in the
+          // header beside the session (#586).
+          profile:
+            recorded.value.intent === null
+              ? null
+              : (recorded.value.session.intents[recorded.value.intent]?.profile?.name ?? null),
         })
       : fail(c, recorded.error);
   });

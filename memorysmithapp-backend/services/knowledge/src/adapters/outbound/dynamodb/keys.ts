@@ -30,6 +30,8 @@ export const META = 'META';
 export const AGGREGATE_RANGE_START = 'FOLDER#';
 /** Upper bound: META itself, inclusive. */
 export const AGGREGATE_RANGE_END = META;
+/** The sort key prefix of the agent profiles of a notebook (#586). */
+export const AGENT_PROFILE_PREFIX = 'PROFILE#';
 /** The sort key prefix of the counters of one notebook, in `S#{s}#NOTEBOOKS`. */
 export const NOTEBOOK_USAGE_PREFIX = 'NBUSAGE#';
 
@@ -159,6 +161,16 @@ export class KnowledgeKeys {
   /** The Guidance of the notebook: one notebook, one key, at most one item. */
   guidance(): string {
     return 'GUIDANCE';
+  }
+
+  /**
+   * An agent profile of the notebook (#586, RN-KNW-105), keyed by its name in
+   * lower case, so two profiles never share one whatever their case. It sorts
+   * after `META`, outside the range that loads the aggregate: the tree never
+   * reads the profiles, and a Query on the prefix lists them.
+   */
+  agentProfile(name: string): string {
+    return `${AGENT_PROFILE_PREFIX}${name.trim().toLowerCase()}`;
   }
 
   limit(userId: string): string {

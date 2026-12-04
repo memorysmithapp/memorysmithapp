@@ -84,8 +84,12 @@ export const KNOWLEDGE_EVENT_TYPES = [
   'GuidancePurged',
   'TemplatePurged',
   'NotePurged',
+  'AgentProfilePurged',
   'GuidanceUpdated',
   'GuidanceDeleted',
+  // The agent profiles a notebook declares (#586).
+  'AgentProfileUpdated',
+  'AgentProfileDeleted',
   // How the notebook's notes are drawn and printed (#493).
   'NotebookStyled',
   'FolderAdded',

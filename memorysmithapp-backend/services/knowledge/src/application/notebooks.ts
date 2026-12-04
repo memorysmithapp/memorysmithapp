@@ -426,12 +426,16 @@ export class GetNotebookContext {
     const notebook = await loadAuthorized(this.deps, input.ctx, input.notebookId, 'read');
     if (!notebook.ok) return notebook;
 
-    const slot = await this.deps.slots.findGuidance(input.notebookId);
+    const [slot, profiles] = await Promise.all([
+      this.deps.slots.findGuidance(input.notebookId),
+      this.deps.slots.listAgentProfiles(input.notebookId),
+    ]);
     const guidance = slot ? await this.deps.content.read(slot.ref) : null;
     return ok(
       composeNotebookContext({
         notebook: notebook.value,
         guidance,
+        profiles: profiles.map((each) => ({ name: each.name, description: each.description })),
         reservedVocabulary: this.deps.reservedVocabulary,
       }),
     );

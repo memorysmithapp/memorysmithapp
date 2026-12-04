@@ -29,7 +29,7 @@ import {
 export interface WorkStepRule {
   readonly id: string;
   readonly does: string;
-  readonly read?: 'skill' | 'context';
+  readonly read?: 'skill' | 'context' | 'profile';
   readonly tools?: readonly string[];
 }
 
@@ -51,7 +51,19 @@ export interface WorkRules {
   readonly notebookless: readonly string[];
   readonly idleMs: number;
   readonly intentLimit: number;
+  /**
+   * The step an intent that works as an agent profile takes first (#586):
+   * reading the profile. It joins the steps of the intent, not of its kind.
+   */
+  readonly profileStep?: WorkStepRule;
 }
+
+/** The step of reading the profile, when the rules hand in none. */
+const PROFILE_STEP: WorkStepRule = {
+  id: 'read-profile',
+  does: 'Read the agent profile the intent works as',
+  read: 'profile',
+};
 
 export type WorkSessionResult = 'done' | 'partial' | 'given-up';
 export type WorkSessionStatus = 'open' | 'closed' | 'abandoned';
@@ -68,12 +80,36 @@ export function contextRead(notebookId: string): string {
 export function templateRead(notebookId: string, folderId: string): string {
   return `template:${notebookId}/${folderId}`;
 }
+/** The read of an agent profile of a notebook (#586), whatever the case of its name. */
+export function profileRead(notebookId: string, name: string): string {
+  return `profile:${notebookId}/${name.trim().toLowerCase()}`;
+}
+
+/**
+ * The agent profile an intent works as (#586): the notebook that declares it
+ * and its name as that notebook declares it.
+ */
+export interface WorkIntentProfile {
+  readonly notebook: string;
+  readonly name: string;
+}
+
+/** What an intent is declared with. */
+export interface WorkIntentDeclaration {
+  readonly kind: string;
+  readonly description: string;
+  readonly notebooks: readonly string[];
+  /** The profile it works as, already resolved against its notebooks (RN-KNW-106). */
+  readonly profile?: WorkIntentProfile | null;
+}
 
 export interface WorkIntent {
   readonly kind: string;
   readonly description: string;
   /** The notebooks the agent declared it touches. */
   readonly notebooks: readonly string[];
+  /** The agent profile it works as, or null (#586). */
+  readonly profile: WorkIntentProfile | null;
   /** The notebooks the intent created, which it reached without reading. */
   readonly created: readonly string[];
   /** The operations it ran, each once, in the order first run. */
@@ -155,7 +191,7 @@ export class WorkSession {
     rules: WorkRules;
     userId: UserId;
     agent: AgentIdentity;
-    intent: { kind: string; description: string; notebooks: readonly string[] };
+    intent: WorkIntentDeclaration;
     now?: Instant;
   }): Result<WorkSession, DomainError> {
     const now = input.now ?? Instant.now();
@@ -233,7 +269,7 @@ export class WorkSession {
   /** Another intent in the same plan (RN-KNW-100). */
   addIntent(
     rules: WorkRules,
-    input: { kind: string; description: string; notebooks: readonly string[] },
+    input: WorkIntentDeclaration,
     now: Instant = Instant.now(),
   ): Result<void, DomainError> {
     const open = this.mustBeOpen(rules, now);
@@ -350,7 +386,18 @@ export class WorkSession {
     const intent = this._intents[index];
     const kind = intent ? rules.kinds[intent.kind] : undefined;
     if (!intent || !kind) return [];
-    return kind.steps.map((step) => {
+    const steps = intent.profile ? [rules.profileStep ?? PROFILE_STEP, ...kind.steps] : kind.steps;
+    return steps.map((step) => {
+      if (step.read === 'profile') {
+        const key = intent.profile ? profileRead(intent.profile.notebook, intent.profile.name) : '';
+        const missing = key !== '' && !this._reads.includes(key);
+        return {
+          id: step.id,
+          does: step.does,
+          done: !missing,
+          ...(missing ? { missing: [key] } : {}),
+        };
+      }
       if (step.read === 'skill') {
         const missing = kind.skill && !this._reads.includes(skillRead(kind.skill));
         return {
@@ -442,6 +489,8 @@ export class WorkSession {
     const kind = intent ? rules.kinds[intent.kind] : undefined;
     if (!intent || !kind) return [];
     const needed: string[] = [];
+    // The profile it works as comes first: its body is what the work is done as (#586).
+    if (intent.profile) needed.push(profileRead(intent.profile.notebook, intent.profile.name));
     if (kind.skill) needed.push(skillRead(kind.skill));
     const notebook = call.notebook;
     if (notebook && !rules.notebookless.includes(call.tool) && !intent.created.includes(notebook)) {
@@ -456,7 +505,7 @@ export class WorkSession {
 
 function intentOf(
   rules: WorkRules,
-  input: { kind: string; description: string; notebooks: readonly string[] },
+  input: WorkIntentDeclaration,
   now: Instant,
 ): Result<WorkIntent, DomainError> {
   const kind = rules.kinds[input.kind];
@@ -478,5 +527,21 @@ function intentOf(
       DomainError.validation(`An intent of the kind ${kind.kind} names the notebooks it touches.`),
     );
   }
-  return ok({ kind: kind.kind, description, notebooks, created: [], ran: [], addedAt: now });
+  const profile = input.profile
+    ? { notebook: input.profile.notebook.trim().toUpperCase(), name: input.profile.name }
+    : null;
+  if (profile && !notebooks.includes(profile.notebook)) {
+    return err(
+      DomainError.validation('An intent works as an agent profile of a notebook it names'),
+    );
+  }
+  return ok({
+    kind: kind.kind,
+    description,
+    notebooks,
+    profile,
+    created: [],
+    ran: [],
+    addedAt: now,
+  });
 }

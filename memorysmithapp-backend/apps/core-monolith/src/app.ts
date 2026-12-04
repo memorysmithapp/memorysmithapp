@@ -18,6 +18,7 @@ import {
   DEPLOYMENT_HEADERS,
   type Deployment,
   type HealthDto,
+  WORK_PROFILE_HEADER,
   WORK_SESSION_HEADER,
 } from '@memorysmithapp/contracts';
 import { authenticate, type TokenVerifier } from '@memorysmithapp/svc-access/adapters/auth';
@@ -87,7 +88,12 @@ export interface AppDependencies {
    * Whether the Work session a connector's write names is this person's and
    * open (#577). Only then is it recorded in the write's authorship.
    */
-  readonly holdsWorkSession: (request: KnowledgeRequest, sessionId: string) => Promise<boolean>;
+  readonly holdsWorkSession: (
+    request: KnowledgeRequest,
+    sessionId: string,
+    /** The agent profile the connector says the write was made as (#586). */
+    profile: string | null,
+  ) => Promise<{ readonly profile: string | null } | null>;
   /**
    * Whether a notebook still holds a note, live. Audit asks it before answering
    * anything about a note, and only Knowledge can answer: a deleted folder
@@ -289,14 +295,23 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
         found.value.authorship.ok &&
         found.value.authorship.value.agent
       ) {
-        if (!(await deps.holdsWorkSession(found.value, named))) {
+        // The agent profile beside it (#586) is recorded only as an intent of
+        // that session declared it: a name no intent works as records none.
+        const held = await deps.holdsWorkSession(
+          found.value,
+          named,
+          c.req.header(WORK_PROFILE_HEADER)?.trim() || null,
+        );
+        if (!held) {
           return fail(c, DomainError.notFound('Work session not found'));
         }
         resolved = {
           ok: true,
           value: {
             ...found.value,
-            authorship: ok(found.value.authorship.value.inWorkSession(named.toUpperCase())),
+            authorship: ok(
+              found.value.authorship.value.inWorkSession(named.toUpperCase(), held.profile),
+            ),
           },
         };
       }

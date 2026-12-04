@@ -64,6 +64,9 @@ export const HISTORY_CHANGE_TYPES: ReadonlySet<string> = new Set([
   'NotebookStyled',
   'GuidanceUpdated',
   'GuidanceDeleted',
+  // Its agent profiles (#586).
+  'AgentProfileUpdated',
+  'AgentProfileDeleted',
   'FolderAdded',
   'FolderRenamed',
   'FolderDescribed',

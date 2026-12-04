@@ -22,9 +22,15 @@
 import { ScanCommand, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 
 /** The entries whose reference is a revision somebody wrote. */
-const WRITES = new Set(['NoteCreated', 'NoteUpdated', 'GuidanceUpdated', 'TemplateUpdated']);
+const WRITES = new Set([
+  'NoteCreated',
+  'NoteUpdated',
+  'GuidanceUpdated',
+  'TemplateUpdated',
+  'AgentProfileUpdated',
+]);
 /** The entries whose reference names content the purge destroyed. */
-const PURGES = new Set(['NotePurged', 'GuidancePurged', 'TemplatePurged']);
+const PURGES = new Set(['NotePurged', 'GuidancePurged', 'TemplatePurged', 'AgentProfilePurged']);
 
 function pairOf(ref: unknown): { contentId: string; versionId: string } | null {
   if (typeof ref !== 'object' || ref === null) return null;

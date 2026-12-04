@@ -45,8 +45,11 @@ export interface WorkStepSpec {
   readonly id: string;
   /** What the step is, as the session shows it. */
   readonly does: string;
-  /** The read it takes: the kind's skill, or the context of each notebook it touches. */
-  readonly read?: 'skill' | 'context';
+  /**
+   * The read it takes: the kind's skill, the context of each notebook it
+   * touches, or the agent profile the intent works as (#586).
+   */
+  readonly read?: 'skill' | 'context' | 'profile';
   /** The operations any one of which does it. */
   readonly tools?: readonly string[];
 }
@@ -90,6 +93,9 @@ export const WORK_KIND_SPECS: Readonly<Record<WorkKind, WorkKindSpec>> = {
       'set_style',
       'set_template',
       'delete_template',
+      // The roles the notebook declares for its assistant (#586).
+      'set_agent_profile',
+      'delete_agent_profile',
     ],
     steps: [
       { id: 'read-skill', does: 'Read the skill design-notebook', read: 'skill' },
@@ -227,12 +233,31 @@ export const WORK_NOTEBOOKLESS: readonly string[] = [
  */
 export const WORK_SESSION_HEADER = 'x-memorysmith-work-session';
 
+/**
+ * The header beside it naming the agent profile the write was made as (#586):
+ * the profile of the intent the gate matched. The core records it in the
+ * write's authorship only when an intent of that session works as it.
+ */
+export const WORK_PROFILE_HEADER = 'x-memorysmith-agent-profile';
+
 /** The reads a session records: the tool, and the read it counts as. */
 export const WORK_READ_TOOLS: readonly string[] = [
   'get_skill',
   'get_notebook_context',
   'get_template',
+  'get_agent_profile',
 ];
+
+/**
+ * The step an intent that works as an agent profile takes before any other
+ * (#586, RN-KNW-106): reading the profile, whose body is the system prompt of
+ * the work. It is added to the steps of the intent's kind, never to the table.
+ */
+export const WORK_PROFILE_STEP: WorkStepSpec = {
+  id: 'read-profile',
+  does: 'Read the agent profile the intent works as',
+  read: 'profile',
+};
 
 // ---- The API ---------------------------------------------------------------
 
@@ -242,6 +267,12 @@ export const workIntentRequestSchema = z.object({
   kind: z.enum(WORK_KINDS),
   description: workTextSchema,
   notebooks: z.array(z.string().min(1).max(64)).max(WORK_INTENT_NOTEBOOK_LIMIT).default([]),
+  /**
+   * The agent profile the intent works as (#586): optional when its notebook
+   * declares none, the only one when it declares one, and required when it
+   * declares several (RN-KNW-106).
+   */
+  profile: z.string().trim().min(1).max(40).optional(),
 });
 export type WorkIntentRequest = z.infer<typeof workIntentRequestSchema>;
 
@@ -254,6 +285,8 @@ export const workCallRequestSchema = z.object({
   note: z.string().min(1).max(64).optional(),
   /** The skill a `get_skill` read. */
   skill: z.string().min(1).max(64).optional(),
+  /** The agent profile a `get_agent_profile` read (#586). */
+  profile: z.string().min(1).max(40).optional(),
   /** The notebook a write created, which joins the intent that created it. */
   createdNotebook: z.string().min(1).max(64).optional(),
 });
@@ -279,6 +312,8 @@ export interface WorkIntentDto {
   readonly kind: WorkKind;
   readonly description: string;
   readonly notebooks: readonly string[];
+  /** The agent profile it works as, by the name its notebook declares (#586). */
+  readonly profile: string | null;
   readonly releases: readonly string[];
   readonly steps: readonly WorkStepDto[];
   /** The operations it ran, in order, each once however often. */
@@ -313,4 +348,6 @@ export interface WorkSessionDto {
 export interface WorkCheckDto {
   readonly sessionId: string;
   readonly intent: number;
+  /** The agent profile that intent works as, which the write is recorded as (#586). */
+  readonly profile: string | null;
 }

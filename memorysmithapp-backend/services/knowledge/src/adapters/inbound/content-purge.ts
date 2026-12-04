@@ -130,6 +130,7 @@ export class ContentPurge {
 
       case 'GuidanceDeleted':
       case 'TemplateDeleted':
+      case 'AgentProfileDeleted':
         // Its item went at the deletion (RN-KNW-044), so what is left of it is
         // the content, named by the reference the event carries. The bytes
         // left the count then, so this event declares none.
@@ -183,6 +184,8 @@ export class ContentPurge {
         await this.purgeNotes(context, () => true);
         await this.purgeTemplates(context, () => true);
         await this.purgeGuidance(context);
+        // And its agent profiles, each a slot like the Guidance (#586).
+        await this.purgeAgentProfiles(context);
         // Its files, which no `FileDeleted` will ever name otherwise (#202).
         await this.purgeFiles(context);
         // And its tables with their rows, for the same reason (#366).
@@ -474,6 +477,21 @@ export class ContentPurge {
     if (!ref) return;
     const revisions = await context.purger.purge(ref.contentId);
     const folderId = String(envelope.payload['folderId'] ?? '');
+    if (envelope.type === 'AgentProfileDeleted') {
+      const profile = String(envelope.payload['profile'] ?? '');
+      await this.record(context, {
+        type: 'AgentProfilePurged',
+        subject: 'NOTEBOOK',
+        subjectId: context.notebookId,
+        payload: { notebookId: context.notebookId, profile, live: false, revisions },
+        contentRef: ref,
+        storageDelta: 0,
+        deletes: [],
+      });
+      context.purged += 1;
+      context.budget -= 1;
+      return;
+    }
     await this.record(context, {
       type: envelope.type === 'GuidanceDeleted' ? 'GuidancePurged' : 'TemplatePurged',
       subject: envelope.type === 'GuidanceDeleted' ? 'NOTEBOOK' : 'FOLDER',
@@ -561,6 +579,29 @@ export class ContentPurge {
         subject: 'FOLDER',
         subjectId: folderId,
         payload: { notebookId: context.notebookId, folderId, live: true, revisions },
+        contentRef: ref,
+        storageDelta: -(ref?.bytes ?? 0),
+        deletes: [String(item['SK'])],
+      });
+      return true;
+    });
+  }
+
+  /** Every agent profile of a deleted notebook (#586), each the way its Guidance goes. */
+  private async purgeAgentProfiles(context: Context): Promise<void> {
+    await this.walk(context, 'PROFILE#', async (item) => {
+      const ref = parseContentRef(item['contentRef']);
+      const revisions = ref ? await context.purger.purge(ref.contentId) : 0;
+      await this.record(context, {
+        type: 'AgentProfilePurged',
+        subject: 'NOTEBOOK',
+        subjectId: context.notebookId,
+        payload: {
+          notebookId: context.notebookId,
+          profile: String(item['name'] ?? ''),
+          live: true,
+          revisions,
+        },
         contentRef: ref,
         storageDelta: -(ref?.bytes ?? 0),
         deletes: [String(item['SK'])],

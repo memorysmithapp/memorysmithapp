@@ -35,6 +35,7 @@ import type { Dashboard } from '../dashboard/Dashboard.js';
 import type { ContentSlot } from '../content-slot/ContentSlot.js';
 import type { Guidance } from '../content-slot/Guidance.js';
 import type { Template } from '../content-slot/Template.js';
+import type { AgentProfile } from '../content-slot/AgentProfile.js';
 import type { NoteOrder } from '../services/NotePlacement.js';
 import type { NoteFacet } from '../table/SystemTable.js';
 import type { WorkSession } from '../work/WorkSession.js';
@@ -107,6 +108,10 @@ export interface ContentSlotRepository {
   findTemplate(notebook: NotebookId, folder: FolderId): Promise<Template | null>;
   /** Every Template of a notebook, which is what an export reads. */
   listTemplates(notebook: NotebookId): Promise<Template[]>;
+  /** An agent profile of the notebook, by its name whatever its case (#586). */
+  findAgentProfile(notebook: NotebookId, name: string): Promise<AgentProfile | null>;
+  /** Every agent profile of the notebook, ordered by name. */
+  listAgentProfiles(notebook: NotebookId): Promise<AgentProfile[]>;
   save(slot: ContentSlot): Promise<Result<void, ConcurrencyError>>;
 }
 
