@@ -196,7 +196,9 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'before its reads, is refused saying what to do. Declare more work in the same session ' +
       'with add_intent, and close it with finish_work. When the notebook declares agent ' +
       'profiles, the intent works as one, named in `profile`: the answer carries its whole ' +
-      'definition, which is how you work for the rest of the intent. Reading needs no session. A person holds ' +
+      'definition, already read for the session, so its read step is done and there is no ' +
+      'get_agent_profile to call for it; that definition is how you work for the rest of the ' +
+      'intent. Reading needs no session. A person holds ' +
       'at most three open sessions, and one with no call for two hours ends by itself. The ' +
       'kinds: ' +
       WORK_KINDS.map((kind) => `\`${kind}\`, ${WORK_KIND_SPECS[kind].summary.toLowerCase()}`).join(
@@ -239,7 +241,8 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'Adds another intent to an open Work session: what to do when the person asks for more, ' +
       'or when a write was refused as outside the plan. It takes the same kind, description and ' +
       'notebooks as begin_work, and answers what the new intent asks before its first write. A ' +
-      'session holds up to twelve intents.',
+      'new intent that works as an agent profile answers its definition as begin_work does, ' +
+      'already read for the session. A session holds up to twelve intents.',
     inputSchema: object(
       {
         session: { type: 'string', description: 'The session, as begin_work answered it.' },

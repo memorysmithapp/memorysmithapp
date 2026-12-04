@@ -2869,6 +2869,84 @@ describe('a notebook is renamed from the connector (#578, RN-AGT-074)', () => {
     expect(written).toBe(false);
   });
 
+  it('names the notebook that holds a taken name, as ALREADY_EXISTS, and says nothing was renamed (#589)', async () => {
+    const adapter = gateways({
+      knowledge: {
+        renameNotebook: async () => {
+          throw new GatewayError(
+            'CONFLICT',
+            'A notebook with this slug already exists in this subscription',
+            { code: 'ALREADY_EXISTS', notebookId: '01JBQ2X0000000000000000HLD', slug: 'outro' },
+          );
+        },
+      },
+    });
+
+    const answer = await adapter.call('update_notebook', { notebook, name: 'Outro' }, caller);
+    const said = answer.content[0]?.text ?? '';
+
+    expect(answer.isError).toBe(true);
+    expect(said.startsWith('ALREADY_EXISTS:')).toBe(true);
+    expect(said).not.toContain('CONFLICT');
+    expect(said).toContain('01JBQ2X0000000000000000HLD');
+    expect(said).toContain('"outro"');
+    expect(said).toContain('Nothing was renamed');
+    expect(said).not.toContain('retried');
+  });
+
+  it('names the notebook that holds a taken name on create_notebook, which a retry recognises (#589)', async () => {
+    const adapter = gateways({
+      knowledge: {
+        createNotebook: async () => {
+          throw new GatewayError(
+            'CONFLICT',
+            'A notebook with this slug already exists in this subscription',
+            { code: 'ALREADY_EXISTS', notebookId: '01JBQ2X0000000000000000HLD', slug: 'achados' },
+          );
+        },
+      },
+    });
+
+    const answer = await adapter.call(
+      'create_notebook',
+      { name: 'Achados', description: 'Os achados da auditoria.' },
+      caller,
+    );
+    const said = answer.content[0]?.text ?? '';
+
+    expect(answer.isError).toBe(true);
+    expect(said.startsWith('ALREADY_EXISTS:')).toBe(true);
+    expect(said).toContain('01JBQ2X0000000000000000HLD');
+    expect(said).toContain('No notebook was created');
+    expect(said).toContain('retried');
+  });
+
+  it('says no notebook was created when a model would create one under a taken name (#589)', async () => {
+    const adapter = gateways({
+      knowledge: {
+        createFromModel: async () => {
+          throw new GatewayError(
+            'CONFLICT',
+            'A notebook with this slug already exists in this subscription',
+            { code: 'ALREADY_EXISTS', notebookId: '01JBQ2X0000000000000000HLD', slug: 'aurora' },
+          );
+        },
+      },
+    });
+
+    const answer = await adapter.call(
+      'create_notebook_from_model',
+      { notebook: '01JBQ2X00000000000000000V1', name: 'Aurora', values: {} },
+      caller,
+    );
+    const said = answer.content[0]?.text ?? '';
+
+    expect(answer.isError).toBe(true);
+    expect(said.startsWith('ALREADY_EXISTS:')).toBe(true);
+    expect(said).toContain('No notebook was created');
+    expect(said).not.toContain('renamed');
+  });
+
   it('passes on the refusal of the core, for someone who may not administer the notebook', async () => {
     const adapter = gateways({
       knowledge: {
