@@ -524,8 +524,9 @@ test.describe('the pages of an account', () => {
       const src = new URL((icon as unknown as { src: string }).src, state.surfaces.site).toString();
       expect((await fetch(src)).headers.get('content-type')).toBe('image/png');
     }
-    // Every screen the interface serves, each named once (#401).
-    await expect(app.locator('.about-list > div')).toHaveCount(12);
+    // Every screen the interface serves, each named once (#401), the agent
+    // profiles and the Work sessions among them (#587).
+    await expect(app.locator('.about-list > div')).toHaveCount(14);
     // And the foot says which version this is, beside the way in.
     if (state.version) {
       await expect(app.locator('.about-version')).toContainText(state.version);
@@ -613,8 +614,9 @@ test.describe('the pages of an account', () => {
       cards.map((card) => Math.round((card as unknown as { offsetWidth: number }).offsetWidth)),
     );
     expect(new Set(widths).size).toBe(1);
-    // Its lists are tabs, Lately open first, each panel twenty rows tall (#447).
-    await expect(app.locator('.overview-tabs [role="tab"]')).toHaveCount(4);
+    // Its lists are tabs, Lately open first, each panel twenty rows tall (#447),
+    // the Work sessions the last (#577).
+    await expect(app.locator('.overview-tabs [role="tab"]')).toHaveCount(5);
     await expect(app.locator('#overview-tab-lately')).toHaveAttribute('aria-selected', 'true');
     await expect(
       app.locator('#overview-panel').locator('a.overview-row', { hasText: 'Checklist' }),
@@ -642,14 +644,15 @@ test.describe('the pages of an account', () => {
     const trail = app.locator('.notebook-bar .notebook-breadcrumb');
     await expect(trail.locator('.crumb.is-last')).toHaveText(words.context);
     // Parts of the same weight, each a way into a page of its own (#227), the
-    // style of the notebook the last (#493).
+    // agent profiles after the Guidance (#586), the style of the notebook the
+    // last (#493).
     const cards = app.locator('a.context-card');
-    await expect(cards).toHaveCount(4);
+    await expect(cards).toHaveCount(5);
     await expect(cards.filter({ hasText: words.guidance })).toBeVisible();
     await expect(cards.filter({ hasText: words.folders })).toBeVisible();
     // The folders come before the Templates that hang on them, here and in
     // the sidebar (#488).
-    const order = ['guidance', 'folders', 'templates', 'style'];
+    const order = ['guidance', 'agent-profiles', 'folders', 'templates', 'style'];
     const pageOf = (hrefs: string[]) => hrefs.map((href) => href.split('/').pop());
     expect(
       pageOf(
@@ -802,7 +805,7 @@ test.describe('the pages of an account', () => {
     await expect(card).toContainText('A financial auditor who only reads the entries');
     // Its definition is read when it opens, drawn as a note reads.
     await card.locator('summary').click();
-    await expect(card.locator('.markdown')).toContainText('Audits the entries of the year');
+    await expect(card.locator('.markdown').first()).toContainText('Audits the entries of the year');
 
     // The owner administers the notebook, so the card deletes it, asking first.
     await card.locator('.agent-profile-actions button.is-danger').click();
