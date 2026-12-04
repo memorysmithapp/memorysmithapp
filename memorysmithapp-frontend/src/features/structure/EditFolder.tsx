@@ -13,6 +13,7 @@ import {
   folderChange,
   folderChanged,
   folderRefusal,
+  siblingsOf,
 } from './edit-folder';
 import { Button } from '../../shared/components/Button';
 
@@ -142,7 +143,17 @@ export function EditFolderDialog({
       void client.invalidateQueries({ queryKey: queryKeys.notebookStructure(notebookId) });
       close();
     } catch (error) {
-      setRefusal(folderRefusal(error, t, change.name ?? folder.name));
+      const structure = client.getQueryData<NotebookStructure>(
+        queryKeys.notebookStructure(notebookId),
+      );
+      setRefusal(
+        folderRefusal(
+          error,
+          t,
+          change.name ?? folder.name,
+          structure ? siblingsOf(structure, folder.id) : [],
+        ),
+      );
     } finally {
       setBusy(false);
     }
