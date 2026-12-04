@@ -31,6 +31,7 @@ issues each entry cites.
 - **A diagram prints as it shows.** In the PDF and in the print preview a mermaid diagram came out as solid black boxes, its labels and arrowheads lost; it now keeps its colours, its text and its arrows (#585).
 - **Code prints in a monospace face.** The PDF made by the server set a note's code in a proportional face, its columns out of line; the app now serves its own code face, JetBrains Mono, used alike on the screen and on paper (#584).
 - **A code block longer than what is left of a page prints whole.** In the PDF it starts where it stands, under its heading, and continues on the next page, cut between two lines with at least three on either side; it no longer leaves its heading alone on a page, and no line or newline of it is lost where the page turns. A line too long for the page wraps inside the block instead of running past its edge (#564).
+- **A Work session reads, in each notebook, as what it did there.** The *Work sessions* tab of a notebook showed every intent of a session, those of other notebooks included, and headed the session *Claude as Smith* as soon as one of its intents worked as Smith, even in a notebook that declares no Smith. It now shows only the intents of that notebook, with their steps, and names a profile beside the agent only when every one of them worked as it; otherwise each intent's own *as Smith* says which (#588).
 
 ## [0.25.0] - 2026-11-24
 
