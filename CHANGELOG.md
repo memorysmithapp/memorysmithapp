@@ -26,6 +26,8 @@ issues each entry cites.
 
 ### Fixed
 
+- **The assistant names an agent profile as the notebook declares it.** Deleting a profile by a name typed in another case (`ALFRED`) now answers with the declared name (`Alfred`), and the summary `finish_work` gives of a session says which profile each change of a profile wrote, and when it created it, instead of repeating the notebook's identifier (#592).
+
 - **The button that follows a failed sign-in looks like every other.** When the provider's return fails, *Try again* is a primary button of the product, no longer the browser's grey one (#575).
 - **The user menu keeps working when the session ends under it.** It called one hook more once a person was signed in, which React answers by taking the whole screen down; nobody met it, because the menu only renders inside a session, and now it holds outside one too. The lint refuses a hook called after an early return anywhere in the interface (#576).
 - **A diagram prints as it shows.** In the PDF and in the print preview a mermaid diagram came out as solid black boxes, its labels and arrowheads lost; it now keeps its colours, its text and its arrows (#585).
