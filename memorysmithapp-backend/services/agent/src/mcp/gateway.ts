@@ -67,6 +67,20 @@ export interface AgentCaller {
    * gate of the tool adapter, never by an argument the agent sends straight.
    */
   readonly workSession?: string | undefined;
+  /**
+   * The agent profile the write is made as (#586): the profile of the intent
+   * the gate matched, forwarded beside the session so the trail records it
+   * (RN-KNW-107). Set by the gate too, never by the agent.
+   */
+  readonly agentProfile?: string | undefined;
+}
+
+/** An agent profile of a notebook as a list shows it (#586). */
+export interface AgentProfileListing {
+  readonly name: string;
+  readonly description: string;
+  readonly revision: string;
+  readonly updatedAt: string;
 }
 
 /**
@@ -274,6 +288,8 @@ export interface HistoryEntry {
   readonly agentName: string | null;
   /** The client_id URL of the connector that wrote, beside its name. */
   readonly agentClientId: string | null;
+  /** The agent profile it wrote as (#586), or null. */
+  readonly agentProfile?: string | null;
   readonly revision: string | null;
   /**
    * The line its author left about the change (RN-AUD-012), or null when the
@@ -341,6 +357,22 @@ export interface KnowledgeGateway {
   ): Promise<string>;
   /** The notebook keeps everything it has; it simply stops saying how it wants to be written. */
   deleteGuidance(caller: AgentCaller, notebookId: string): Promise<void>;
+  /** The agent profiles of a notebook (#586), by name and description. */
+  agentProfiles(caller: AgentCaller, notebookId: string): Promise<AgentProfileListing[]>;
+  /** One profile whole, with the revision its next write states. */
+  agentProfile(
+    caller: AgentCaller,
+    notebookId: string,
+    name: string,
+  ): Promise<AgentProfileListing & { content: string }>;
+  /** Declares or rewrites a profile; null declares one the notebook does not have yet. */
+  setAgentProfile(
+    caller: AgentCaller,
+    notebookId: string,
+    name: string,
+    input: { description: string; content: string; baseRevision: string | null },
+  ): Promise<AgentProfileListing>;
+  deleteAgentProfile(caller: AgentCaller, notebookId: string, name: string): Promise<void>;
   /** The guidance with its revision, which is what a write has to echo back. */
   guidance(
     caller: AgentCaller,
@@ -703,6 +735,8 @@ export interface AgentActivity {
   readonly version?: number | undefined;
   /** How the connector names its person, for the screen. */
   readonly person?: string | undefined;
+  /** The agent profile a write was made as (#586), for the screen. */
+  readonly profile?: string | undefined;
 }
 
 /** One entry of a notebook's activity, as the trail recorded it (RN-AUD-001). */
@@ -742,7 +776,7 @@ export interface WorkGateway {
     caller: AgentCaller,
     sessionId: string,
     call: WorkCallRequest,
-  ): Promise<{ sessionId: string; intent: number | null }>;
+  ): Promise<{ sessionId: string; intent: number | null; profile?: string | null }>;
   finish(caller: AgentCaller, sessionId: string, body: WorkFinishRequest): Promise<WorkSessionDto>;
 }
 

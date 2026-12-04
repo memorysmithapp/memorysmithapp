@@ -309,6 +309,11 @@ describe('The tool catalog is the public contract', () => {
       'get_guidance',
       'set_guidance',
       'delete_guidance',
+      // The roles a notebook declares for its assistant (#586).
+      'list_agent_profiles',
+      'get_agent_profile',
+      'set_agent_profile',
+      'delete_agent_profile',
       'create_folder',
       'reorder_folder',
       // How a folder orders its notes, by hand or by name (#262).
@@ -415,6 +420,8 @@ describe('The tool catalog is the public contract', () => {
       'delete_notebook',
       'set_guidance',
       'delete_guidance',
+      'set_agent_profile',
+      'delete_agent_profile',
       'create_folder',
       'reorder_folder',
       'set_note_order',
@@ -4397,19 +4404,189 @@ describe('every write runs in a Work session (#577, RN-AGT-075)', () => {
   });
 });
 
-describe('the guidance is written in four parts (#577, RN-AGT-079)', () => {
-  it('as design-notebook teaches, and derive-model keeps', () => {
+describe('the agent profiles of a notebook (#586, RN-AGT-082, RN-AGT-083)', () => {
+  const NOTEBOOK = '01JBQ2X00000000000000000V1';
+  const OWN = '01JBQ2X0000000000000000WS9';
+  const SMITH = '## Role\n\nA financial auditor.\n\n## Limits\n\nStops and asks.';
+
+  it('are written in four parts as design-notebook teaches, and derive-model keeps them', () => {
     const design = skillNamed('design-notebook')?.body ?? '';
     for (const part of [
       '**Role**',
-      '**Knowledge context**',
+      '**Knowledge\n  context**',
       '**Behavioral constraints**',
       '**Limits**',
     ]) {
       expect(design).toContain(part);
     }
-    expect(skillNamed('derive-model')?.body).toContain(
-      'keep the four parts of the guidance — role, knowledge',
+    expect(design).toContain('**The agent profiles it needs.** Ask the person');
+    expect(design).toContain('**Leave the rules of the notebook in the guidance.**');
+    expect(skillNamed('derive-model')?.body).toContain("keep each profile's four");
+  });
+
+  it('are listed, read, declared and deleted through the connector', async () => {
+    const written: unknown[] = [];
+    const adapter = gateways({
+      knowledge: {
+        agentProfiles: async () => [
+          { name: 'Smith', description: 'An auditor', revision: 'r1', updatedAt: 'now' },
+        ],
+        agentProfile: async (_who: AgentCaller, _notebook: string, name: string) => ({
+          name: 'Smith',
+          description: `An auditor, asked as ${name}`,
+          revision: 'r1',
+          updatedAt: 'now',
+          content: SMITH,
+        }),
+        setAgentProfile: async (
+          _who: AgentCaller,
+          notebook: string,
+          name: string,
+          input: unknown,
+        ) => {
+          written.push({ notebook, name, input });
+          return { name, description: 'An auditor', revision: 'r2', updatedAt: 'now' };
+        },
+        deleteAgentProfile: async () => undefined,
+      },
+    });
+    const listed = await adapter.call('list_agent_profiles', { notebook: NOTEBOOK }, caller);
+    expect(listed.content[0]?.text).toContain('"name": "Smith"');
+    const read = await adapter.call(
+      'get_agent_profile',
+      { notebook: NOTEBOOK, name: 'smith' },
+      caller,
     );
+    expect(read.content[0]?.text).toContain('A financial auditor');
+    const set = await adapter.call(
+      'set_agent_profile',
+      {
+        notebook: NOTEBOOK,
+        name: 'Smith',
+        description: 'An auditor',
+        content: SMITH,
+        baseRevision: null,
+      },
+      caller,
+    );
+    expect(set.isError).toBe(false);
+    expect(written).toEqual([
+      {
+        notebook: NOTEBOOK,
+        name: 'Smith',
+        input: { description: 'An auditor', content: SMITH, baseRevision: null },
+      },
+    ]);
+    const deleted = await adapter.call(
+      'delete_agent_profile',
+      { notebook: NOTEBOOK, name: 'Smith' },
+      caller,
+    );
+    expect(deleted.content[0]?.text).toContain('no longer declares the agent profile Smith');
+    for (const name of ['set_agent_profile', 'delete_agent_profile']) {
+      expect(WORK_KIND_SPECS['design-notebook'].releases).toContain(name);
+      expect(SESSION_WRITES.has(name)).toBe(true);
+    }
+    const getter = TOOL_CATALOG.find((each) => each.name === 'get_agent_profile');
+    expect(getter && argumentsOf(getter).required.has('session')).toBe(false);
+  });
+
+  it('begins work as a profile: the answer carries its definition, read for the session', async () => {
+    const recorded: unknown[] = [];
+    const intent = {
+      kind: 'write-notes' as const,
+      description: 'Audit the entries',
+      notebooks: [NOTEBOOK],
+      profile: 'Smith',
+      releases: ['create_note'],
+      steps: [
+        {
+          id: 'read-profile',
+          does: 'Read the agent profile the intent works as',
+          done: false,
+          missing: [`profile:${NOTEBOOK}/smith`],
+        },
+      ],
+      ran: [],
+      addedAt: '2026-12-03T10:00:00.000Z',
+    };
+    const adapter = gateways({
+      inSession: false,
+      knowledge: {
+        agentProfile: async () => ({
+          name: 'Smith',
+          description: 'An auditor',
+          revision: 'r1',
+          updatedAt: 'now',
+          content: SMITH,
+        }),
+      },
+      work: {
+        begin: async (_who: AgentCaller, asked: Record<string, unknown>) => {
+          expect(asked['profile']).toBe('smith');
+          return planned({ sessionId: OWN, intents: [intent] });
+        },
+        record: async (_who: AgentCaller, session: string, call: unknown) => {
+          recorded.push({ session, call });
+          return { sessionId: session, intent: null };
+        },
+      },
+    });
+    const said =
+      (
+        await adapter.call(
+          'begin_work',
+          { kind: 'write-notes', description: 'Audit', notebooks: [NOTEBOOK], profile: 'smith' },
+          caller,
+        )
+      ).content[0]?.text ?? '';
+    expect(said).toContain('Works as the agent profile **Smith**.');
+    expect(said).toContain('## You work as Smith');
+    expect(said).toContain('A financial auditor.');
+    expect(said).toContain('[x] Read the agent profile the intent works as');
+    expect(said).not.toContain('get_agent_profile(notebook');
+    expect(recorded).toEqual([
+      {
+        session: OWN,
+        call: { phase: 'read', tool: 'get_agent_profile', notebook: NOTEBOOK, profile: 'Smith' },
+      },
+    ]);
+  });
+
+  it('writes as the profile the gate matched, beside the session', async () => {
+    let seen: AgentCaller | null = null;
+    const adapter = gateways({
+      inSession: false,
+      work: {
+        record: async (_who: AgentCaller, session: string, call: Record<string, unknown>) => ({
+          sessionId: session,
+          intent: call['phase'] === 'check' ? 0 : null,
+          profile: call['phase'] === 'check' ? 'Smith' : null,
+        }),
+      },
+      knowledge: {
+        createNote: async (who: AgentCaller) => {
+          seen = who;
+          return {
+            noteId: '01JBQ2X00000000000000000N2',
+            name: 'Nova',
+            content: '# Nova',
+            revision: 'v1',
+            updatedAt: 'now',
+          };
+        },
+      },
+    });
+    await adapter.call(
+      'create_note',
+      {
+        notebook: NOTEBOOK,
+        folder: '01JBQ2X00000000000000000F1',
+        content: '---\nname: Nova\n---\n',
+        session: OWN,
+      },
+      caller,
+    );
+    expect(seen).toMatchObject({ workSession: OWN, agentProfile: 'Smith' });
   });
 });

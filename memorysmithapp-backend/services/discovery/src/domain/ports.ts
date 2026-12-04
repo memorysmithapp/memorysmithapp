@@ -401,6 +401,8 @@ export interface ActivityWho {
   readonly client: string;
   /** How the connector names its person, for the screen alone. */
   readonly person: string;
+  /** The agent profile a write was made as (#586), for the screen alone. */
+  readonly profile?: string | undefined;
 }
 
 export interface ActivityEntry {

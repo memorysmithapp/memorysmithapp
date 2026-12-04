@@ -281,6 +281,8 @@ export function createDiscoveryRoutes(useCases: DiscoveryUseCases): Hono<{ Varia
             userId: request.agent.userId,
             client: request.agent.client,
             person: (text('person') ?? '').slice(0, 60),
+            // The agent profile it worked as (#586), shown beside the client.
+            ...(text('profile') ? { profile: (text('profile') ?? '').slice(0, 40) } : {}),
           }
         : null,
       kind: text('kind') ?? '',

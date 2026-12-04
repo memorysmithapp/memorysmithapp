@@ -31,7 +31,7 @@ export const AGENT_PROFILE_LIMIT = 20;
 export const AGENT_PROFILE_PARTS = [
   'Role',
   'Knowledge context',
-  'Behavioural constraints',
+  'Behavioral constraints',
   'Limits',
 ] as const;
 

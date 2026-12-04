@@ -4,7 +4,7 @@
  *
  * The assistant is the client, Claude or ChatGPT; a profile is the role it
  * takes there: a name a person calls it by, a description, and a body in four
- * parts — role, knowledge context, behavioural constraints and limits — that
+ * parts — role, knowledge context, behavioral constraints and limits — that
  * an intent of a Work session reads before it works as it (RN-KNW-106). The
  * body is Markdown the server never interprets (INV-05), and what it limits
  * is taught, never enforced.

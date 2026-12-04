@@ -88,7 +88,13 @@ export async function callTool(
  */
 export async function beginWork(
   client: Client,
-  intent: { kind: WorkKind; description: string; notebooks: readonly string[] },
+  intent: {
+    kind: WorkKind;
+    description: string;
+    notebooks: readonly string[];
+    /** The agent profile it works as (#586). */
+    profile?: string;
+  },
 ): Promise<ToolAnswer> {
   const answer = await callRaw(client, 'begin_work', intent);
   if (!answer.isError || !answer.text.includes('open Work sessions')) return answer;
@@ -138,7 +144,7 @@ function kindFor(tool: string): WorkKind {
   return order.find((kind) => WORK_KIND_SPECS[kind].releases.includes(tool)) ?? 'write-notes';
 }
 
-const READ = /^- (get_skill|get_notebook_context|get_template)\((.*)\)$/gm;
+const READ = /^- (get_skill|get_notebook_context|get_template|get_agent_profile)\((.*)\)$/gm;
 
 /** The reads a refusal lists, each as the call that makes it. */
 function readsOf(text: string): Array<[string, Record<string, string>]> {

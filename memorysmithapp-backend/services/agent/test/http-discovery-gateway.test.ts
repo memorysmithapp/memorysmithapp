@@ -15,6 +15,7 @@ import {
   notebookNamesSchema,
   previewSchema,
   searchResultSchema,
+  WORK_PROFILE_HEADER,
   WORK_SESSION_HEADER,
 } from '@memorysmithapp/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -523,6 +524,23 @@ describe('the Work session a write runs in travels to the core (#577)', () => {
         ([, init]) => (init?.headers as Record<string, string>)[WORK_SESSION_HEADER] ?? null,
       );
     expect(sent).toEqual(['01JBQ2X0000000000000000WS1', null]);
+  });
+
+  it('with the agent profile it is made as beside it, and never alone (#586)', async () => {
+    apiAnswering({});
+    const knowledge = new HttpKnowledgeGateway('https://api.internal');
+    const session = '01JBQ2X0000000000000000WS1';
+    await knowledge.deleteNotebook(
+      { ...caller, workSession: session, agentProfile: 'Smith' },
+      'V1',
+    );
+    await knowledge.deleteNotebook({ ...caller, agentProfile: 'Smith' }, 'V1');
+    const sent = vi
+      .mocked(fetch)
+      .mock.calls.map(
+        ([, init]) => (init?.headers as Record<string, string>)[WORK_PROFILE_HEADER] ?? null,
+      );
+    expect(sent).toEqual(['Smith', null]);
   });
 
   it('never on the routes of the sessions themselves', async () => {

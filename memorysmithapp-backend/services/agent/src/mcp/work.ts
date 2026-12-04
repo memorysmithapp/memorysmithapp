@@ -47,6 +47,7 @@ export function workCallOf(
     ...(named('folder') ? { folder: named('folder') } : {}),
     ...(named('note') ? { note: named('note') } : {}),
     ...(tool === 'get_skill' && named('name') ? { skill: named('name') } : {}),
+    ...(tool === 'get_agent_profile' && named('name') ? { profile: named('name') } : {}),
     ...(createdNotebook ? { createdNotebook } : {}),
   };
 }
@@ -71,7 +72,58 @@ export function readCall(read: string, session: string): string {
     const [notebook, folder] = rest.split('/');
     return `get_template(notebook: "${notebook}", folder: "${folder}", session: "${session}")`;
   }
+  if (kind === 'profile') {
+    const [notebook, name] = rest.split('/');
+    return `get_agent_profile(notebook: "${notebook}", name: "${name}", session: "${session}")`;
+  }
   return read;
+}
+
+/** The agent profile an intent still has to read, as its notebook and name (#586). */
+export function profileToRead(
+  session: WorkSessionDto,
+  index: number,
+): { notebook: string; name: string } | null {
+  const intent = session.intents[index];
+  const step = intent?.steps.find((each) => each.id === 'read-profile' && !each.done);
+  const key = step?.missing?.[0];
+  if (!intent?.profile || !key?.startsWith('profile:')) return null;
+  const [notebook = ''] = key.slice('profile:'.length).split('/');
+  return notebook ? { notebook, name: intent.profile } : null;
+}
+
+/** The session as it stands once the connector read the profile of an intent for it. */
+export function withProfileRead(session: WorkSessionDto, index: number): WorkSessionDto {
+  return {
+    ...session,
+    intents: session.intents.map((intent, at) =>
+      at !== index
+        ? intent
+        : {
+            ...intent,
+            steps: intent.steps.map((step) =>
+              step.id === 'read-profile' ? { id: step.id, does: step.does, done: true } : step,
+            ),
+          },
+    ),
+  };
+}
+
+/**
+ * The definition of the profile an intent works as, carried in the answer
+ * that declared it (#586, RN-AGT-082): the system prompt of that work.
+ */
+export function profileBlock(name: string, notebook: string, content: string): string[] {
+  return [
+    `## You work as ${name}`,
+    '',
+    `This intent works as the agent profile **${name}** of the notebook \`${notebook}\`.`,
+    'Its definition is how you work for the rest of the intent; the guidance of the notebook',
+    'still holds beside it. Its limits are yours to keep: the server enforces none of them.',
+    'Every write of the intent is recorded as made by the person, through you, as this profile.',
+    '',
+    content.trim(),
+  ];
 }
 
 /** A write called with no session: what a session is, and how to open one. */
@@ -149,6 +201,7 @@ function intentBlock(
     ...(intent.notebooks.length > 0
       ? [`Notebooks: ${intent.notebooks.map((notebook) => `\`${notebook}\``).join(', ')}`, '']
       : []),
+    ...(intent.profile ? [`Works as the agent profile **${intent.profile}**.`, ''] : []),
     ...intent.steps.map((step) => `- ${stepLine(step)}`),
     '',
     ...(reads.length > 0
@@ -182,6 +235,8 @@ export function planAnswer(
   session: WorkSessionDto,
   uploadsOrigin: string | null,
   from = 0,
+  /** The definitions of the profiles the new intents work as, already read (#586). */
+  profiles: readonly string[] = [],
 ): string {
   return [
     `# Work session \`${session.sessionId}\``,
@@ -194,6 +249,7 @@ export function planAnswer(
     ...session.intents
       .slice(from)
       .flatMap((_, at) => [...intentBlock(session, from + at, uploadsOrigin), '']),
+    ...profiles.flatMap((block) => [block, '']),
   ]
     .join('\n')
     .trimEnd();
@@ -227,7 +283,7 @@ export function finishAnswer(
   lines.push('## What it ran', '');
   for (const [index, intent] of session.intents.entries()) {
     lines.push(
-      `- Intent ${index + 1}, \`${intent.kind}\`: ${
+      `- Intent ${index + 1}, \`${intent.kind}\`${intent.profile ? ` as ${intent.profile}` : ''}: ${
         intent.ran.length > 0 ? intent.ran.map((tool) => `\`${tool}\``).join(', ') : 'nothing'
       }`,
     );

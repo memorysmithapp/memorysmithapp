@@ -58,6 +58,7 @@ import type {
   TableQueryRequest,
 } from '@memorysmithapp/contracts';
 import {
+  WORK_PROFILE_HEADER,
   WORK_SESSION_HEADER,
   type WorkCallRequest,
   type WorkFinishRequest,
@@ -83,6 +84,7 @@ import {
   type ShareAccessName,
   type AuditGateway,
   type DiscoveryGateway,
+  type AgentProfileListing,
   type FolderListing,
   type HistoryEntry,
   type KnowledgeGateway,
@@ -166,6 +168,7 @@ function headersFor(
   token: string,
   json: boolean,
   workSession?: string | undefined,
+  agentProfile?: string | undefined,
 ): Record<string, string> {
   const correlationId = currentCorrelationId();
   return {
@@ -174,6 +177,8 @@ function headersFor(
     ...(correlationId ? { [CORRELATION_HEADER]: correlationId } : {}),
     // The Work session a write runs in, which the core records (#577).
     ...(workSession ? { [WORK_SESSION_HEADER]: workSession } : {}),
+    // And the agent profile it is made as, which only rides beside one (#586).
+    ...(workSession && agentProfile ? { [WORK_PROFILE_HEADER]: agentProfile } : {}),
   };
 }
 
@@ -191,7 +196,7 @@ async function callApi<T>(
   const token = (caller as TokenCarrier).bearerToken;
   const response = await fetch(`${origin}${path}`, {
     method: init.method ?? 'GET',
-    headers: headersFor(token, true, caller.workSession),
+    headers: headersFor(token, true, caller.workSession, caller.agentProfile),
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
 
@@ -363,6 +368,50 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     await callApi(this.origin, caller, `/knowledge/notebooks/${notebookId}/guidance`, {
       method: 'DELETE',
     });
+  }
+
+  async agentProfiles(caller: AgentCaller, notebookId: string): Promise<AgentProfileListing[]> {
+    const listed = await callApi<{ profiles: AgentProfileListing[] }>(
+      this.origin,
+      caller,
+      `/knowledge/notebooks/${notebookId}/agent-profiles`,
+    );
+    return listed.profiles;
+  }
+
+  agentProfile(
+    caller: AgentCaller,
+    notebookId: string,
+    name: string,
+  ): Promise<AgentProfileListing & { content: string }> {
+    return callApi(
+      this.origin,
+      caller,
+      `/knowledge/notebooks/${notebookId}/agent-profiles/${encodeURIComponent(name)}`,
+    );
+  }
+
+  setAgentProfile(
+    caller: AgentCaller,
+    notebookId: string,
+    name: string,
+    input: { description: string; content: string; baseRevision: string | null },
+  ): Promise<AgentProfileListing> {
+    return callApi(
+      this.origin,
+      caller,
+      `/knowledge/notebooks/${notebookId}/agent-profiles/${encodeURIComponent(name)}`,
+      { method: 'PUT', body: input },
+    );
+  }
+
+  async deleteAgentProfile(caller: AgentCaller, notebookId: string, name: string): Promise<void> {
+    await callApi(
+      this.origin,
+      caller,
+      `/knowledge/notebooks/${notebookId}/agent-profiles/${encodeURIComponent(name)}`,
+      { method: 'DELETE' },
+    );
   }
 
   /**
@@ -1008,7 +1057,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   async notebookContext(caller: AgentCaller, notebookId: string): Promise<string> {
     const token = (caller as TokenCarrier).bearerToken;
     const response = await fetch(`${this.origin}/knowledge/notebooks/${notebookId}/context`, {
-      headers: headersFor(token, false, caller.workSession),
+      headers: headersFor(token, false, caller.workSession, caller.agentProfile),
     });
     if (!response.ok) {
       const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
@@ -1412,7 +1461,11 @@ export class HttpAuditGateway implements AuditGateway {
       entries: Array<{
         occurredAt: string;
         type: string;
-        authorship: { userId: string; agent: { clientId: string; clientName: string } | null };
+        authorship: {
+          userId: string;
+          agent: { clientId: string; clientName: string } | null;
+          agentProfile?: string;
+        };
         contentRef: { versionId: string } | null;
         message: string | null;
         session?: string | null;
@@ -1425,6 +1478,7 @@ export class HttpAuditGateway implements AuditGateway {
       userId: entry.authorship.userId,
       agentName: entry.authorship.agent?.clientName ?? null,
       agentClientId: entry.authorship.agent?.clientId ?? null,
+      agentProfile: entry.authorship.agentProfile ?? null,
       revision: entry.contentRef?.versionId ?? null,
       message: entry.message ?? null,
       session: entry.session ?? null,
@@ -1532,7 +1586,7 @@ export class HttpWorkGateway implements WorkGateway {
     caller: AgentCaller,
     sessionId: string,
     call: WorkCallRequest,
-  ): Promise<{ sessionId: string; intent: number | null }> {
+  ): Promise<{ sessionId: string; intent: number | null; profile?: string | null }> {
     return callApi(this.origin, this.outside(caller), `${sessionPath(sessionId)}/calls`, {
       method: 'POST',
       body: call,

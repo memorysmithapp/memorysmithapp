@@ -194,7 +194,9 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'names the session, the reads to make with it and what each intent releases. Pass its ' +
       '`sessionId` as `session` to every write and to those reads; a write outside the plan, or ' +
       'before its reads, is refused saying what to do. Declare more work in the same session ' +
-      'with add_intent, and close it with finish_work. Reading needs no session. A person holds ' +
+      'with add_intent, and close it with finish_work. When the notebook declares agent ' +
+      'profiles, the intent works as one, named in `profile`: the answer carries its whole ' +
+      'definition, which is how you work for the rest of the intent. Reading needs no session. A person holds ' +
       'at most three open sessions, and one with no call for two hours ends by itself. The ' +
       'kinds: ' +
       WORK_KINDS.map((kind) => `\`${kind}\`, ${WORK_KIND_SPECS[kind].summary.toLowerCase()}`).join(
@@ -217,6 +219,13 @@ const DEFINITIONS: readonly ToolDefinition[] = [
           description:
             'The identifiers of the notebooks this intent writes in. Required for every kind ' +
             'but design-notebook, which may name none when it creates the notebook.',
+        },
+        profile: {
+          type: 'string',
+          description:
+            'The agent profile of the notebook this intent works as, by its name, as ' +
+            'get_notebook_context lists them. Leave it out when the notebook declares none or ' +
+            'only one, which is then taken; name one when it declares several.',
         },
       },
       ['kind', 'description'],
@@ -243,6 +252,13 @@ const DEFINITIONS: readonly ToolDefinition[] = [
           type: 'array',
           items: { type: 'string' },
           description: 'The identifiers of the notebooks this intent writes in.',
+        },
+        profile: {
+          type: 'string',
+          description:
+            'The agent profile of the notebook this intent works as, by its name, as ' +
+            'get_notebook_context lists them. Leave it out when the notebook declares none or ' +
+            'only one, which is then taken; name one when it declares several.',
         },
       },
       ['session', 'kind', 'description'],
@@ -412,6 +428,82 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'get_guidance first and confirm with the person: replacing it is usually what they ' +
       'meant, and set_guidance does that in one call.',
     inputSchema: object({ notebook: notebookArgument }, ['notebook']),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+  },
+  {
+    name: 'list_agent_profiles',
+    title: 'List the agent profiles of a notebook',
+    description:
+      'The agent profiles a notebook declares: the roles the assistant takes in it, each by ' +
+      'name and description, with the revision of each. get_notebook_context lists them too, ' +
+      'after the guidance; read one whole with get_agent_profile.',
+    inputSchema: object({ notebook: notebookArgument }, ['notebook']),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'get_agent_profile',
+    title: 'Read an agent profile of a notebook, with its revision',
+    description:
+      'One agent profile whole: its definition in four parts — role, knowledge context, ' +
+      'behavioral constraints, limits — and the revision to pass back as baseRevision when ' +
+      'you rewrite it. An intent that works as a profile reads it first: it is the system ' +
+      'prompt of that work, and its limits are yours to keep, since the server enforces none ' +
+      'of them. The guidance of the notebook still holds beside it.',
+    inputSchema: object(
+      {
+        notebook: notebookArgument,
+        name: { type: 'string', description: 'The name of the profile, whatever its case.' },
+      },
+      ['notebook', 'name'],
+    ),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'set_agent_profile',
+    title: 'Declare or rewrite an agent profile of a notebook',
+    description:
+      'Declares an agent profile of a notebook, or rewrites one: a role the assistant takes ' +
+      'there, such as an auditor that only reads and writes opinions, or an organiser that ' +
+      'keeps the folders in order. Its name is one word (a letter, then letters, digits or ' +
+      'hyphens), unique whatever its case; its description is one line a list shows; its ' +
+      'content is Markdown in four parts, each under its heading: `## Role`, `## Knowledge ' +
+      'context`, `## Behavioral constraints` and `## Limits`. The rules of the notebook that ' +
+      'hold for everyone stay in the guidance. Only whoever administers the notebook declares ' +
+      'them. Pass baseRevision null for a profile the notebook does not have yet, or the ' +
+      'revision get_agent_profile answered; the answer is the revision this write produced. A ' +
+      'notebook declares at most twenty.',
+    inputSchema: object(
+      {
+        notebook: notebookArgument,
+        name: { type: 'string', description: 'The name of the profile: one word, e.g. Smith.' },
+        description: {
+          type: 'string',
+          description: 'What the profile is for, in one line of at most 300 characters.',
+        },
+        content: {
+          type: 'string',
+          description: 'The definition, in Markdown, in its four parts.',
+        },
+        baseRevision: baseRevisionArgument,
+      },
+      ['notebook', 'name', 'description', 'content', 'baseRevision'],
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  },
+  {
+    name: 'delete_agent_profile',
+    title: 'Delete an agent profile of a notebook',
+    description:
+      'Removes an agent profile of a notebook. Its notes and its guidance stay; an intent ' +
+      'can no longer work as it, and what was written as it keeps its name in the trail. ' +
+      'Confirm with the person first.',
+    inputSchema: object(
+      {
+        notebook: notebookArgument,
+        name: { type: 'string', description: 'The name of the profile, whatever its case.' },
+      },
+      ['notebook', 'name'],
+    ),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
   },
   {
@@ -1870,7 +1962,8 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'The timeline of a note: who changed it, when, and with which agent. It survives the ' +
       'note moving to another folder, because it is keyed by the note identifier. It ' +
       'answers a list of entries, each with occurredAt, type, userId, agentName, ' +
-      'agentClientId (null for a write the person made without a connector) and revision ' +
+      'agentClientId (null for a write the person made without a connector), agentProfile ' +
+      '(the agent profile the write was made as, or null) and revision ' +
       '(null for an event that wrote no content), which read_note takes as asOf. A person ' +
       'editing in the interface saves as they type, so a run of saves of one edit session is ' +
       'one entry of type EditSession, with its session, saves, startedAt, occurredAt and its ' +

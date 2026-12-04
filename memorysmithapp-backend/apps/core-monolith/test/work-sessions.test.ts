@@ -350,7 +350,7 @@ describe('the agent profiles of a notebook (#586)', () => {
     '',
     'The entries of the year.',
     '',
-    '## Behavioural constraints',
+    '## Behavioral constraints',
     '',
     'Never changes an entry.',
     '',

@@ -177,8 +177,9 @@ function inASession(kind: WorkKind, more = ''): string {
 
 const DESIGN_NOTEBOOK = `# Designing a notebook
 
-A notebook is a guidance, a tree of folders that each say what they hold, a
-template for each folder that receives notes, and the notes themselves. This
+A notebook is a guidance, the agent profiles its assistant works as, a tree of
+folders that each say what they hold, a template for each folder that receives
+notes, and the notes themselves. This
 skill is how to build one that the next agent writes in correctly and a person
 can read and curate.
 
@@ -205,32 +206,34 @@ ${inASession(
 1. **What the notebook is, and what it leaves out.** A paragraph each. The
    second saves work later: a notebook that never says what it excludes
    accumulates everything.
-2. **The kinds of note, and the folders that hold them.**
-3. **The properties and tags** that classify the notes.
-4. **The maps of content** that gather a context.
-5. **A template for every folder that receives notes.**
-6. **Create it, in this order:** the notebook, its guidance — whose first line
-   is its first paragraph, never a heading — and the folders that receive notes
-   now, in reading order, each with its template and one real note that follows
-   it. A subfolder the structure names is created when its first note arrives.
-7. **Read it back** with \`get_notebook_context\`, as the next agent will.
+2. **The agent profiles it needs.** Ask the person which roles an assistant
+   takes here — an auditor that only reads the entries and writes opinions, an
+   organiser that keeps the folders in order — or whether one is enough. Each
+   is a profile of its own; a notebook may declare none.
+3. **The kinds of note, and the folders that hold them.**
+4. **The properties and tags** that classify the notes.
+5. **The maps of content** that gather a context.
+6. **A template for every folder that receives notes.**
+7. **Create it, in this order:** the notebook, its guidance — whose first line
+   is its first paragraph, never a heading — its agent profiles with
+   \`set_agent_profile\`, and the folders that receive notes now, in reading
+   order, each with its template and one real note that follows it. A
+   subfolder the structure names is created when its first note arrives.
+8. **Read it back** with \`get_notebook_context\`, as the next agent will.
 
 ## The guidance
 
-The guidance is what the next agent reads before writing. Write it for that
-reader, and state each convention once.
+The guidance is what the next agent reads before writing, whatever profile it
+works as: it holds the rules of the notebook, which hold for everyone who
+writes in it. Write it for that reader, and state each convention once.
 
 - **Open with the paragraph that says what the notebook is, and never with a
   heading.** Its first line is that paragraph, not \`# \` and the name: the
   Notebook Context prints the name of the notebook as a heading right above it,
   so a heading of your own shows the name twice to every reader.
-- **Then write it in four parts**, each under a heading of its own, in this
-  order: **Role** — what an agent is when it writes here, and for whom;
-  **Knowledge context** — the domain, its vocabulary, what belongs and where
-  the rest goes; **Behavioral constraints** — the conventions every note
-  keeps: naming, properties, maps, how a note is written; **Limits** — what is
-  never done here, and what is left to the person. The four parts are a shape
-  the next agent reads in a known order; the server checks none of them.
+- **Keep the role out of it.** Who an assistant is here, what it knows, how it
+  behaves and where it stops belong to the agent profiles, below; the guidance
+  says what every one of them keeps.
 - **Say what belongs, and where the rest goes.**
 - **Name the vocabulary.** If the owner says "finding" and not "issue", write it
   down: the words of the notebook become the words of its search.
@@ -240,6 +243,29 @@ reader, and state each convention once.
   of content live.
 - **Keep to the conventions of this notebook.** How the product reads a note is
   explained in \`write-notes\`; the guidance says what this notebook chose.
+
+## The agent profiles
+
+An agent profile is a role an assistant takes in this notebook: the assistant
+is the client the person uses, and the profile is who it is here. An intent of
+a Work session works as one, reads it first, and every write it makes is
+recorded as the person's, through the assistant, as that profile.
+
+- **Declare one per role the person named**, with \`set_agent_profile\`: a name
+  of one word the person calls it by (\`Smith\`, \`Alfred\`), a description of
+  one line a list shows, and \`baseRevision: null\`.
+- **Write each in four parts**, each under a heading of its own, in this
+  order: **Role** — what the agent is here, and for whom; **Knowledge
+  context** — the part of the domain it works on, its vocabulary and where to
+  look; **Behavioral constraints** — what it always does and never does;
+  **Limits** — what is out of its scope, and when it stops and asks the person.
+  The four parts are a shape the next agent reads in a known order; the server
+  checks none of them, and enforces none of its limits.
+- **Leave the rules of the notebook in the guidance.** A profile says what is
+  particular to its role; naming, properties and how a note is written are the
+  guidance's, and hold for every profile.
+- **One profile is enough when there is one role.** It is taken by every
+  intent that names none; with several, each intent names the one it works as.
 
 ## Short notes, one concept each
 
@@ -407,9 +433,10 @@ ${formattingTable()}
 
 ## Before you say it is done
 
-1. The guidance opens with the paragraph that says what the notebook is, then
-   holds its four parts: role, knowledge context, behavioral constraints and
-   limits.
+1. The guidance opens with the paragraph that says what the notebook is, and
+   holds the rules every writer keeps; each agent profile the person asked for
+   is declared, in its four parts: role, knowledge context, behavioral
+   constraints and limits.
 2. Every folder that receives notes, subfolders included, has its own template.
 3. Every folder description says the question its notes answer, what they
    carry and where the rest goes.
@@ -528,10 +555,11 @@ author, never yours.
      the next notebook has to say it: \`{{client}}\`, \`{{system}}\`.
 4. **Rewrite, do not substitute.** Replacing the name of the organization with
    \`{{organization}}\` is not enough when the whole sentence only makes sense for
-   that case. Rewrite the guidance, the folder descriptions and the templates for
-   the new objective, and keep the four parts of the guidance — role, knowledge
-   context, behavioral constraints and limits — each rewritten for it; a
-   source whose guidance has no such parts gets them in the model.
+   that case. Rewrite the guidance, the folder descriptions, the templates and
+   the agent profiles for the new objective, and keep each profile's four
+   parts — role, knowledge context, behavioral constraints and limits — each
+   rewritten for it. A profile named after a person of the case is renamed for
+   its role. A notebook created from the model declares the same profiles.
 5. **Write the examples anew.** A real note almost always carries facts of the
    case. Write one illustrative note per folder with a template, for the model;
    copy a real one only when the author asks for it, and only after reviewing it
@@ -543,8 +571,8 @@ author, never yours.
 ## Building it
 
 1. Create the model notebook with \`create_notebook\`, and write its guidance,
-   folders, templates and examples as \`design-notebook\` says, with the rewritten
-   text.
+   agent profiles, folders, templates and examples as \`design-notebook\` says,
+   with the rewritten text.
 2. Once the author reviewed it, declare it with \`declare_model\`: the objective
    the author chose, who it is for, and each parameter — its name, what it is,
    an example, its type (\`text\`, \`list\`, \`boolean\` or \`date\`), and whether

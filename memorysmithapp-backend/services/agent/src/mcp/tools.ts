@@ -26,6 +26,7 @@ import {
   type NotebookStyle,
   type NotebookStylePatch,
   type WorkIntentRequest,
+  type WorkSessionDto,
 } from '@memorysmithapp/contracts';
 import type { DashboardCross } from './gateway.js';
 import {
@@ -41,8 +42,11 @@ import {
   finishAnswer,
   gateRefusal,
   planAnswer,
+  profileBlock,
+  profileToRead,
   SESSION_READS,
   sessionRequired,
+  withProfileRead,
   workCallOf,
 } from './work.js';
 import { refreshSteps } from './refresh.js';
@@ -172,6 +176,9 @@ function intentOf(args: Record<string, unknown>): WorkIntentRequest {
     kind: String(args['kind'] ?? '') as WorkIntentRequest['kind'],
     description: String(args['description'] ?? ''),
     notebooks,
+    ...(typeof args['profile'] === 'string' && args['profile'].trim()
+      ? { profile: args['profile'].trim() }
+      : {}),
   };
 }
 
@@ -987,15 +994,23 @@ export class McpToolAdapter {
     caller: AgentCaller,
   ): Promise<ToolResult> {
     const work = this.gateways.work;
+    let profile: string | null;
     try {
-      await work.record(caller, session, workCallOf('check', name, args));
+      const checked = await work.record(caller, session, workCallOf('check', name, args));
+      profile = checked.profile ?? null;
     } catch (error) {
       if (error instanceof GatewayError) {
         return text(gateRefusal(error.code, error.message, error.details, session, name), true);
       }
       throw error;
     }
-    const inside: AgentCaller = { ...caller, workSession: session };
+    // The agent profile of the intent the gate matched rides beside the
+    // session, so the trail records the write as made by it (#586, RN-KNW-107).
+    const inside: AgentCaller = {
+      ...caller,
+      workSession: session,
+      ...(profile ? { agentProfile: profile } : {}),
+    };
     const result = await this.recorded(name, args, inside, () => this.dispatch(name, args, inside));
     if (!result.isError) {
       const created = createdNotebookOf(name, answerOf(result));
@@ -1004,6 +1019,41 @@ export class McpToolAdapter {
         .catch(() => undefined);
     }
     return result;
+  }
+
+  /**
+   * The answer of begin_work and add_intent (#586, RN-AGT-082): the plan, and
+   * the definition of the agent profile each new intent works as, read for the
+   * session so the answer carries it as the system prompt of that work. A
+   * profile that cannot be read leaves its read in the plan, for the agent.
+   */
+  private async plan(session: WorkSessionDto, from: number, caller: AgentCaller): Promise<string> {
+    let current = session;
+    const blocks: string[] = [];
+    for (let index = from; index < session.intents.length; index++) {
+      const wanted = profileToRead(current, index);
+      if (!wanted) continue;
+      try {
+        const profile = await this.gateways.knowledge.agentProfile(
+          caller,
+          wanted.notebook,
+          wanted.name,
+        );
+        await this.gateways.work.record(
+          caller,
+          session.sessionId,
+          workCallOf('read', 'get_agent_profile', {
+            notebook: wanted.notebook,
+            name: profile.name,
+          }),
+        );
+        current = withProfileRead(current, index);
+        blocks.push(profileBlock(profile.name, wanted.notebook, profile.content).join('\n'));
+      } catch (error) {
+        if (!(error instanceof GatewayError)) throw error;
+      }
+    }
+    return planAnswer(current, this.uploadsOrigin, from, blocks);
   }
 
   /**
@@ -1071,6 +1121,8 @@ export class McpToolAdapter {
       dashboard: typeof args['dashboard'] === 'string' ? args['dashboard'] : undefined,
       fileId: typeof args['file'] === 'string' ? args['file'] : undefined,
       person: personOf(caller),
+      // The agent profile the gate made the write as (#586), shown beside the client.
+      profile: caller.agentProfile,
     };
     // Each record is answered for the moment it starts: a read's runs beside
     // the tool, and a refusal that arrived before anything awaited it was an
@@ -1238,7 +1290,7 @@ export class McpToolAdapter {
       // The Work session every write runs in (#577, RN-AGT-075).
       case 'begin_work': {
         const session = await this.gateways.work.begin(caller, intentOf(args));
-        return text(planAnswer(session, this.uploadsOrigin));
+        return text(await this.plan(session, 0, caller));
       }
 
       case 'add_intent': {
@@ -1247,7 +1299,7 @@ export class McpToolAdapter {
           String(args['session']),
           intentOf(args),
         );
-        return text(planAnswer(session, this.uploadsOrigin, session.intents.length - 1));
+        return text(await this.plan(session, session.intents.length - 1, caller));
       }
 
       case 'finish_work': {
@@ -1375,6 +1427,52 @@ export class McpToolAdapter {
           `The notebook ${notebook} no longer declares how it wants to be written. Its folders, ` +
             'templates and notes are untouched; write a new guidance with set_guidance, passing ' +
             'baseRevision: null.',
+        );
+      }
+
+      // The agent profiles of a notebook (#586, RN-AGT-082).
+      case 'list_agent_profiles': {
+        const notebook = requireString(args, 'notebook', 'list_agent_profiles');
+        const profiles = await knowledge.agentProfiles(caller, notebook);
+        if (profiles.length === 0) {
+          return text(
+            `The notebook ${notebook} declares no agent profile. Whoever administers it declares ` +
+              'one with set_agent_profile, passing baseRevision: null.',
+          );
+        }
+        return json({ profiles });
+      }
+
+      case 'get_agent_profile':
+        return json(
+          await knowledge.agentProfile(
+            caller,
+            requireString(args, 'notebook', 'get_agent_profile'),
+            requireString(args, 'name', 'get_agent_profile'),
+          ),
+        );
+
+      case 'set_agent_profile': {
+        const written = await knowledge.setAgentProfile(
+          caller,
+          requireString(args, 'notebook', 'set_agent_profile'),
+          requireString(args, 'name', 'set_agent_profile'),
+          {
+            description: requireString(args, 'description', 'set_agent_profile'),
+            content: requireString(args, 'content', 'set_agent_profile'),
+            baseRevision: revisionArgument(args, 'set_agent_profile'),
+          },
+        );
+        return json(written);
+      }
+
+      case 'delete_agent_profile': {
+        const notebook = requireString(args, 'notebook', 'delete_agent_profile');
+        const name = requireString(args, 'name', 'delete_agent_profile');
+        await knowledge.deleteAgentProfile(caller, notebook, name);
+        return text(
+          `The notebook ${notebook} no longer declares the agent profile ${name}. Its guidance ` +
+            'and its notes are untouched, and what was written as it keeps its name in the trail.',
         );
       }
 

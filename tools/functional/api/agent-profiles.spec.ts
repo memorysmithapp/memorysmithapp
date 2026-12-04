@@ -17,7 +17,7 @@ const BODY = [
   '',
   'The entries of the year, folder by folder.',
   '',
-  '## Behavioural constraints',
+  '## Behavioral constraints',
   '',
   'Reads the entries and writes opinions; never changes an entry.',
   '',
