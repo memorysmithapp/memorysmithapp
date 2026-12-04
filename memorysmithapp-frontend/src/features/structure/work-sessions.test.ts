@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkSessionDto } from '@memorysmithapp/contracts';
-import { sessionState, skillOfKind, stepCount } from './work-sessions';
+import type { WorkIntentDto } from '@memorysmithapp/contracts';
+import { intentsOf, profileOf, sessionState, skillOfKind, stepCount } from './work-sessions';
 
 function session(overrides: Partial<WorkSessionDto>): WorkSessionDto {
   return {
@@ -45,8 +46,56 @@ describe('a Work session as the notebook lists it (#577)', () => {
   });
 
   it('counts the steps done of every intent, and names the skill a kind reads', () => {
-    expect(stepCount(session({}))).toEqual({ done: 2, of: 3 });
+    expect(stepCount(session({}).intents)).toEqual({ done: 2, of: 3 });
     expect(skillOfKind('keep-files')).toBe('keep-files');
     expect(skillOfKind('write-notes')).toBeNull();
+  });
+});
+
+const V1 = '01JBQ2X00000000000000000V1';
+const V2 = '01JBQ2X00000000000000000V2';
+
+function intent(notebooks: string[], profile: string | null): WorkIntentDto {
+  return {
+    kind: 'write-notes',
+    description: `In ${notebooks.join(', ') || 'no notebook'}`,
+    profile,
+    notebooks,
+    releases: ['create_note'],
+    steps: [{ id: 'write', does: 'Write the notes', done: true }],
+    ran: ['create_note'],
+    addedAt: '2026-12-03T10:00:00.000Z',
+  };
+}
+
+describe('a Work session in the tab of one notebook (#588)', () => {
+  const mixed = session({
+    intents: [intent([V1], null), intent([V1], 'Smith'), intent([V2], null)],
+  });
+
+  it('keeps the intents that name the notebook, whatever the case of its identifier', () => {
+    expect(intentsOf(mixed, V1.toLowerCase()).map((each) => each.description)).toEqual([
+      `In ${V1}`,
+      `In ${V1}`,
+    ]);
+    expect(intentsOf(mixed, V2).map((each) => each.description)).toEqual([`In ${V2}`]);
+  });
+
+  it('keeps an intent that names no notebook, which may have created this one', () => {
+    const creating = session({ intents: [intent([], null), intent([V2], null)] });
+    expect(intentsOf(creating, V1).map((each) => each.description)).toEqual(['In no notebook']);
+  });
+
+  it('keeps every intent when none of them names the notebook', () => {
+    expect(intentsOf(mixed, '01JBQ2X00000000000000000V9')).toHaveLength(3);
+  });
+
+  it('names a profile only when every intent shown worked as it', () => {
+    expect(profileOf([intent([V1], 'Smith')])).toBe('Smith');
+    expect(profileOf([intent([V1], 'Smith'), intent([V1], 'Smith')])).toBe('Smith');
+    expect(profileOf([intent([V1], null), intent([V1], 'Smith')])).toBeNull();
+    expect(profileOf([intent([V1], 'Smith'), intent([V1], 'Alfred')])).toBeNull();
+    expect(profileOf([])).toBeNull();
+    expect(profileOf(intentsOf(mixed, V2))).toBeNull();
   });
 });

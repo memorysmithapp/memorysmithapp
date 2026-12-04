@@ -8,7 +8,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkSessionDto } from '@memorysmithapp/contracts';
 import i18n from '../../i18n';
 import { NotebookWorkSessions } from './WorkSessions';
@@ -65,9 +65,45 @@ const AS_SMITH: WorkSessionDto = {
   ],
 };
 
+/**
+ * A session over two notebooks (#588): it declared Smith and wrote as Smith in
+ * V1, and renamed V2 as no profile.
+ */
+const ACROSS: WorkSessionDto = {
+  ...PARTIAL,
+  sessionId: '01JBQ2X0000000000000000WS3',
+  summary: 'Declared Smith, wrote as Smith, renamed the other notebook.',
+  intents: [
+    {
+      ...AS_SMITH.intents[0]!,
+      kind: 'design-notebook',
+      description: 'Declare the profile Smith',
+      profile: null,
+      steps: [{ id: 'read-skill', does: 'Read the skill design-notebook', done: true }],
+      ran: ['set_agent_profile'],
+    },
+    { ...AS_SMITH.intents[0]!, description: 'Write an opinion as Smith' },
+    {
+      ...AS_SMITH.intents[0]!,
+      kind: 'design-notebook',
+      description: 'Rename the other notebook',
+      profile: null,
+      notebooks: ['01JBQ2X00000000000000000V2'],
+      steps: [{ id: 'read-context', does: 'Read the context of each notebook', done: true }],
+      ran: ['update_notebook'],
+    },
+  ],
+};
+
+const listed = vi.hoisted(() => ({ sessions: [] as WorkSessionDto[] }));
+
 vi.mock('../../shared/api/source', () => ({
-  getNotebookWorkSessions: vi.fn(async () => ({ sessions: [PARTIAL, AS_SMITH] })),
+  getNotebookWorkSessions: vi.fn(async () => ({ sessions: listed.sessions })),
 }));
+
+beforeEach(() => {
+  listed.sessions = [PARTIAL, AS_SMITH];
+});
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -76,7 +112,10 @@ afterEach(async () => {
   await i18n.changeLanguage('en_US');
 });
 
-async function rendered(language: string): Promise<string> {
+async function rendered(
+  language: string,
+  notebookId = '01JBQ2X00000000000000000V1',
+): Promise<string> {
   await i18n.changeLanguage(language);
   const host = document.createElement('div');
   document.body.append(host);
@@ -85,7 +124,7 @@ async function rendered(language: string): Promise<string> {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <NotebookWorkSessions notebookId="01JBQ2X00000000000000000V1" pageSize={10} />
+        <NotebookWorkSessions notebookId={notebookId} pageSize={10} />
       </QueryClientProvider>,
     );
   });
@@ -118,6 +157,25 @@ describe('the Work sessions of a notebook', () => {
     const portuguese = await rendered('pt_BR');
     expect(portuguese).toContain('Claude como Smith por');
     expect(portuguese).toContain('Ler o perfil de agente Smith');
+  });
+
+  it('shows in each notebook only its own intents, and a profile only when all of them worked as it (#588)', async () => {
+    listed.sessions = [ACROSS];
+    const first = await rendered('en_US');
+    expect(first).toContain('Claude for a person');
+    expect(first).not.toContain('Claude as Smith for');
+    expect(first).toContain('as Smith');
+    expect(first).toContain('Declare the profile Smith');
+    expect(first).toContain('Write an opinion as Smith');
+    expect(first).not.toContain('Rename the other notebook');
+
+    const second = await rendered('en_US', '01jbq2x00000000000000000v2');
+    expect(second).toContain('Claude for a person');
+    expect(second).not.toContain('Claude as Smith');
+    expect(second).not.toContain('Write an opinion as Smith');
+    expect(second).toContain('Rename the other notebook');
+    expect(second).toContain('1 of 1 step done');
+    expect(second).not.toContain('Declare the profile Smith');
   });
 
   it('in Portuguese, with no key left unsaid', async () => {
