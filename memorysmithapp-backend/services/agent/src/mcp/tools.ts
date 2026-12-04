@@ -909,8 +909,12 @@ const CHECK_NOTICES_PARALLEL = 10;
  * named IS the one the first call wrote (RN-AGT-024).
  */
 function nameTakenAnswer(error: GatewayError, tool: string): string | null {
-  const details = error.details as { code?: string; noteId?: string; name?: string } | undefined;
-  if (details?.code !== 'ALREADY_EXISTS' || !details.noteId) return null;
+  const details = error.details as
+    | { code?: string; noteId?: string; name?: string; notebookId?: string; slug?: string }
+    | undefined;
+  if (details?.code !== 'ALREADY_EXISTS') return null;
+  if (details.notebookId) return notebookNameTakenAnswer(details.notebookId, details.slug, tool);
+  if (!details.noteId) return null;
   // A move carries the name it already has: there is no retry to recognise,
   // only two notes of one name, of which one has to change or stay (RN-AGT-049).
   if (tool === 'move_note') {
@@ -929,6 +933,37 @@ function nameTakenAnswer(error: GatewayError, tool: string): string | null {
     'lost lands here, read it with read_note and change it with update_note. Otherwise ' +
     'choose another name, or write it in another folder, where the folder tells the two apart.'
   );
+}
+
+/**
+ * The refusal of a notebook name another notebook of the subscription already
+ * holds by its address (#589, RN-AGT-030), as the catalog promises it: which
+ * notebook holds it, and what to do next. For create_notebook it is also what
+ * a retry after a lost answer receives, and there the notebook named IS the
+ * one the first call created.
+ */
+function notebookNameTakenAnswer(
+  notebookId: string,
+  slug: string | undefined,
+  tool: string,
+): string {
+  const taken =
+    `ALREADY_EXISTS: the notebook ${notebookId} already holds this name` +
+    `${slug ? ` (address "${slug}")` : ''}, and a subscription holds one notebook of each address.`;
+  if (tool === 'update_notebook') {
+    return (
+      `${taken} Nothing was renamed. Choose another name, or tell the person that the name ` +
+      'is taken by that notebook.'
+    );
+  }
+  if (tool === 'create_notebook') {
+    return (
+      `${taken} No notebook was created. If that notebook is the one you meant, as it is when ` +
+      'a call retried after its answer was lost lands here, read it with get_notebook_context ' +
+      'and work in it. Otherwise choose another name.'
+    );
+  }
+  return `${taken} No notebook was created. Choose another name for the new one.`;
 }
 
 export class McpToolAdapter {
