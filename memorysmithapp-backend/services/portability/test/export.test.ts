@@ -261,3 +261,36 @@ describe('the history of a selection', () => {
     expect(carriesEntry(entry('MemberInvited', 'SUBSCRIPTION', 's1'), subjects)).toBe(false);
   });
 });
+
+/**
+ * The agent profiles travel with the Guidance (RN-PRT-095): they are the roles
+ * the Guidance's rules are worked under, so a selection that leaves the
+ * Guidance leaves them too, and their history with it.
+ */
+describe('the agent profiles of a notebook (#586)', () => {
+  const withProfiles: ExportInput = {
+    ...notebook,
+    agentProfiles: [{ name: 'Smith', description: 'The auditor', content: '## Role\n\nAudits.' }],
+  };
+
+  it('leave in the document beside the Guidance', () => {
+    expect(buildNotebookDocument(withProfiles, NOW).notebook.agentProfiles).toEqual([
+      { name: 'Smith', description: 'The auditor', content: '## Role\n\nAudits.' },
+    ]);
+    // A notebook that declares none writes no empty list.
+    expect(document.notebook).not.toHaveProperty('agentProfiles');
+  });
+
+  it('are left out with the Guidance, their history too', () => {
+    const selection = { guidance: false, folders: [], templates: [], notes: ['n2'] };
+    expect(
+      buildNotebookDocument(carried(withProfiles, selection), NOW).notebook,
+    ).not.toHaveProperty('agentProfiles');
+    const subjects = subjectsOf(carried(withProfiles, selection));
+    const entry = { type: 'AgentProfileUpdated', subject: 'NOTEBOOK', subjectId: 'nb' };
+    expect(carriesEntry(entry, subjects)).toBe(false);
+    expect(
+      carriesEntry(entry, subjectsOf(carried(withProfiles, { ...selection, guidance: true }))),
+    ).toBe(true);
+  });
+});

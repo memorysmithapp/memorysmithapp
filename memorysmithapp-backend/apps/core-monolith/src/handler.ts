@@ -576,6 +576,7 @@ function notebookWriterFor(request: KnowledgeRequest): NotebookWriter {
     {
       createNotebook: new CreateNotebook(knowledge),
       putGuidance: new PutGuidance(knowledge),
+      putAgentProfile: new PutAgentProfile(knowledge),
       styleNotebook: new StyleNotebook(knowledge),
       createFolder: new CreateFolder(knowledge),
       putTemplate: new PutTemplate(knowledge),

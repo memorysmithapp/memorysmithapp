@@ -1176,6 +1176,7 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
         {
           createNotebook: new CreateNotebook(knowledgeRepos(request.subscription)),
           putGuidance: new PutGuidance(knowledgeRepos(request.subscription)),
+          putAgentProfile: new PutAgentProfile(knowledgeRepos(request.subscription)),
           styleNotebook: new StyleNotebook(knowledgeRepos(request.subscription)),
           createFolder: new CreateFolder(knowledgeRepos(request.subscription)),
           putTemplate: new PutTemplate(knowledgeRepos(request.subscription)),

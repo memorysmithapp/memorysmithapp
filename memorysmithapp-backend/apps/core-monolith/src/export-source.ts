@@ -99,6 +99,15 @@ export class KnowledgeExportSource implements ExportSource {
       ]),
     );
     const guidanceSlot = await this.knowledge.slots.findGuidance(parsed.value);
+    // Its agent profiles, each read whole (#586).
+    const profileSlots = await this.knowledge.slots.listAgentProfiles(parsed.value);
+    const agentProfiles = await Promise.all(
+      profileSlots.map(async (profile) => ({
+        name: profile.name,
+        description: profile.description,
+        content: await this.knowledge.content.read(profile.ref),
+      })),
+    );
     const lastNumbers = await this.knowledge.numbers.lastIssued(parsed.value);
     const kept = await this.knowledge.files.list(parsed.value);
     const listed = await this.knowledge.tables.list(parsed.value);
@@ -137,6 +146,7 @@ export class KnowledgeExportSource implements ExportSource {
       notebookName: notebook.name.value,
       notebookDescription: notebook.description.value,
       guidance,
+      ...(agentProfiles.length > 0 ? { agentProfiles } : {}),
       // Only a style that differs from the default is carried (#493).
       ...(NotebookStyle.same(notebook.style, NotebookStyle.DEFAULT)
         ? {}

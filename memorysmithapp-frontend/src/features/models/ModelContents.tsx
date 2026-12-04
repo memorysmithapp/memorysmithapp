@@ -39,8 +39,8 @@ export type ModelContentsView = Omit<ModelContentsDto, 'notebookId'>;
 /**
  * A model as it stands now (#431): what it writes against what it declares
  * (#354), its parameters, and every part a notebook created from it starts as
- * — the Guidance, each folder with its Template and its notes, the files, the
- * tables with how many rows they carry and the dashboards. A model keeps no
+ * — the Guidance, its agent profiles, each folder with its Template and its
+ * notes, the files, the tables with how many rows they carry and the dashboards. A model keeps no
  * frozen version, so this is read live. It is read where the notebook cannot
  * be opened, and a notebook is created from it in New notebook (#435).
  */
@@ -77,6 +77,13 @@ export function ModelContents({
           <p className="hint">{t('model.none')}</p>
         )}
       </Part>
+      {/* The roles it declares for the assistant, each whole (RN-PRT-095). */}
+      {(contents.notebook.agentProfiles ?? []).map((profile) => (
+        <Part key={profile.name} title={profile.name} kind={t('model.kindAgentProfile')}>
+          <p className="hint">{profile.description}</p>
+          <ReadOnlyMarkdown markdown={profile.content} />
+        </Part>
+      ))}
       {contents.folders.map((folder) => (
         <Part
           key={folder.folderId}

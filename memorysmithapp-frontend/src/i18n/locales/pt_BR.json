@@ -1579,6 +1579,8 @@
       "NotebookStyled": "Estilo do caderno definido",
       "GuidanceUpdated": "Orientação escrita",
       "GuidanceDeleted": "Orientação excluída",
+      "AgentProfileUpdated": "Perfil de agente escrito",
+      "AgentProfileDeleted": "Perfil de agente excluído",
       "FolderAdded": "Pasta adicionada",
       "FolderRenamed": "Pasta renomeada",
       "FolderDescribed": "Pasta descrita",
@@ -1610,7 +1612,8 @@
     "folderNotes_other": "{{count}} notas",
     "untitledNote": "Uma nota sem nome",
     "kindFolder": "Pasta",
-    "kindNote": "Nota"
+    "kindNote": "Nota",
+    "kindAgentProfile": "Perfil de agente"
   },
   "newNotebook": {
     "open": "Novo caderno",

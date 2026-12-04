@@ -387,6 +387,47 @@ test.describe('a notebook out and back in', () => {
     // else is not an archive.
     expect(brought?.bytes).toBeGreaterThan(0);
   });
+
+  test('carries the agent profiles of the notebook out and back in, with the Guidance (#586, RN-PRT-095)', async ({
+    owner,
+    notebook,
+  }) => {
+    const body = '## Role\n\nA financial auditor of this notebook.';
+    await owner.ok('PUT', `/knowledge/notebooks/${notebook.notebookId}/agent-profiles/Smith`, {
+      description: 'A financial auditor',
+      content: body,
+      baseRevision: null,
+    });
+
+    const transfer = await exported(owner, notebook.notebookId);
+    expect(transfer.status).toBe('ready');
+    const link = await owner.ok<{ downloadUrl: string }>(
+      'POST',
+      `/portability/transfers/${transfer.transferId}/download`,
+    );
+    const archive = new Uint8Array(await (await fetch(link.downloadUrl)).arrayBuffer());
+    const upload = await owner.ok<{ uploadKey: string; uploadUrl: string }>(
+      'POST',
+      '/portability/imports',
+    );
+    await fetch(upload.uploadUrl, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/zip' },
+      body: archive,
+    });
+    const imported = await importedFrom(owner, upload.uploadKey, unique('With profiles'));
+    expect(imported.status).toBe('ready');
+
+    const smith = await owner.ok<{ name: string; description: string; content: string }>(
+      'GET',
+      `/knowledge/notebooks/${imported.notebookId ?? ''}/agent-profiles/smith`,
+    );
+    expect(smith).toMatchObject({
+      name: 'Smith',
+      description: 'A financial auditor',
+      content: body,
+    });
+  });
 });
 
 test.describe('the transfers of a person', () => {

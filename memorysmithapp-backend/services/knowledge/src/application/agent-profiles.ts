@@ -95,8 +95,19 @@ export class PutAgentProfile {
     content: string;
     baseRevision: string | null;
     by: Authorship;
+    /**
+     * Written by the import or the model that is creating this notebook for
+     * the person (#586): the profiles travel with the notebook, so whoever may
+     * write its Guidance writes them there, as the rest of what it carries.
+     */
+    creating?: boolean;
   }): Promise<Result<AgentProfileView, DomainError>> {
-    const notebook = await loadAuthorized(this.deps, input.ctx, input.notebookId, 'administer');
+    const notebook = await loadAuthorized(
+      this.deps,
+      input.ctx,
+      input.notebookId,
+      input.creating ? 'maintain' : 'administer',
+    );
     if (!notebook.ok) return notebook;
     const name = agentProfileName(input.name);
     if (!name.ok) return name;

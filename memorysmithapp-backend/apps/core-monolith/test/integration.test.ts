@@ -981,7 +981,7 @@ describe('Portability answers over the API', () => {
       folders: unknown[];
       notebook: { guidance: string | null };
     };
-    expect(document.documentVersion).toBe('1.8');
+    expect(document.documentVersion).toBe('1.9');
     expect(document.history).toBeUndefined();
     expect(document.notes).toEqual([]);
     expect(document.folders).toEqual([]);
@@ -1381,6 +1381,65 @@ describe('Portability answers over the API', () => {
       await call(`/knowledge/notebooks/${job.notebookId}/notes`)
     ).json()) as unknown[];
     expect(notes).toHaveLength(0);
+  });
+
+  it('carries the agent profiles with the Guidance, and leaves them when it is left (#586)', async () => {
+    const { notebookId } = await seed();
+    const smith = '## Role\n\nUm auditor.\n\n## Limits\n\nPergunta antes de apagar.';
+    const declared = await call(`/knowledge/notebooks/${notebookId}/agent-profiles/Smith`, {
+      method: 'PUT',
+      body: { description: 'Um auditor', content: smith, baseRevision: null },
+    });
+    expect(declared.status).toBe(200);
+
+    await call(`/portability/notebooks/${notebookId}/export`, { method: 'POST' });
+    const exported = harness.archives.get([...harness.archives.keys()][0] ?? '') as Buffer;
+    const [entry, json] = Object.entries(readZip(exported))[0] as [string, string];
+    const document = JSON.parse(json) as {
+      documentVersion: string;
+      notebook: { agentProfiles?: Array<{ name: string; content: string }> };
+    };
+    expect(document.documentVersion).toBe('1.9');
+    expect(document.notebook.agentProfiles).toEqual([
+      { name: 'Smith', description: 'Um auditor', content: smith },
+    ]);
+
+    for (const [guidance, expected] of [
+      [true, ['Smith']],
+      [false, []],
+    ] as const) {
+      const prepared = (await (await call('/portability/imports', { method: 'POST' })).json()) as {
+        uploadKey: string;
+      };
+      harness.uploads.set(
+        prepared.uploadKey,
+        createZip([{ path: entry, content: json }], new Date()),
+      );
+      const started = await call('/portability/imports/apply', {
+        method: 'POST',
+        body: {
+          uploadKey: prepared.uploadKey,
+          name: `Com Smith ${String(guidance)}`,
+          selection: { guidance, history: false, folders: [], templates: [], notes: [] },
+        },
+      });
+      const { transferId } = (await started.json()) as { transferId: string };
+      const job = (await (await call(`/portability/transfers/${transferId}`)).json()) as {
+        notebookId: string;
+        status: string;
+      };
+      expect(job.status).toBe('ready');
+      const listed = (await (
+        await call(`/knowledge/notebooks/${job.notebookId}/agent-profiles`)
+      ).json()) as { profiles: Array<{ name: string }> };
+      expect(listed.profiles.map((each) => each.name)).toEqual(expected);
+      if (guidance) {
+        const read = (await (
+          await call(`/knowledge/notebooks/${job.notebookId}/agent-profiles/smith`)
+        ).json()) as { content: string };
+        expect(read.content).toBe(smith);
+      }
+    }
   });
 
   it('writes only what the selection asks for, and the folders above it as a path', async () => {

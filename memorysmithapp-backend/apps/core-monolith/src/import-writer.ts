@@ -28,6 +28,7 @@ import type {
   RestoreFolderNumber,
 } from '@memorysmithapp/svc-knowledge/application/folders';
 import type { CreateNote } from '@memorysmithapp/svc-knowledge/application/notes';
+import type { PutAgentProfile } from '@memorysmithapp/svc-knowledge/application/agent-profiles';
 import {
   MAX_ASSEMBLED_BYTES,
   type KeepAssembledFile,
@@ -41,6 +42,7 @@ import { SYSTEM_NOTES_ID } from '@memorysmithapp/svc-knowledge/domain';
 export interface KnowledgeWriteUseCases {
   readonly createNotebook: CreateNotebook;
   readonly putGuidance: PutGuidance;
+  readonly putAgentProfile: PutAgentProfile;
   readonly styleNotebook: StyleNotebook;
   readonly createFolder: CreateFolder;
   readonly putTemplate: PutTemplate;
@@ -106,6 +108,30 @@ export class KnowledgeNotebookWriter implements NotebookWriter {
       // to conflict with: the slot is empty and this write says so.
       baseRevision: null,
       by: input.by,
+    });
+    return written.ok ? ok() : written;
+  }
+
+  async setAgentProfile(input: {
+    notebookId: string;
+    name: string;
+    description: string;
+    content: string;
+    by: Authorship;
+  }): Promise<Result<void, DomainError>> {
+    const notebookId = NotebookId.create(input.notebookId);
+    if (!notebookId.ok) return notebookId;
+    const written = await this.useCases.putAgentProfile.execute({
+      ctx: this.ctx,
+      notebookId: notebookId.value,
+      name: input.name,
+      description: input.description,
+      content: input.content,
+      baseRevision: null,
+      by: input.by,
+      // The notebook this import is creating: whoever writes its Guidance
+      // writes its profiles (#586).
+      creating: true,
     });
     return written.ok ? ok() : written;
   }

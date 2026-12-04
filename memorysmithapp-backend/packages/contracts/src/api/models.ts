@@ -84,6 +84,10 @@ export const modelContentsSchema = z.object({
     name: z.string(),
     description: z.string(),
     guidance: z.string().nullable(),
+    /** The roles the notebook declares for its assistant, read whole (#586). */
+    agentProfiles: z
+      .array(z.object({ name: z.string(), description: z.string(), content: z.string() }))
+      .default([]),
   }),
   folders: z.array(
     z.object({

@@ -71,7 +71,14 @@ const CONTENTS = {
   audience: '',
   parameters: [],
   basedOn: null,
-  notebook: { name: 'Assemblies', description: '', guidance: 'One note per assembly.' },
+  notebook: {
+    name: 'Assemblies',
+    description: '',
+    guidance: 'One note per assembly.',
+    agentProfiles: [
+      { name: 'Smith', description: 'The secretary', content: 'Writes the minutes.' },
+    ],
+  },
   folders: [],
   notes: [],
   files: [],
@@ -130,6 +137,9 @@ describe('a model shared as a model reader', () => {
     const html = render(`/models/${NOTEBOOK.toLowerCase()}?tab=contents`);
     expect(html).toMatch(/id="model-tab-contents"[^>]*aria-selected="true"/);
     expect(html).toContain('One note per assembly.');
+    // Its agent profiles, each whole (#586).
+    expect(html).toContain('Smith<span class="chip model-part-kind">Agent profile</span>');
+    expect(html).toContain('Writes the minutes.');
     expect(html).not.toContain('Create a notebook');
     expect(html).not.toContain('<form');
   });

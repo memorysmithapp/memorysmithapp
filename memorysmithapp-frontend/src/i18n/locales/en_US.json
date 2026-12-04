@@ -1576,6 +1576,8 @@
       "NotebookStyled": "Notebook style set",
       "GuidanceUpdated": "Guidance written",
       "GuidanceDeleted": "Guidance deleted",
+      "AgentProfileUpdated": "Agent profile written",
+      "AgentProfileDeleted": "Agent profile deleted",
       "FolderAdded": "Folder added",
       "FolderRenamed": "Folder renamed",
       "FolderDescribed": "Folder described",
@@ -1607,7 +1609,8 @@
     "folderNotes_other": "{{count}} notes",
     "untitledNote": "A note with no name",
     "kindFolder": "Folder",
-    "kindNote": "Note"
+    "kindNote": "Note",
+    "kindAgentProfile": "Agent profile"
   },
   "newNotebook": {
     "open": "New notebook",

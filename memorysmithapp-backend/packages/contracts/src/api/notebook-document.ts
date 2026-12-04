@@ -45,7 +45,7 @@ import { parameterDeclarationSchema } from './models.js';
  * its bodies are written in: that notation follows the version of the product
  * that wrote it (RN-PRT-011).
  */
-export const NOTEBOOK_DOCUMENT_VERSION = '1.8';
+export const NOTEBOOK_DOCUMENT_VERSION = '1.9';
 
 /**
  * The versions this build can read. `1.1` added the history an export may
@@ -60,7 +60,8 @@ export const NOTEBOOK_DOCUMENT_VERSION = '1.8';
  * `1.7` added the notebook's style (#493): an older document has none, and
  * the notebook it creates has the default. `1.8` writes how its notes draw
  * their properties as an object (#530): the `cover`, `end` or `none` of a
- * `1.7` document is read as the place it became.
+ * `1.7` document is read as the place it became. `1.9` added the notebook's
+ * agent profiles (#586): an older document declares none.
  */
 export const READABLE_DOCUMENT_VERSIONS = [
   '1.0',
@@ -72,6 +73,7 @@ export const READABLE_DOCUMENT_VERSIONS = [
   '1.6',
   '1.7',
   '1.8',
+  '1.9',
 ] as const;
 
 export const documentFolderSchema = z.object({
@@ -244,6 +246,20 @@ const notebookContentSchema = z.object({
     guidance: z.string().nullable(),
     /** How its notes are drawn and printed (#493), from `1.7`; absent, the default. */
     style: notebookStyleSchema.optional(),
+    /**
+     * Its agent profiles (#586), from `1.9`, each its name, description and
+     * definition as written; absent when it declares none.
+     */
+    agentProfiles: z
+      .array(
+        z.object({
+          name: z.string().min(1).max(40),
+          description: z.string().min(1).max(300),
+          content: z.string(),
+        }),
+      )
+      .max(20)
+      .optional(),
   }),
   folders: z.array(documentFolderSchema),
   notes: z.array(documentNoteSchema),

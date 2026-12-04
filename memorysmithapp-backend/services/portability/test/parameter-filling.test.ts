@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkedDeclaration, type ParameterDeclaration } from '../src/domain/NotebookModel.js';
 import {
+  fillDocument,
   fillMarkdown,
   fillText,
   referenceReport,
@@ -153,5 +154,41 @@ describe('a date nobody gave (#363)', () => {
       fim: 'soon',
     });
     expect(refused.ok).toBe(false);
+  });
+});
+
+describe('the agent profiles of a model (#586)', () => {
+  const document = {
+    documentVersion: '1.9',
+    exportedAt: '2026-12-03T00:00:00.000Z',
+    notebook: {
+      name: 'Condomínio {{condomínio}}',
+      description: '',
+      guidance: null,
+      agentProfiles: [
+        {
+          name: 'Smith',
+          description: 'O auditor de {{condomínio}}',
+          content: '## Role\n\nResponde a {{gestor}}.',
+        },
+      ],
+    },
+    folders: [],
+    notes: [],
+  } as unknown as NotebookDocument;
+
+  it('count among what the notebook writes', () => {
+    expect(referenceReport(document, declared).undeclared).toEqual(['gestor']);
+  });
+
+  it('are filled in their description and definition, and keep their name', () => {
+    const filled = fillDocument(document, values({ condomínio: 'Aurora', início: '2026-11-01' }));
+    expect(filled.notebook.agentProfiles).toEqual([
+      {
+        name: 'Smith',
+        description: 'O auditor de Aurora',
+        content: '## Role\n\nResponde a {{gestor}}.',
+      },
+    ]);
   });
 });

@@ -367,6 +367,36 @@ describe('a notebook model (#353, #431)', () => {
     }
   });
 
+  it('creates its agent profiles in each notebook, their parameters filled (#586)', async () => {
+    await call(OWNER, `/portability/models/${notebookId}`, { method: 'PUT', body: declaration });
+    const declared = await call(OWNER, `/knowledge/notebooks/${notebookId}/agent-profiles/Smith`, {
+      method: 'PUT',
+      body: {
+        description: 'O auditor de {{condomínio}}',
+        content: '## Role\n\nAudita as contas de {{condomínio}}.',
+        baseRevision: null,
+      },
+    });
+    expect(declared.status).toBe(200);
+
+    // A name of its own: the notebook of the model already holds the model's.
+    await call(OWNER, `/portability/models/${notebookId}/notebooks`, {
+      method: 'POST',
+      body: { name: 'Condomínio Aurora', values: { condomínio: 'Aurora' } },
+    });
+    const created = (
+      await json<Array<{ notebookId: string }>>(await call(OWNER, '/knowledge/notebooks'))
+    ).find((each) => each.notebookId !== notebookId);
+    const smith = await json<{ name: string; description: string; content: string }>(
+      await call(OWNER, `/knowledge/notebooks/${created?.notebookId}/agent-profiles/smith`),
+    );
+    expect(smith).toMatchObject({
+      name: 'Smith',
+      description: 'O auditor de Aurora',
+      content: '## Role\n\nAudita as contas de Aurora.',
+    });
+  });
+
   it('fills the parameters in a name the person typed, as in the name of the model (#448)', async () => {
     await call(OWNER, `/portability/models/${notebookId}`, { method: 'PUT', body: declaration });
     const started = await call(OWNER, `/portability/models/${notebookId}/notebooks`, {

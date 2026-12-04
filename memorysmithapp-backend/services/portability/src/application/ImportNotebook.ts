@@ -88,6 +88,7 @@ export const READABLE_DOCUMENT_VERSIONS: readonly string[] = [
   '1.6',
   '1.7',
   '1.8',
+  '1.9',
 ];
 
 /**
@@ -180,6 +181,17 @@ export interface NotebookWriter {
   }): Promise<Result<{ notebookId: string }, DomainError>>;
   setGuidance(input: {
     notebookId: string;
+    content: string;
+    by: Authorship;
+  }): Promise<Result<void, DomainError>>;
+  /**
+   * One agent profile of the notebook being created (#586), as the document
+   * carries it; the notebook is new, so there is nothing to conflict with.
+   */
+  setAgentProfile(input: {
+    notebookId: string;
+    name: string;
+    description: string;
     content: string;
     by: Authorship;
   }): Promise<Result<void, DomainError>>;
@@ -704,6 +716,14 @@ export class ImportNotebook {
         by,
       });
       if (!guidance.ok) return undo(guidance);
+    }
+
+    // Its agent profiles travel with its Guidance, chosen with it (#586).
+    if (chosen.guidance) {
+      for (const profile of document.notebook.agentProfiles ?? []) {
+        const declared = await this.writer.setAgentProfile({ notebookId, ...profile, by });
+        if (!declared.ok) return undo(declared);
+      }
     }
 
     // The identifiers of the document are internal references, and this is the
