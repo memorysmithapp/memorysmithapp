@@ -110,6 +110,19 @@ export function AboutPage() {
         <p>{t('about.what.guidance')}</p>
       </section>
 
+      {/* The two levers over an assistant (#587): the Work session MemorySmith
+          holds (#577), and the agent profile the person writes (#586). */}
+      <section className="about-section">
+        <h2>{t('about.levers.heading')}</h2>
+        <p>{t('about.levers.body')}</p>
+        {(['sessions', 'closing', 'profiles'] as const).map((part) => (
+          <p key={part}>
+            <Trans i18nKey={`about.levers.${part}`} components={{ b: <strong /> }} />
+          </p>
+        ))}
+        <p className="about-note">{t('about.levers.taught')}</p>
+      </section>
+
       <section className="about-section">
         <h2>{t('about.interface.heading')}</h2>
         <p>{t('about.interface.body')}</p>
@@ -222,7 +235,7 @@ export function AboutPage() {
         <h2>{t('about.agent.heading')}</h2>
         <p>{t('about.agent.body')}</p>
         <ul className="about-asks">
-          {(['one', 'two', 'three'] as const).map((ask) => (
+          {(['one', 'two', 'three', 'four'] as const).map((ask) => (
             <li key={ask}>{t(`about.agent.${ask}`)}</li>
           ))}
         </ul>

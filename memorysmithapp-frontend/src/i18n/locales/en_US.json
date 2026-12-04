@@ -983,7 +983,15 @@
     "what": {
       "heading": "What this is",
       "body": "MemorySmith is where you and your AI agents build knowledge together. A notebook holds folders, a folder holds notes in Markdown, and the same notes are read and written from both sides: by you, in this interface, and by an agent, through the connector. Nothing is locked in here: every note stays plain text and keeps its whole history, and every notebook can be exported in full at any time.",
-      "guidance": "What makes a notebook here different is that it says how it wants to be written. Its Guidance states what the notebook is for and how to write in it; each folder carries a description and a Template. An agent reads both before writing a single line, which is how a notebook stays coherent after a hundred notes instead of drifting into a folder of loose files."
+      "guidance": "What makes a notebook here different is that it says how it wants to be written. Its Guidance states what the notebook is for and how to write in it; each folder carries a description and a Template. An assistant reads both before writing a single line, and MemorySmith refuses a write made without them, which is how a notebook stays coherent after a hundred notes instead of drifting into a folder of loose files."
+    },
+    "levers": {
+      "heading": "How an assistant works in a notebook",
+      "body": "An assistant writes in your notebooks under two levers: one MemorySmith holds, and one you write.",
+      "sessions": "<b>Work sessions</b> are the lever MemorySmith holds. An assistant writes only inside a session, which it opens with its intent: the kind of work it is going to do, and in which notebooks. Each kind of work allows its own operations, and an operation runs only once the assistant has read what it depends on: the method of the task, the notebook’s context, the Template of the folder it writes in. A write outside the plan, or before its reads, is refused, and nothing is written. Reading needs no session.",
+      "closing": "A session ends with its result and the steps left pending; one left open two hours without a call is recorded as abandoned. The <b>Sessions</b> tab of a notebook’s overview shows each one: its intents, the steps done and pending, what it ran and how it ended.",
+      "profiles": "<b>Agent profiles</b> are the lever you write. A notebook may declare the roles an assistant takes in it, such as Smith, a financial auditor, or Alfred, who keeps the folders in order, each with its role, what it knows, how it behaves and where it stops. The Guidance holds for every profile, and a profile adds what belongs to its role. A session works as a profile: the only one is taken on its own, and with several the assistant names one. What it writes says so, beside the person who connected it: Claude as Smith.",
+      "taught": "A profile is taught, not enforced: the assistant receives its definition when the session opens, and what the session allows is still its plan."
     },
     "interface": {
       "heading": "What you will find here",
@@ -1000,6 +1008,10 @@
         "term": "Guidance and Templates",
         "definition": "Readable on their own screens, so you can see the rules an agent is following before you read what it wrote."
       },
+      "profiles": {
+        "term": "Agent profiles",
+        "definition": "Under the notebook’s context, the roles an assistant takes in the notebook: each one with its name, a description and its definition, declared and changed by whoever administers the notebook."
+      },
       "files": {
         "term": "Files",
         "definition": "Each notebook keeps photos, PDFs, recordings and spreadsheets, which a note shows by name. The files screen of a notebook lists them all, with their size and where each one appears."
@@ -1015,6 +1027,10 @@
       "model": {
         "term": "Notebook model",
         "definition": "A notebook declared as a model creates others from it, as it stands, with its parameters filled in. Its history lists every change, and it can be published to the community; to keep a state of it, export the notebook. Models, in the menu at the top, lists them and creates a new one."
+      },
+      "sessions": {
+        "term": "Work sessions",
+        "definition": "The Sessions tab of a notebook’s overview lists the sessions assistants worked in there, newest first: who, as which profile, what each declared, the steps done and pending, and how it ended."
       },
       "graph": {
         "term": "Graph",
@@ -1034,7 +1050,7 @@
       },
       "transfers": {
         "term": "Transfers",
-        "definition": "Exporting a notebook, or importing one, from Transfers in the menu; the bell at the top says when one is under way. What comes out is a .notebook file holding the notebook — the notes in Markdown, the folders, the Guidance, the Templates, the tables, the dashboards and the notebook model, and the history and the files when you choose them — and that file is what an import reads."
+        "definition": "Exporting a notebook, or importing one, from Transfers in the menu; the bell at the top says when one is under way. What comes out is a .notebook file holding the notebook — the notes in Markdown, the folders, the Guidance, the agent profiles, the Templates, the tables, the dashboards and the notebook model, and the history and the files when you choose them — and that file is what an import reads."
       }
     },
     "connector": {
@@ -1072,6 +1088,7 @@
       "one": "“Create a notebook in MemorySmith for my reading notes, with the folders that make sense, and write its Guidance.”",
       "two": "“Read my notebook and tell me what is missing from it.”",
       "three": "“Write a note about what we just discussed, in the right folder.”",
+      "four": "“In my finance notebook, create the agent profile Smith, a financial auditor who reads the month’s entries and writes an opinion on each month.”",
       "skills": "The connector carries written methods for the tasks that go wrong most often — designing a notebook from scratch, writing a note this product can read — and a good assistant reads them before it starts. You will see it do so."
     },
     "files": {

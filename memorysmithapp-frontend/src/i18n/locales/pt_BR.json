@@ -986,7 +986,15 @@
     "what": {
       "heading": "O que é isto",
       "body": "O MemorySmith é onde você e seus agentes de IA constroem conhecimento juntos. Um caderno tem pastas, uma pasta tem notas em Markdown, e as mesmas notas são lidas e escritas pelos dois lados: por você, nesta interface, e pelo agente, pelo conector. Nada fica preso aqui dentro: cada nota continua sendo texto puro e guarda todo o seu histórico, e cada caderno pode ser exportado por inteiro a qualquer momento.",
-      "guidance": "O que torna um caderno daqui diferente é que ele diz como quer ser escrito. A Orientação declara para que o caderno serve e como escrever nele; cada pasta carrega uma descrição e um Modelo de nota. Um agente lê os dois antes de escrever a primeira linha, e é isso que mantém um caderno coerente depois de cem notas, em vez de virar uma pasta de arquivos soltos."
+      "guidance": "O que torna um caderno daqui diferente é que ele diz como quer ser escrito. A Orientação declara para que o caderno serve e como escrever nele; cada pasta carrega uma descrição e um Modelo de nota. Um assistente lê os dois antes de escrever a primeira linha, e o MemorySmith recusa a escrita feita sem eles, e é isso que mantém um caderno coerente depois de cem notas, em vez de virar uma pasta de arquivos soltos."
+    },
+    "levers": {
+      "heading": "Como um assistente trabalha num caderno",
+      "body": "Um assistente escreve nos seus cadernos sob duas alavancas: uma que o MemorySmith segura e outra que você escreve.",
+      "sessions": "As <b>sessões de trabalho</b> são a alavanca que o MemorySmith segura. Um assistente só escreve dentro de uma sessão, que ele abre com a sua intenção: o tipo de trabalho que vai fazer, e em quais cadernos. Cada tipo de trabalho libera as suas operações, e uma operação só roda depois que o assistente leu aquilo de que ela depende: o método da tarefa, o contexto do caderno, o Modelo de nota da pasta em que escreve. Uma escrita fora do plano, ou antes das suas leituras, é recusada, e nada é gravado. Ler não precisa de sessão.",
+      "closing": "Uma sessão termina com o seu resultado e os passos que ficaram pendentes; a que fica aberta duas horas sem nenhuma chamada é registrada como abandonada. A aba <b>Sessões</b> da visão geral do caderno mostra cada uma: as intenções, os passos feitos e pendentes, o que executou e como terminou.",
+      "profiles": "Os <b>perfis de agente</b> são a alavanca que você escreve. Um caderno pode declarar os papéis que um assistente assume nele, como Smith, um auditor financeiro, ou Alfred, que mantém as pastas em ordem, cada um com o seu papel, o que conhece, como se comporta e onde para. A Orientação vale para todos os perfis, e um perfil acrescenta o que é do seu papel. Uma sessão trabalha como um perfil: o único é assumido sozinho e, havendo vários, o assistente escolhe um. O que ele escreve diz isso, ao lado da pessoa que o conectou: Claude como Smith.",
+      "taught": "Um perfil é ensinado, não imposto: o assistente recebe a definição quando a sessão abre, e o que a sessão permite continua sendo o seu plano."
     },
     "interface": {
       "heading": "O que você encontra aqui",
@@ -1003,6 +1011,10 @@
         "term": "Orientação e Modelos de nota",
         "definition": "Podem ser lidos em telas próprias, então você vê as regras que um agente está seguindo antes de ler o que ele escreveu."
       },
+      "profiles": {
+        "term": "Perfis de agente",
+        "definition": "No contexto do caderno, os papéis que um assistente assume nele: cada um com o nome, uma descrição e a definição, declarados e alterados por quem administra o caderno."
+      },
       "files": {
         "term": "Arquivos",
         "definition": "Cada caderno guarda fotos, PDFs, gravações e planilhas, que uma nota mostra pelo nome. A tela de arquivos do caderno lista todos, com o tamanho e onde cada um aparece."
@@ -1018,6 +1030,10 @@
       "model": {
         "term": "Modelo de caderno",
         "definition": "Um caderno declarado como modelo cria outros a partir dele, como está, com os parâmetros preenchidos. O histórico lista cada mudança, e ele pode ser publicado na comunidade; para guardar um estado dele, exporte o caderno. Os Modelos, no menu do topo, listam todos e criam um novo."
+      },
+      "sessions": {
+        "term": "Sessões de trabalho",
+        "definition": "A aba Sessões da visão geral do caderno lista as sessões em que assistentes trabalharam nele, as mais recentes primeiro: quem, como qual perfil, o que cada uma declarou, os passos feitos e pendentes, e como terminou."
       },
       "graph": {
         "term": "Grafo",
@@ -1037,7 +1053,7 @@
       },
       "transfers": {
         "term": "Transferências",
-        "definition": "Exportar um caderno, ou importar um, pelas Transferências no menu; o sino no topo avisa quando uma está em andamento. O que sai é um arquivo .notebook com o caderno — as notas em Markdown, as pastas, a Orientação, os Modelos de nota, as tabelas, os painéis e o Modelo de caderno, e o histórico e os arquivos quando você escolhe — e é esse arquivo que a importação lê."
+        "definition": "Exportar um caderno, ou importar um, pelas Transferências no menu; o sino no topo avisa quando uma está em andamento. O que sai é um arquivo .notebook com o caderno — as notas em Markdown, as pastas, a Orientação, os perfis de agente, os Modelos de nota, as tabelas, os painéis e o Modelo de caderno, e o histórico e os arquivos quando você escolhe — e é esse arquivo que a importação lê."
       }
     },
     "connector": {
@@ -1075,6 +1091,7 @@
       "one": "“Crie um caderno no MemorySmith para minhas notas de leitura, com as pastas que fizerem sentido, e escreva a Orientação dele.”",
       "two": "“Leia meu caderno e me diga o que está faltando nele.”",
       "three": "“Escreva uma nota sobre o que acabamos de conversar, na pasta certa.”",
+      "four": "“No meu caderno de finanças, crie o perfil de agente Smith, um auditor financeiro que lê os lançamentos do mês e escreve um parecer sobre cada mês.”",
       "skills": "O conector carrega métodos escritos para as tarefas que mais dão errado — desenhar um caderno do zero, escrever uma nota que este produto consegue ler — e um bom assistente os lê antes de começar. Você vai vê-lo fazer isso."
     },
     "files": {
