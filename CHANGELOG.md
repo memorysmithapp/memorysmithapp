@@ -26,6 +26,8 @@ issues each entry cites.
 
 ### Fixed
 
+- **An agent profile edited on the web while it changed elsewhere is not lost.** When the assistant, or someone else, rewrote a profile while you were editing it, saving said only *This changed while you were working* and kept refusing, and the only way out dropped what you typed. Now your edit stays in the form, the profile as it is saved now shows below it, and you either save yours over it or take the saved one (#593).
+
 - **The button that follows a failed sign-in looks like every other.** When the provider's return fails, *Try again* is a primary button of the product, no longer the browser's grey one (#575).
 - **The user menu keeps working when the session ends under it.** It called one hook more once a person was signed in, which React answers by taking the whole screen down; nobody met it, because the menu only renders inside a session, and now it holds outside one too. The lint refuses a hook called after an early return anywhere in the interface (#576).
 - **A diagram prints as it shows.** In the PDF and in the print preview a mermaid diagram came out as solid black boxes, its labels and arrowheads lost; it now keeps its colours, its text and its arrows (#585).
