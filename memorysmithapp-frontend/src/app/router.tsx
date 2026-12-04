@@ -23,6 +23,9 @@ const AuthCallbackPage = lazyPage(() =>
 const GuidancePanel = lazyPage(() =>
   import('../features/guidance/GuidancePanel').then((module) => module.GuidancePanel),
 );
+const AgentProfilesPage = lazyPage(() =>
+  import('../features/agent-profiles/AgentProfilesPage').then((module) => module.AgentProfilesPage),
+);
 const StylePage = lazyPage(() =>
   import('../features/structure/StylePage').then((module) => module.StylePage),
 );
@@ -215,6 +218,8 @@ export const router = createBrowserRouter([
                   { index: true, element: <NotebookOverview /> },
                   { path: 'context', element: <NotebookContextPage /> },
                   { path: 'guidance', element: <GuidancePanel /> },
+                  // The roles an assistant works as in it (#586).
+                  { path: 'agent-profiles', element: <AgentProfilesPage /> },
                   { path: 'style', element: <StylePage /> },
                   { path: 'templates', element: <TemplatesPage /> },
                   { path: 'attachments', element: <AttachmentsPage /> },

@@ -8,6 +8,10 @@ import type { NoteAuthor } from '../../shared/types/api';
  * not show.
  */
 export function authorLabel(author: NoteAuthor, me: string, t: TFunction): string {
+  if (author.agent && author.profile) {
+    // The role it wrote as, beside the client (#586).
+    return t('noteAuthor.agentAs', { name: author.agent, profile: author.profile });
+  }
   if (author.agent) return t('noteAuthor.agent', { name: author.agent });
   return author.userId === me ? t('noteAuthor.you') : t('noteAuthor.person');
 }

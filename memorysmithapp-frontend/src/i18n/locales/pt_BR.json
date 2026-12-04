@@ -178,6 +178,8 @@
     "templatesHint_other": "{{count}} pastas com leiaute sugerido",
     "style": "Estilo",
     "styleHint": "A fonte e o alinhamento das notas, e como elas são impressas",
+    "agentProfiles": "Perfis de agente",
+    "agentProfilesHint": "Os papéis que o assistente assume neste caderno",
     "templatesPageHint_one": "Cada pasta pode declarar um leiaute sugerido para as notas dela. {{count}} pasta deste caderno declara um, mostrado abaixo; o servidor nunca valida uma nota contra ele.",
     "templatesPageHint_other": "Cada pasta pode declarar um leiaute sugerido para as notas dela. {{count}} pastas deste caderno declaram um, cada um mostrado abaixo; o servidor nunca valida uma nota contra eles.",
     "noTemplates": "Nenhuma pasta deste caderno declara um Modelo de nota.",
@@ -795,6 +797,7 @@
     "summary": "Grafo do caderno: {{notes}} notas, {{folders}} pastas, {{files}} anexos, {{tables}} tabelas, {{dashboards}} painéis",
     "activity": {
       "reading": "está lendo {{target}}",
+      "as": "{{client}} como {{profile}}",
       "writing": "está gravando {{target}}",
       "aNote": "uma nota",
       "newNote": "uma nova nota",
@@ -1192,6 +1195,7 @@
     "short": "Histórico",
     "failed": "Não foi possível ler o histórico.",
     "aPerson": "Pela interface",
+    "agentAs": "{{agent}} como {{profile}}",
     "noMessage": "Nenhuma linha foi deixada sobre esta mudança.",
     "kind": {
       "NoteCreated": "Criada",
@@ -1724,7 +1728,8 @@
   "noteAuthor": {
     "you": "você",
     "person": "uma pessoa",
-    "agent": "agente {{name}}"
+    "agent": "agente {{name}}",
+    "agentAs": "agente {{name}} como {{profile}}"
   },
   "folderTable": {
     "property": "Propriedade",
@@ -1751,6 +1756,8 @@
     "failed": "Não foi possível ler as sessões de trabalho.",
     "none": "Nenhum agente trabalhou neste caderno em uma sessão de trabalho ainda.",
     "who": "{{agent}} por {{person}}",
+    "whoAs": "{{agent}} como {{profile}} por {{person}}",
+    "asProfile": "como {{profile}}",
     "steps_one": "{{done}} de {{count}} passo feito",
     "steps_other": "{{done}} de {{count}} passos feitos",
     "stepDone": "Feito: ",
@@ -1775,6 +1782,7 @@
     "step": {
       "read-skill": "Ler a skill {{skill}}",
       "read-context": "Ler o contexto do caderno",
+      "read-profile": "Ler o perfil de agente {{profile}}",
       "upload": "Enviar o arquivo",
       "finish": "Concluir o envio",
       "reference": "Escrever a nota que mostra o arquivo"
@@ -1786,6 +1794,33 @@
       "keep-tables": "Escrever as tabelas",
       "build-dashboards": "Escrever o painel",
       "derive-model": "Declarar, publicar ou retirar o modelo de caderno"
+    }
+  },
+  "agentProfiles": {
+    "title": "Perfis de agente",
+    "intro": "Os papéis que um assistente assume neste caderno. A Orientação vale para todos eles; cada perfil acrescenta o seu papel, o que conhece, como se comporta e onde para. Uma sessão de trabalho diz o perfil em que trabalha: o único é assumido sozinho e, havendo vários, o assistente escolhe.",
+    "empty": "Este caderno ainda não declara nenhum perfil de agente.",
+    "new": "Novo perfil de agente",
+    "name": "Nome",
+    "nameHint": "Uma palavra: uma letra, depois letras, dígitos ou hífens. O nome não muda depois.",
+    "description": "Descrição",
+    "definition": "Definição",
+    "save": "Salvar",
+    "cancel": "Cancelar",
+    "edit": "Editar",
+    "delete": "Excluir",
+    "deleteAsk": "Excluir o perfil de agente {{name}}?",
+    "deleteConsequence": "O que foi escrito com ele guarda o seu nome no histórico.",
+    "keep": "Manter",
+    "deleteForGood": "Excluir de vez",
+    "invalidName": "O nome é uma palavra: uma letra, depois letras, dígitos ou hífens.",
+    "taken": "Este caderno já declara um perfil chamado {{name}}.",
+    "limit": "Um caderno declara no máximo {{count}} perfis de agente.",
+    "parts": {
+      "role": "Papel",
+      "knowledge": "Contexto de conhecimento",
+      "behavior": "Restrições de comportamento",
+      "limits": "Limites"
     }
   }
 }

@@ -39,7 +39,12 @@ const CONTENTS: ModelContentsView = {
       default: null,
     },
   ],
-  notebook: { name: 'Assemblies', description: '', guidance: 'Write one note per assembly.' },
+  notebook: {
+    name: 'Assemblies',
+    description: '',
+    guidance: 'Write one note per assembly.',
+    agentProfiles: [],
+  },
   folders: [
     {
       folderId: 'f1',

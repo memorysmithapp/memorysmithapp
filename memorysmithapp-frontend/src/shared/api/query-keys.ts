@@ -34,6 +34,10 @@ export const queryKeys = {
    * notebook keeps painting by what the name used to be.
    */
   notebookStructure: (notebookId: string) => ['notebook-structure', notebookId] as const,
+  /** The agent profiles a notebook declares, and one of them whole (#586). */
+  agentProfiles: (notebookId: string) => ['agent-profiles', notebookId] as const,
+  agentProfile: (notebookId: string, name: string) =>
+    ['agent-profile', notebookId, name.toLowerCase()] as const,
 
   /** The aliases of a notebook, which resolve what no name resolves (§5.2, step 8). */
   notebookNames: (notebookId: string) => ['notebook-names', notebookId] as const,

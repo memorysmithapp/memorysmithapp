@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
+  AgentProfileIcon,
   ChevronRightIcon,
   CopyIcon,
   FolderIcon,
@@ -10,6 +11,7 @@ import {
   TemplateIcon,
 } from '../../shared/components/icons';
 import {
+  agentProfilesAddress,
   foldersAddress,
   guidanceAddress,
   modelAddress,
@@ -32,8 +34,8 @@ function countTemplates(folders: FolderNode[]): number {
 
 // The Notebook Context, in its navigable form: the same object
 // get_notebook_context returns as Markdown, as parts of the same weight — the
-// Guidance, the folders, the Templates and the style its notes are drawn and
-// printed in (#493) — each a page of its own (#227);
+// Guidance, the agent profiles (#586), the folders, the Templates and the style
+// its notes are drawn and printed in (#493) — each a page of its own (#227);
 // in a notebook declared as a model, what it declares as a model is the first
 // of them, as it is in the sidebar (#373, #422).
 export function NotebookContextPage() {
@@ -64,6 +66,12 @@ export function NotebookContextPage() {
             icon={<GuidanceIcon />}
             title={t('structure.guidance')}
             hint={t('structure.guidanceHint')}
+          />
+          <ContextCard
+            to={agentProfilesAddress(notebookId)}
+            icon={<AgentProfileIcon />}
+            title={t('structure.agentProfiles')}
+            hint={t('structure.agentProfilesHint')}
           />
           <ContextCard
             to={foldersAddress(notebookId)}

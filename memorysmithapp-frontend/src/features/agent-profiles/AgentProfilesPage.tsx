@@ -1,0 +1,303 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useOutletContext } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { AGENT_PROFILE_LIMIT, type AgentProfileSummaryDto } from '@memorysmithapp/contracts';
+import { messageKeyOf } from '../../shared/api/error-mapper';
+import { queryKeys } from '../../shared/api/query-keys';
+import { useLiveInterval } from '../../shared/api/live';
+import {
+  deleteAgentProfile,
+  getAgentProfile,
+  listAgentProfiles,
+  putAgentProfile,
+} from '../../shared/api/source';
+import { ActionWord } from '../../shared/components/ActionWord';
+import { Button } from '../../shared/components/Button';
+import { ChevronRightIcon, PencilIcon, PlusIcon, TrashIcon } from '../../shared/components/icons';
+import { ReadOnlyMarkdown } from '../../shared/components/NoteContent';
+import { TemplateSkeleton } from '../../shared/components/skeletons';
+import { useDocumentTitle } from '../../shared/components/document-title';
+import { NotebookBar, contextCrumbs } from '../structure/NotebookBreadcrumb';
+import type { NotebookOutletContext } from '../structure/NotebookLayout';
+import { useNotebookId } from '../structure/route-ids';
+import { profileDraftProblem, profileSkeleton, type ProfileDraft } from './profile-draft';
+
+/**
+ * The agent profiles of a notebook (#586, RN-KNW-105): the roles an assistant
+ * works as in it, each a card of its own with its description and its
+ * definition, read by whoever reads the notebook. Whoever administers the
+ * notebook declares, rewrites and deletes them here, as the connector does;
+ * a name is not changed, since the history keeps the name a write was made
+ * as.
+ */
+export function AgentProfilesPage() {
+  const { t } = useTranslation();
+  const notebookId = useNotebookId();
+  const { structure } = useOutletContext<NotebookOutletContext>();
+  const administer = structure.permissions.administer;
+  const [adding, setAdding] = useState(false);
+
+  useDocumentTitle(t('agentProfiles.title'), structure.notebook.name);
+
+  const live = useLiveInterval();
+  const listed = useQuery({
+    queryKey: queryKeys.agentProfiles(notebookId),
+    refetchInterval: live,
+    queryFn: () => listAgentProfiles(notebookId),
+  });
+  const profiles = listed.data ?? [];
+
+  return (
+    <>
+      <NotebookBar crumbs={contextCrumbs(notebookId, t, t('agentProfiles.title'))} />
+      <article className="content-pane is-wide agent-profiles-page">
+        <p className="page-intro">{t('agentProfiles.intro')}</p>
+        {listed.isPending ? (
+          <TemplateSkeleton />
+        ) : listed.isError ? (
+          <p className="status">{t(messageKeyOf(listed.error))}</p>
+        ) : (
+          <>
+            {profiles.length === 0 && !adding ? <p>{t('agentProfiles.empty')}</p> : null}
+            {profiles.map((profile) => (
+              <ProfileCard
+                key={profile.name}
+                notebookId={notebookId}
+                profile={profile}
+                administer={administer}
+              />
+            ))}
+            {administer ? (
+              adding ? (
+                <ProfileForm
+                  notebookId={notebookId}
+                  taken={profiles.map((profile) => profile.name)}
+                  onDone={() => setAdding(false)}
+                />
+              ) : profiles.length < AGENT_PROFILE_LIMIT ? (
+                <Button variant="primary" small onClick={() => setAdding(true)}>
+                  <ActionWord icon={<PlusIcon />} word={t('agentProfiles.new')} />
+                </Button>
+              ) : (
+                <p className="hint">{t('agentProfiles.limit', { count: AGENT_PROFILE_LIMIT })}</p>
+              )
+            ) : null}
+          </>
+        )}
+      </article>
+    </>
+  );
+}
+
+/** One profile, folded to its name and description; open, its definition. */
+function ProfileCard({
+  notebookId,
+  profile,
+  administer,
+}: {
+  notebookId: string;
+  profile: AgentProfileSummaryDto;
+  administer: boolean;
+}) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  // The definition is read when the card opens, each profile on its own.
+  const whole = useQuery({
+    queryKey: queryKeys.agentProfile(notebookId, profile.name),
+    queryFn: () => getAgentProfile(notebookId, profile.name),
+    enabled: open,
+  });
+
+  const remove = async () => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await deleteAgentProfile(notebookId, profile.name);
+      await client.invalidateQueries({ queryKey: queryKeys.agentProfiles(notebookId) });
+    } catch (error) {
+      setFailure(t(messageKeyOf(error)));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <details
+      className="template-card agent-profile-card"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>
+        <ChevronRightIcon className="template-card-chevron" />
+        <span className="template-card-title">{profile.name}</span>
+        <span className="template-card-hint">{profile.description}</span>
+      </summary>
+      <div className="template-card-body">
+        {editing && whole.data ? (
+          <ProfileForm
+            notebookId={notebookId}
+            existing={whole.data}
+            taken={[]}
+            onDone={() => setEditing(false)}
+          />
+        ) : whole.data ? (
+          <ReadOnlyMarkdown markdown={whole.data.content} />
+        ) : whole.isError ? (
+          <p className="status">{t(messageKeyOf(whole.error))}</p>
+        ) : (
+          <TemplateSkeleton />
+        )}
+        {administer && !editing && whole.data ? (
+          <div className="agent-profile-actions">
+            {asking ? (
+              // Deleting asks in place, saying what stays: the history keeps
+              // the name the writes were made as.
+              <div className="transfers-confirm" role="group">
+                <p>
+                  <strong>{t('agentProfiles.deleteAsk', { name: profile.name })}</strong>{' '}
+                  {t('agentProfiles.deleteConsequence')}
+                </p>
+                <div className="transfers-confirm-actions">
+                  <Button variant="quiet" small disabled={busy} onClick={() => setAsking(false)}>
+                    {t('agentProfiles.keep')}
+                  </Button>
+                  <Button
+                    variant="danger"
+                    confirming
+                    small
+                    disabled={busy}
+                    onClick={() => void remove()}
+                  >
+                    {t('agentProfiles.deleteForGood')}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <Button variant="quiet" small onClick={() => setEditing(true)}>
+                  <ActionWord icon={<PencilIcon />} word={t('agentProfiles.edit')} />
+                </Button>
+                <Button variant="danger" small onClick={() => setAsking(true)}>
+                  <ActionWord icon={<TrashIcon />} word={t('agentProfiles.delete')} />
+                </Button>
+              </>
+            )}
+          </div>
+        ) : null}
+        {failure ? <p className="field-hint is-wrong">{failure}</p> : null}
+      </div>
+    </details>
+  );
+}
+
+/**
+ * Declares a profile, or rewrites one on the revision it was read at: a name
+ * only when it is new, its description and its definition always. A new one
+ * starts from the four parts the skills write (RN-AGT-084).
+ */
+function ProfileForm({
+  notebookId,
+  existing,
+  taken,
+  onDone,
+}: {
+  notebookId: string;
+  existing?: { name: string; description: string; content: string; revision: string };
+  /** The names already declared, which a new profile cannot take. */
+  taken: readonly string[];
+  onDone: () => void;
+}) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const [draft, setDraft] = useState<ProfileDraft>(
+    existing
+      ? { name: existing.name, description: existing.description, content: existing.content }
+      : { name: '', description: '', content: profileSkeleton(t) },
+  );
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const problem = profileDraftProblem(draft, existing ? [] : taken);
+
+  const save = async () => {
+    if (problem) {
+      setFailure(t(problem.key, problem.values));
+      return;
+    }
+    setBusy(true);
+    setFailure(null);
+    try {
+      await putAgentProfile(notebookId, draft.name.trim(), {
+        description: draft.description.trim(),
+        content: draft.content,
+        baseRevision: existing?.revision ?? null,
+      });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.agentProfiles(notebookId) }),
+        client.invalidateQueries({ queryKey: queryKeys.agentProfile(notebookId, draft.name) }),
+      ]);
+      onDone();
+    } catch (error) {
+      setFailure(t(messageKeyOf(error)));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form
+      className="agent-profile-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      {existing ? null : (
+        <div className="field">
+          <label>
+            <span className="field-label">{t('agentProfiles.name')}</span>
+            <input
+              value={draft.name}
+              maxLength={40}
+              autoFocus
+              onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+            />
+          </label>
+          <span className="field-hint">{t('agentProfiles.nameHint')}</span>
+        </div>
+      )}
+      <div className="field">
+        <label>
+          <span className="field-label">{t('agentProfiles.description')}</span>
+          <input
+            value={draft.description}
+            maxLength={300}
+            onChange={(event) => setDraft({ ...draft, description: event.target.value })}
+          />
+        </label>
+      </div>
+      <div className="field">
+        <label>
+          <span className="field-label">{t('agentProfiles.definition')}</span>
+          <textarea
+            rows={14}
+            value={draft.content}
+            onChange={(event) => setDraft({ ...draft, content: event.target.value })}
+          />
+        </label>
+      </div>
+      {failure ? <p className="field-hint is-wrong">{failure}</p> : null}
+      <div className="agent-profile-actions">
+        <Button variant="quiet" small disabled={busy} onClick={onDone}>
+          {t('agentProfiles.cancel')}
+        </Button>
+        <Button variant="primary" small type="submit" disabled={busy}>
+          {t('agentProfiles.save')}
+        </Button>
+      </div>
+    </form>
+  );
+}

@@ -779,6 +779,42 @@ test.describe('the pages of an account', () => {
     await expect(app.locator('.slot-delete')).toHaveCount(0);
   });
 
+  test('[page:/notebooks/:notebookId/agent-profiles] lists the agent profiles of a notebook, each opened to its definition, and deletes one (#586)', async ({
+    app,
+    owner,
+    notebook,
+    state,
+    words,
+  }) => {
+    await owner.ok('PUT', `/knowledge/notebooks/${notebook.notebookId}/agent-profiles/Smith`, {
+      description: 'A financial auditor who only reads the entries',
+      content: '## Role\n\nAudits the entries of the year, and writes opinions.',
+      baseRevision: null,
+    });
+
+    await app.goto(notebook.page('/agent-profiles'));
+    await expect(app).toHaveTitle(
+      `[${state.environment}] ${words.agentProfiles} · ${notebook.name} · MemorySmith`,
+    );
+    const card = app.locator('details.agent-profile-card', {
+      has: app.locator('.template-card-title', { hasText: 'Smith' }),
+    });
+    await expect(card).toContainText('A financial auditor who only reads the entries');
+    // Its definition is read when it opens, drawn as a note reads.
+    await card.locator('summary').click();
+    await expect(card.locator('.markdown')).toContainText('Audits the entries of the year');
+
+    // The owner administers the notebook, so the card deletes it, asking first.
+    await card.locator('.agent-profile-actions button.is-danger').click();
+    await card.locator('.transfers-confirm button.is-danger').click();
+    await expect(card).toHaveCount(0);
+    const listed = await owner.ok<{ profiles: unknown[] }>(
+      'GET',
+      `/knowledge/notebooks/${notebook.notebookId}/agent-profiles`,
+    );
+    expect(listed.profiles).toEqual([]);
+  });
+
   test('writes the Guidance in place, and a Template a folder did not have (#301)', async ({
     app,
     owner,

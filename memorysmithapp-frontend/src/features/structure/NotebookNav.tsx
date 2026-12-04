@@ -3,6 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
+  agentProfilesAddress,
   attachmentsAddress,
   tablesAddress,
   dashboardsAddress,
@@ -18,6 +19,7 @@ import {
 import { queryKeys } from '../../shared/api/query-keys';
 import { getModel } from '../../shared/api/source';
 import {
+  AgentProfileIcon,
   BookIcon,
   ChevronRightIcon,
   ContextIcon,
@@ -98,9 +100,13 @@ export function useNotebookPages(notebookId: string): Array<{
 export function NotebookNav({ notebookId }: { notebookId: string }) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
-  const parts = [guidanceAddress, templatesAddress, foldersAddress, styleAddress].map((address) =>
-    address(notebookId),
-  );
+  const parts = [
+    guidanceAddress,
+    agentProfilesAddress,
+    templatesAddress,
+    foldersAddress,
+    styleAddress,
+  ].map((address) => address(notebookId));
   const inPart = parts.includes(pathname) || pathname.startsWith(modelAddress(notebookId));
   /**
    * The chevron folds the parts, and the group starts open. Folding it
@@ -145,6 +151,9 @@ export function NotebookNav({ notebookId }: { notebookId: string }) {
           ) : null}
           <NavItem to={guidanceAddress(notebookId)} icon={<GuidanceIcon />} child>
             {t('structure.guidance')}
+          </NavItem>
+          <NavItem to={agentProfilesAddress(notebookId)} icon={<AgentProfileIcon />} child>
+            {t('structure.agentProfiles')}
           </NavItem>
           <NavItem to={foldersAddress(notebookId)} icon={<FolderIcon />} child>
             {t('structure.folders')}

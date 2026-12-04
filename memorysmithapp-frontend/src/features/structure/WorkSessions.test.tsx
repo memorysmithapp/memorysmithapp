@@ -22,6 +22,7 @@ const PARTIAL: WorkSessionDto = {
     {
       kind: 'keep-files',
       description: 'Keep the photo of the whiteboard',
+      profile: null,
       notebooks: ['01JBQ2X00000000000000000V1'],
       releases: ['keep_file'],
       steps: [
@@ -43,8 +44,29 @@ const PARTIAL: WorkSessionDto = {
   pending: [],
 };
 
+/** A session whose one intent worked as an agent profile (#586). */
+const AS_SMITH: WorkSessionDto = {
+  ...PARTIAL,
+  sessionId: '01JBQ2X0000000000000000WS2',
+  intents: [
+    {
+      kind: 'write-notes',
+      description: 'Audit the entries of March',
+      profile: 'Smith',
+      notebooks: ['01JBQ2X00000000000000000V1'],
+      releases: ['create_note'],
+      steps: [
+        { id: 'read-profile', does: 'Read the agent profile Smith', done: true },
+        { id: 'read-skill', does: 'Read the skill write-notes', done: true },
+      ],
+      ran: ['create_note'],
+      addedAt: '2026-12-03T11:00:00.000Z',
+    },
+  ],
+};
+
 vi.mock('../../shared/api/source', () => ({
-  getNotebookWorkSessions: vi.fn(async () => ({ sessions: [PARTIAL] })),
+  getNotebookWorkSessions: vi.fn(async () => ({ sessions: [PARTIAL, AS_SMITH] })),
 }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -86,6 +108,16 @@ describe('the Work sessions of a notebook', () => {
     expect(text).toContain('Read the skill keep-files');
     expect(text).toContain('Pending: Write the note that shows the file');
     expect(text).toContain('Ran: keep_file');
+  });
+
+  it('says the agent profile an intent worked as, and its read (#586)', async () => {
+    const text = await rendered('en_US');
+    expect(text).toContain('Claude as Smith for a person');
+    expect(text).toContain('as Smith');
+    expect(text).toContain('Read the agent profile Smith');
+    const portuguese = await rendered('pt_BR');
+    expect(portuguese).toContain('Claude como Smith por');
+    expect(portuguese).toContain('Ler o perfil de agente Smith');
   });
 
   it('in Portuguese, with no key left unsaid', async () => {

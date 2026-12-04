@@ -309,13 +309,19 @@ export class ReadCatalogHistory {
   async execute(
     publicId: string,
   ): Promise<
-    Result<{ changes: Array<Omit<ModelChange, 'agent'>>; truncated: boolean }, DomainError>
+    Result<
+      { changes: Array<Omit<ModelChange, 'agent' | 'agentProfile'>>; truncated: boolean },
+      DomainError
+    >
   > {
     const entry = await visible(this.deps, publicId);
     if (!entry) return err(DomainError.notFound('Model not found'));
     const history = await this.deps.readingOf(entry).history(entry.notebookId);
     return ok({
-      changes: history.changes.map(({ agent: _never, ...change }) => change),
+      // Nor the profile the connector wrote as, which says who as much (#586).
+      changes: history.changes.map(
+        ({ agent: _never, agentProfile: _neither, ...change }) => change,
+      ),
       truncated: history.truncated,
     });
   }

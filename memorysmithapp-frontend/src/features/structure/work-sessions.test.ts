@@ -12,6 +12,7 @@ function session(overrides: Partial<WorkSessionDto>): WorkSessionDto {
       {
         kind: 'keep-files',
         description: 'Keep the photo',
+        profile: null,
         notebooks: ['01JBQ2X00000000000000000V1'],
         releases: ['keep_file'],
         steps: [

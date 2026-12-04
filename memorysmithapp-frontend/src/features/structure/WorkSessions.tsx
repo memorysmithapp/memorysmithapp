@@ -74,6 +74,9 @@ function SessionRow({ session }: { session: WorkSessionDto }) {
   });
   const state = sessionState(session);
   const steps = stepCount(session);
+  // The one profile its intents worked as, said beside the agent (#586).
+  const profiles = [...new Set(session.intents.flatMap((intent) => intent.profile ?? []))];
+  const person = session.userId === me ? t('noteAuthor.you') : t('noteAuthor.person');
   return (
     <article className="work-session" aria-label={t('workSessions.label')}>
       <header className="work-session-head">
@@ -81,10 +84,13 @@ function SessionRow({ session }: { session: WorkSessionDto }) {
           {t(`workSessions.state.${state}`)}
         </span>
         <span className="work-session-who">
-          {t('workSessions.who', {
-            agent: session.agent.clientName,
-            person: session.userId === me ? t('noteAuthor.you') : t('noteAuthor.person'),
-          })}
+          {profiles.length === 1
+            ? t('workSessions.whoAs', {
+                agent: session.agent.clientName,
+                profile: profiles[0],
+                person,
+              })
+            : t('workSessions.who', { agent: session.agent.clientName, person })}
         </span>
         <time dateTime={session.startedAt} className="work-session-when">
           {when.format(new Date(session.startedAt))}
@@ -109,6 +115,11 @@ function IntentItem({ intent }: { intent: WorkIntentDto }) {
     <li className="work-session-intent">
       <p className="work-session-intent-head">
         <strong>{t(`workSessions.kind.${intent.kind}`)}</strong>
+        {intent.profile ? (
+          <span className="chip work-session-profile">
+            {t('workSessions.asProfile', { profile: intent.profile })}
+          </span>
+        ) : null}
         <span>{intent.description}</span>
       </p>
       <ul className="work-session-checklist">
@@ -139,6 +150,9 @@ function stepLabel(
 ): string {
   if (step.id === 'read-skill') {
     return t('workSessions.step.read-skill', { skill: skillOfKind(intent.kind) ?? '' });
+  }
+  if (step.id === 'read-profile') {
+    return t('workSessions.step.read-profile', { profile: intent.profile ?? '' });
   }
   if (step.id === 'write') return t(`workSessions.write.${intent.kind}`);
   return t(`workSessions.step.${step.id}`, step.does);

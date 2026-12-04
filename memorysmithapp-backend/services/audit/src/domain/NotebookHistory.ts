@@ -23,6 +23,8 @@ export interface TrailEntry {
   readonly payload: Readonly<Record<string, unknown>>;
   /** The connector that wrote it, or null for a person in the interface. */
   readonly agent: string | null;
+  /** The agent profile the connector wrote as, when it worked as one (#586). */
+  readonly agentProfile?: string | null | undefined;
   /**
    * The instant its authorship was stamped. One request stamps every write it
    * makes with one, so an import's writes carry the instant of the
@@ -46,6 +48,8 @@ export interface NotebookChange {
   /** The name of what changed, when the change says it. */
   readonly name: string | null;
   readonly agent: string | null;
+  /** The agent profile the connector wrote as; absent when it worked as none (#586). */
+  readonly agentProfile?: string | undefined;
   readonly message: string | null;
   /** The model a notebook was created from, by its name then; only on its creation (#446). */
   readonly fromModel: string | null;
@@ -181,6 +185,7 @@ export function notebookHistoryOf(
       subjectId: entry.subjectId,
       name: nameOf(entry),
       agent: entry.agent,
+      ...(entry.agentProfile ? { agentProfile: entry.agentProfile } : {}),
       message: text(entry.payload['message']),
       fromModel: fromModelOf(entry),
       ...(entry.you === undefined ? {} : { you: entry.you }),

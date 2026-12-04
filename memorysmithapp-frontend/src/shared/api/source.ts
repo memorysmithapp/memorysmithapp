@@ -515,3 +515,29 @@ export {
   searchCatalogPage,
   withdrawModel,
 } from './backend';
+
+/** The agent profiles of a notebook (#586). */
+export function listAgentProfiles(
+  notebookId: string,
+): ReturnType<typeof backend.listAgentProfiles> {
+  return backend.listAgentProfiles(notebookId);
+}
+
+export function getAgentProfile(
+  notebookId: string,
+  name: string,
+): ReturnType<typeof backend.getAgentProfile> {
+  return backend.getAgentProfile(notebookId, name);
+}
+
+export function putAgentProfile(
+  notebookId: string,
+  name: string,
+  input: Parameters<typeof backend.putAgentProfile>[2],
+): ReturnType<typeof backend.putAgentProfile> {
+  return backend.putAgentProfile(notebookId, name, input);
+}
+
+export function deleteAgentProfile(notebookId: string, name: string): Promise<void> {
+  return backend.deleteAgentProfile(notebookId, name);
+}

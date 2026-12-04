@@ -125,6 +125,16 @@ export function CloseIcon(props: SVGProps<SVGSVGElement>) {
 }
 
 /** The pencil: you are reading, go and edit (#169). */
+/** A person: the role an assistant works as in a notebook (#586). */
+export function AgentProfileIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base(props)}>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </svg>
+  );
+}
+
 export function PencilIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg {...base(props)}>

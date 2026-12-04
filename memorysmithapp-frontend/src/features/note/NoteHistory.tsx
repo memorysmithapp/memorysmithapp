@@ -87,7 +87,13 @@ export function NoteHistory({
     // Who wrote: the connector when an agent did, and the person otherwise.
     // An agent writes AS somebody, so the name of the connector is what tells
     // the two apart on the screen.
-    entry.authorship.agent?.clientName ?? t('history.aPerson');
+    // An agent that worked as a profile says it after its name (#586).
+    entry.authorship.agent && entry.authorship.agentProfile
+      ? t('history.agentAs', {
+          agent: entry.authorship.agent.clientName,
+          profile: entry.authorship.agentProfile,
+        })
+      : (entry.authorship.agent?.clientName ?? t('history.aPerson'));
 
   return (
     <ol className="history-list">

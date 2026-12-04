@@ -137,6 +137,8 @@ export const modelChangeSchema = z.object({
   name: z.string().nullable(),
   /** The connector that wrote it, or null for a person in the interface. */
   agent: z.string().nullable(),
+  /** The agent profile the connector wrote as, when it worked as one (#586). */
+  agentProfile: z.string().optional(),
   message: z.string().nullable(),
   /** The model the notebook was created from, by its name then; only on its creation (#446). */
   fromModel: z.string().nullable().default(null),
@@ -204,7 +206,7 @@ export const publicModelContentsSchema = modelContentsSchema
 
 /** The history of a published model: when and what, never who (#431). */
 export const publicModelHistorySchema = z.object({
-  changes: z.array(modelChangeSchema.omit({ agent: true })),
+  changes: z.array(modelChangeSchema.omit({ agent: true, agentProfile: true })),
   truncated: z.boolean(),
 });
 

@@ -68,6 +68,8 @@ describe('the pages of the interface', () => {
       '/notebooks/:notebookId',
       '/notebooks/:notebookId/context',
       '/notebooks/:notebookId/guidance',
+      // The roles an assistant works as in it (#586).
+      '/notebooks/:notebookId/agent-profiles',
       '/notebooks/:notebookId/style',
       '/notebooks/:notebookId/templates',
       '/notebooks/:notebookId/attachments',

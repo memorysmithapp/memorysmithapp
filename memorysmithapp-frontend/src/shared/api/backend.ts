@@ -13,6 +13,8 @@ import {
   type NotebookStylePatch,
 } from '@memorysmithapp/contracts';
 import type {
+  AgentProfileDto,
+  AgentProfileSummaryDto,
   NotebookTableUsesDto,
   PreviewDto,
   DashboardCrossFilter as DashboardCross,
@@ -349,6 +351,7 @@ function nest(folders: FolderDto[], notes: NoteSummaryDto[]): FolderNode[] {
           updatedBy: {
             userId: note.updatedBy.userId,
             agent: note.updatedBy.agent?.clientName ?? null,
+            profile: note.updatedBy.agentProfile ?? null,
           },
         })),
       children: build(folder.folderId),
@@ -629,7 +632,8 @@ export interface GraphActivityDto {
   version?: number;
   /** The notes a search returned, in its order (#506). */
   noteIds?: string[];
-  who?: { userId: string; client: string; person: string };
+  /** Who did it; `profile` is the agent profile the agent worked as (#586). */
+  who?: { userId: string; client: string; person: string; profile?: string };
 }
 
 /** The activity of a notebook after the entry the graph saw last, oldest first (#495). */
@@ -960,7 +964,12 @@ export async function searchNotebook(
 export interface HistoryEntryDto {
   occurredAt: string;
   type: string;
-  authorship: { userId: string; agent: { clientName: string } | null };
+  authorship: {
+    userId: string;
+    agent: { clientName: string } | null;
+    /** The agent profile the write was made as (#586). */
+    agentProfile?: string;
+  };
   contentRef: { versionId: string } | null;
   /** The line its author left about the change, or null (RN-AUD-012). */
   message: string | null;
@@ -1060,4 +1069,38 @@ export async function dismissRevokedShare(notebookId: string): Promise<void> {
 
 export async function listNotifications(): Promise<NotificationDto[]> {
   return (await request<NotificationListDto>('/access/notifications')).notifications;
+}
+
+/** The agent profiles a notebook declares, by name and description (#586, RN-KNW-105). */
+export async function listAgentProfiles(notebookId: string): Promise<AgentProfileSummaryDto[]> {
+  const listed = await request<{ profiles: AgentProfileSummaryDto[] }>(
+    `/knowledge/notebooks/${notebookId}/agent-profiles`,
+  );
+  return listed.profiles;
+}
+
+/** One agent profile whole, with the revision its next write names. */
+export async function getAgentProfile(notebookId: string, name: string): Promise<AgentProfileDto> {
+  return request<AgentProfileDto>(
+    `/knowledge/notebooks/${notebookId}/agent-profiles/${encodeURIComponent(name)}`,
+  );
+}
+
+/** Declares or rewrites an agent profile; `baseRevision` is null for a new one. */
+export async function putAgentProfile(
+  notebookId: string,
+  name: string,
+  input: { description: string; content: string; baseRevision: string | null },
+): Promise<AgentProfileSummaryDto> {
+  return request<AgentProfileSummaryDto>(
+    `/knowledge/notebooks/${notebookId}/agent-profiles/${encodeURIComponent(name)}`,
+    { method: 'PUT', body: input },
+  );
+}
+
+export async function deleteAgentProfile(notebookId: string, name: string): Promise<void> {
+  await request<void>(
+    `/knowledge/notebooks/${notebookId}/agent-profiles/${encodeURIComponent(name)}`,
+    { method: 'DELETE' },
+  );
 }

@@ -35,6 +35,8 @@ export interface NoteAuthor {
   userId: string;
   /** The client the agent called itself, or null when the person wrote it. */
   agent: string | null;
+  /** The agent profile the agent wrote as, when it worked as one (#586). */
+  profile?: string | null;
 }
 
 export interface FolderNode {

@@ -2213,6 +2213,23 @@
 .template-card + .template-card {
   margin-top: 10px;
 }
+
+/* The agent profiles of a notebook (#586): a card per profile, as the
+   Templates; its actions and its form under its definition, and the button
+   that declares one under the last card. */
+.agent-profiles-page > .template-card:last-of-type,
+.agent-profiles-page > .agent-profile-form {
+  margin-bottom: 16px;
+}
+.agent-profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.agent-profile-form .field textarea {
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
 .template-card > summary {
   min-height: 50px;
   display: flex;

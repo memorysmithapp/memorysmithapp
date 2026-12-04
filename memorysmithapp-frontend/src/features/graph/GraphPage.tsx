@@ -556,7 +556,9 @@ export function GraphPage() {
           if (!simulated) readAgain = true;
           continue;
         }
-        const assistant = assistantOf(entry);
+        const assistant = assistantOf(entry, (client, profile) =>
+          t('graph.activity.as', { client, profile }),
+        );
         const plan = assistant ? planOf(entry, graph) : null;
         if (!assistant || !plan) continue;
         let held = working.get(assistant.key);
