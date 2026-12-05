@@ -1830,6 +1830,11 @@
     "invalidName": "A name is one word: a letter, then letters, digits or hyphens.",
     "taken": "This notebook already declares a profile named {{name}}.",
     "limit": "A notebook declares at most {{count}} agent profiles.",
+    "conflictTitle": "This profile changed while you edited it.",
+    "conflictMessage": "Your edit was not saved, and it is still in the form. Below is the profile as it is saved now: save yours over it, or take the saved one and drop yours. Whatever was written as it keeps its history.",
+    "storedNow": "Saved now",
+    "saveOver": "Save mine over it",
+    "takeStored": "Take the saved one",
     "parts": {
       "role": "Role",
       "knowledge": "Knowledge context",

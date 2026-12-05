@@ -1833,6 +1833,11 @@
     "invalidName": "O nome é uma palavra: uma letra, depois letras, dígitos ou hífens.",
     "taken": "Este caderno já declara um perfil chamado {{name}}.",
     "limit": "Um caderno declara no máximo {{count}} perfis de agente.",
+    "conflictTitle": "Este perfil mudou enquanto você o editava.",
+    "conflictMessage": "Sua edição não foi salva e continua no formulário. Abaixo está o perfil como está salvo agora: salve o seu por cima dele, ou fique com o salvo e descarte o seu. O que foi escrito como ele mantém o histórico.",
+    "storedNow": "Salvo agora",
+    "saveOver": "Salvar o meu por cima",
+    "takeStored": "Ficar com o salvo",
     "parts": {
       "role": "Papel",
       "knowledge": "Contexto de conhecimento",

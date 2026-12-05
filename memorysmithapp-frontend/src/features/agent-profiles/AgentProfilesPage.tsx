@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useOutletContext } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { AGENT_PROFILE_LIMIT, type AgentProfileSummaryDto } from '@memorysmithapp/contracts';
-import { messageKeyOf } from '../../shared/api/error-mapper';
+import { ApiError, messageKeyOf } from '../../shared/api/error-mapper';
 import { queryKeys } from '../../shared/api/query-keys';
 import { useLiveInterval } from '../../shared/api/live';
 import {
@@ -195,19 +195,31 @@ function ProfileCard({
   );
 }
 
+/** A profile as it is stored: what a conflict shows beside the edit. */
+interface StoredProfile {
+  name: string;
+  description: string;
+  content: string;
+  revision: string;
+}
+
 /**
  * Declares a profile, or rewrites one on the revision it was read at: a name
  * only when it is new, its description and its definition always. A new one
  * starts from the four parts the skills write (RN-AGT-084).
+ *
+ * A rewrite refused because the profile changed elsewhere (#593) keeps what
+ * was typed, shows the profile as it is now, and lets the person save theirs
+ * over it, on its revision, or take the stored one and drop theirs.
  */
-function ProfileForm({
+export function ProfileForm({
   notebookId,
   existing,
   taken,
   onDone,
 }: {
   notebookId: string;
-  existing?: { name: string; description: string; content: string; revision: string };
+  existing?: StoredProfile;
   /** The names already declared, which a new profile cannot take. */
   taken: readonly string[];
   onDone: () => void;
@@ -221,9 +233,13 @@ function ProfileForm({
   );
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // The revision the next save rewrites, and the profile as it is now when a
+  // save was refused because it changed elsewhere.
+  const [base, setBase] = useState<string | null>(existing?.revision ?? null);
+  const [stored, setStored] = useState<StoredProfile | null>(null);
   const problem = profileDraftProblem(draft, existing ? [] : taken);
 
-  const save = async () => {
+  const save = async (over: string | null = base) => {
     if (problem) {
       setFailure(t(problem.key, problem.values));
       return;
@@ -234,7 +250,7 @@ function ProfileForm({
       await putAgentProfile(notebookId, draft.name.trim(), {
         description: draft.description.trim(),
         content: draft.content,
-        baseRevision: existing?.revision ?? null,
+        baseRevision: over,
       });
       await Promise.all([
         client.invalidateQueries({ queryKey: queryKeys.agentProfiles(notebookId) }),
@@ -242,9 +258,32 @@ function ProfileForm({
       ]);
       onDone();
     } catch (error) {
-      setFailure(t(messageKeyOf(error)));
+      if (existing && error instanceof ApiError && error.code === 'CONFLICT') {
+        try {
+          setStored(await getAgentProfile(notebookId, existing.name));
+        } catch (reading) {
+          // Gone meanwhile, or unreadable: said as the API said it.
+          setFailure(t(messageKeyOf(reading)));
+        }
+      } else {
+        setFailure(t(messageKeyOf(error)));
+      }
       setBusy(false);
     }
+  };
+
+  const saveOver = () => {
+    if (!stored) return;
+    setBase(stored.revision);
+    setStored(null);
+    void save(stored.revision);
+  };
+
+  const takeStored = () => {
+    if (!stored) return;
+    setDraft({ name: stored.name, description: stored.description, content: stored.content });
+    setBase(stored.revision);
+    setStored(null);
   };
 
   return (
@@ -290,11 +329,31 @@ function ProfileForm({
         </label>
       </div>
       {failure ? <p className="field-hint is-wrong">{failure}</p> : null}
+      {stored ? (
+        <div className="agent-profile-conflict" role="alert">
+          <p>
+            <strong>{t('agentProfiles.conflictTitle')}</strong> {t('agentProfiles.conflictMessage')}
+          </p>
+          <p className="field-label">{t('agentProfiles.storedNow')}</p>
+          <p className="template-card-hint">{stored.description}</p>
+          <div className="agent-profile-stored">
+            <ReadOnlyMarkdown markdown={stored.content} />
+          </div>
+          <div className="agent-profile-actions">
+            <Button variant="quiet" small disabled={busy} onClick={takeStored}>
+              {t('agentProfiles.takeStored')}
+            </Button>
+            <Button variant="primary" small disabled={busy} onClick={saveOver}>
+              {t('agentProfiles.saveOver')}
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <div className="agent-profile-actions">
         <Button variant="quiet" small disabled={busy} onClick={onDone}>
           {t('agentProfiles.cancel')}
         </Button>
-        <Button variant="primary" small type="submit" disabled={busy}>
+        <Button variant="primary" small type="submit" disabled={busy || stored !== null}>
           {t('agentProfiles.save')}
         </Button>
       </div>
