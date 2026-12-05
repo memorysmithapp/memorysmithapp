@@ -845,7 +845,7 @@ test.describe('the pages of an account', () => {
     await expect(box).toHaveValue('');
   });
 
-  test('opens a note from the search with where the term was found highlighted, until cleared (#610)', async ({
+  test('opens a note from the search with where the term was found highlighted, the term kept in the field, until cleared (#610, #627)', async ({
     app,
     notebook,
   }) => {
@@ -870,18 +870,28 @@ test.describe('the pages of an account', () => {
         return registry?.get('search-hit')?.size ?? 0;
       });
     await expect.poll(painted).toBe(1);
+    // The field still says what was searched while the note shows it (#627).
+    await expect(box).toHaveValue('SECOND');
 
+    // The note's own clear takes the highlight and the word together.
     await notice.locator('button').click();
     await expect(notice).toHaveCount(0);
     await expect.poll(painted).toBe(0);
+    await expect(box).toHaveValue('');
 
     // Searching again from the note and choosing it closes the list, though
     // the page is the one already open.
     await box.fill('first');
     await hit.click();
     await expect(app.locator('.global-search-results')).toHaveCount(0);
-    await expect(box).toHaveValue('');
+    await expect(box).toHaveValue('first');
     await expect(notice).toContainText('“first”');
+
+    // The × of the field empties it and takes the highlight off the note.
+    await app.locator('.app-header .global-search .search-box-clear').click();
+    await expect(box).toHaveValue('');
+    await expect(notice).toHaveCount(0);
+    await expect.poll(painted).toBe(0);
   });
 
   test('[page:/notebooks/:notebookId/guidance] reads the Guidance of a notebook, rendered', async ({

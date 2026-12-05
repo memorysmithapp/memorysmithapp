@@ -11,7 +11,7 @@ import {
 } from '../api/source';
 import type { SearchHit } from '../types/api';
 import { ApiError } from '../api/error-mapper';
-import type { SearchHighlightState } from '../../features/note/search-highlight';
+import { highlightOf, type SearchHighlightState } from '../../features/note/search-highlight';
 import { queryKeys } from '../api/query-keys';
 import {
   communityModelAddress,
@@ -21,7 +21,7 @@ import {
 } from '../api/note-address';
 import { intlLocale } from '../../i18n/intl-locale';
 import { byName } from '../../features/dashboard/catalogue';
-import { BookIcon, CopyIcon, FileIcon, GlobeIcon, SearchIcon } from './icons';
+import { BookIcon, CloseIcon, CopyIcon, FileIcon, GlobeIcon, SearchIcon } from './icons';
 import { flatten, readable } from '../../features/search/note-hits';
 import { highlight } from '../../features/search/highlight';
 
@@ -64,7 +64,10 @@ export function GlobalSearch() {
   // Every navigation has a key of its own, the one to the page already open
   // included: choosing the note on the screen, to see another search
   // highlighted in it (#610), is a result chosen too.
-  const { key: navigation } = useLocation();
+  const location = useLocation();
+  const { key: navigation } = location;
+  // The note on the screen shows what was searched highlighted (#610).
+  const highlighted = highlightOf(location.state).length > 0;
   const [typed, setTyped] = useState('');
   const [debounced, setDebounced] = useState('');
   const [open, setOpen] = useState(false);
@@ -78,11 +81,30 @@ export function GlobalSearch() {
     return () => clearTimeout(timer);
   }, [typed]);
 
-  // A result chosen is a page opened: the field is emptied and the list closes.
+  // A result chosen is a page opened: the list closes, and the field keeps
+  // what was searched while the note it opened shows it highlighted (#627);
+  // any other page, and the note's own clear, empty it.
   useEffect(() => {
     setOpen(false);
+    if (!highlighted) setTyped('');
+  }, [navigation, highlighted]);
+
+  /**
+   * The × of the field, and Esc: the field is emptied, the list closes, and
+   * the note on the screen loses its highlight, so the field and the page
+   * never disagree about what was searched (#627).
+   */
+  const clear = useRef<() => void>(() => undefined);
+  clear.current = () => {
     setTyped('');
-  }, [navigation]);
+    setOpen(false);
+    if (highlighted) {
+      void navigate(`${location.pathname}${location.search}${location.hash}`, {
+        replace: true,
+        state: null,
+      });
+    }
+  };
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -105,8 +127,7 @@ export function GlobalSearch() {
       // Esc empties it wherever the focus went (#192); a key some other
       // surface already took is left to that surface.
       if (event.key !== 'Escape' || event.defaultPrevented) return;
-      setTyped('');
-      setOpen(false);
+      clear.current();
     }
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -281,7 +302,20 @@ export function GlobalSearch() {
           <kbd className="search-box-key" aria-hidden="true">
             {SHORTCUT}
           </kbd>
-        ) : null}
+        ) : (
+          <button
+            type="button"
+            className="search-box-clear"
+            aria-label={t('globalSearch.clear')}
+            title={t('globalSearch.clear')}
+            onClick={() => {
+              clear.current();
+              field.current?.focus();
+            }}
+          >
+            <CloseIcon width={14} height={14} />
+          </button>
+        )}
       </div>
       {asking ? (
         <div id="global-search-results" className="global-search-results">

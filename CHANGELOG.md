@@ -27,6 +27,7 @@ issues each entry cites.
 
 ### Changed
 
+- **The search field keeps what you searched while its note shows it highlighted**, and an × in the field empties it and takes the highlight off the note; Esc does the same. Going anywhere else, or clearing the highlight on the note, empties the field as before (#627).
 - **MemorySmith runs on Node.js 24.** Every function of the product moves off Node.js 22, which AWS stops supporting on 2027-05-30, so it keeps receiving security patches and can keep being delivered; prints and previews of notes are drawn on the new runtime too (#579).
 
 ### Fixed

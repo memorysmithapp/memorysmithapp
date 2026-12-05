@@ -1746,6 +1746,7 @@
     "historyHint": "Every change of this model, the newest first, and the line its author left."
   },
   "globalSearch": {
+    "clear": "Clear the search",
     "placeholder": "Find notebooks, models and community models…",
     "groups": {
       "notes": "In {{notebook}}",
