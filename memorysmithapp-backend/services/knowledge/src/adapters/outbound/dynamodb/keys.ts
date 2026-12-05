@@ -108,6 +108,19 @@ export class KnowledgeKeys {
    * from every notebook it touches, so a notebook lists its sessions with one
    * Query and a session of a notebook another subscription holds stays here.
    */
+  /**
+   * The personal tags of one person (#601), in a partition of their own in
+   * the person's subscription: one item per notebook they tagged, under
+   * `NOTEBOOK#{v}`, so their whole listing is one Query.
+   */
+  personalTags(userId: string): string {
+    return `S#${this.subscriptionId.value}#PTAGS#${userId}`;
+  }
+
+  personalTagsOf(notebookId: string): string {
+    return `NOTEBOOK#${notebookId}`;
+  }
+
   work(): string {
     return `S#${this.subscriptionId.value}#WORK`;
   }

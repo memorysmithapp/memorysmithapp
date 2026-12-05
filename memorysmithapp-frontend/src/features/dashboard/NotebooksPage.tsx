@@ -22,6 +22,9 @@ import { AcceptedShareCard, PendingShareCard } from '../sharing/SharedNotebookCa
 import type { IncomingShareDto } from '@memorysmithapp/contracts';
 import type { NotebookSummary } from '../../shared/types/api';
 import { Button } from '../../shared/components/Button';
+import { useSearchParams } from 'react-router-dom';
+import { TagFilter } from '../tags/TagFilter';
+import { answersFilters, filterSuggestions, usePersonalTags } from '../tags/tags';
 
 /** One card of the row: a notebook of mine, or one shared with me (#256). */
 type Entry =
@@ -50,6 +53,23 @@ export function NotebooksPage() {
   useDocumentTitle(t('nav.notebooks'));
   // Cards or a list, in the order the person chose, as the browser keeps it (#600).
   const [choice, setChoice] = useShelfChoice('notebooks');
+  /**
+   * The tags the shelf is filtered by (#601), in the address, so a filtered
+   * shelf is a link: `?tag=semester:1&tag=college`.
+   */
+  const [search, setSearch] = useSearchParams();
+  const filters = search.getAll('tag');
+  const setFilters = (next: string[]) =>
+    setSearch(
+      (current) => {
+        const params = new URLSearchParams(current);
+        params.delete('tag');
+        for (const filter of next) params.append('tag', filter);
+        return params;
+      },
+      { replace: true },
+    );
+  const personal = usePersonalTags();
   const notebooks = query.data;
   /**
    * The notebooks shared with me appear here, among mine, by the same order,
@@ -130,11 +150,37 @@ export function NotebooksPage() {
     choice.reversed,
   ]);
 
+  // The tags each card carries: the notebook's, and the person's on it (#601).
+  const tagsOf = (entry: Entry): { own: string[]; mine: string[] } => {
+    const id = entry.kind === 'own' ? entry.notebook.id : entry.share.notebookId;
+    return {
+      own: entry.kind === 'own' ? entry.notebook.tags : (entry.share.tags ?? []),
+      mine: personal.get(id) ?? [],
+    };
+  };
+  const shown =
+    filters.length === 0
+      ? entries
+      : entries?.filter((entry) => {
+          // A share still waiting carries nothing to filter by.
+          if (entry.kind === 'shared' && entry.share.state === 'pending') return false;
+          const { own, mine } = tagsOf(entry);
+          return answersFilters(filters, own, mine);
+        });
+  const suggestions = filterSuggestions(
+    (entries ?? []).flatMap((entry) => {
+      const { own, mine } = tagsOf(entry);
+      return [...own, ...mine];
+    }),
+    filters,
+    locale,
+  );
+
   return (
     <section className="page shelf-page">
       <PageHeading
         title={t('nav.notebooks')}
-        count={entries?.length}
+        count={shown?.length}
         help={{ page: 'notebooks', text: t('notebooks.help') }}
         action={
           // A notebook, blank or from a model (#359); a new model starts on
@@ -149,8 +195,11 @@ export function NotebooksPage() {
         }
       />
       <ShelfControls page="notebooks" choice={choice} onChange={setChoice} />
+      {suggestions.length > 0 || filters.length > 0 ? (
+        <TagFilter filters={filters} suggestions={suggestions} onChange={setFilters} />
+      ) : null}
       <div className={choice.view === 'list' ? 'shelf-grid is-list' : 'shelf-grid'}>
-        {entries?.map((entry, index) => {
+        {shown?.map((entry, index) => {
           const strip = index % 2 === 0 ? 'blue' : 'orange';
           if (entry.kind === 'own') {
             return (
@@ -180,6 +229,9 @@ export function NotebooksPage() {
         <ShelfSkeleton />
       ) : null}
       {entries?.length === 0 && <p className="hint home-empty">{t('dashboard.noNotebooks')}</p>}
+      {entries && entries.length > 0 && shown?.length === 0 ? (
+        <p className="hint home-empty">{t('tags.noMatch', { tags: filters.join(', ') })}</p>
+      ) : null}
 
       <NewNotebookDialog open={creating} onClose={() => setCreating(false)} />
       <TransferDialogs

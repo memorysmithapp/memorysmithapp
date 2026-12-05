@@ -20,6 +20,8 @@
 export const queryKeys = {
   /** The catalogue of the account. */
   notebooks: () => ['notebooks'] as const,
+  /** The person's own tags on the notebooks they reach (#601). */
+  personalTags: () => ['personal-tags'] as const,
 
   /**
    * What fills the space of the subscription (#197). Deleting a notebook, a

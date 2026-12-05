@@ -23,6 +23,11 @@ import {
   type NoteOrder,
   notebookStyleOf,
   notebookStylePatchSchema,
+  readTagFilter,
+  TAG_LIMIT,
+  TAG_MAX_LENGTH,
+  readTags,
+  tagsMatchAll,
   type NotebookStyle,
   type NotebookStylePatch,
   type WorkIntentRequest,
@@ -205,6 +210,29 @@ function requireString(args: Record<string, unknown>, name: string, tool: string
     });
   }
   return value;
+}
+
+/** The tags list_notebooks filters by (#601): none when not given, refused when one is no tag. */
+function tagFilterArgument(args: Record<string, unknown>): string[] {
+  const value = args['tags'];
+  if (value === undefined || value === null) return [];
+  const written = typeof value === 'string' ? [value] : value;
+  if (!Array.isArray(written) || written.some((each) => typeof each !== 'string')) {
+    throw new GatewayError('VALIDATION', 'list_notebooks takes tags as a list of strings.', {
+      tags: value,
+    });
+  }
+  return (written as string[]).map((each) => {
+    const filter = readTagFilter(each);
+    if (filter === null) {
+      throw new GatewayError(
+        'VALIDATION',
+        `"${each}" is no tag: a tag is a word or key:value, or a key and a colon alone.`,
+        { tag: each },
+      );
+    }
+    return filter;
+  });
 }
 
 /** How a folder orders its notes: one of the two, or a refusal saying which they are. */
@@ -1370,7 +1398,21 @@ export class McpToolAdapter {
       }
 
       case 'list_notebooks': {
-        const notebooks = await knowledge.listNotebooks(caller);
+        const filters = tagFilterArgument(args);
+        const all = await knowledge.listNotebooks(caller);
+        if (filters.length > 0) {
+          // A notebook answers a tag as one of its own or as one of the person's (#601).
+          const tagged = all.filter((notebook) =>
+            tagsMatchAll(filters, [...notebook.tags, ...notebook.personalTags]),
+          );
+          return tagged.length > 0
+            ? json(tagged)
+            : text(
+                `No notebook this connector reaches carries ${filters.map((each) => `\`${each}\``).join(' and ')}. ` +
+                  'Call list_notebooks with no tags to see every notebook and its tags.',
+              );
+        }
+        const notebooks = all;
         if (notebooks.length === 0) {
           // Said to a connector that can create one: sending it to somebody
           // else is how an agent stopped to ask who manages its connection.
@@ -1531,6 +1573,27 @@ export class McpToolAdapter {
             : { noteOrder: noteOrderArgument(args, 'create_folder') }),
         });
         return json(folder);
+      }
+
+      case 'set_tags': {
+        const notebook = requireString(args, 'notebook', 'set_tags');
+        const written = args['tags'];
+        if (!Array.isArray(written) || written.some((each) => typeof each !== 'string')) {
+          throw new GatewayError('VALIDATION', 'set_tags takes tags as a list of strings.', {
+            tags: written ?? null,
+          });
+        }
+        const read = readTags(written as string[]);
+        if (!read.ok) {
+          throw new GatewayError(
+            'VALIDATION',
+            read.why === 'too-many'
+              ? `A notebook carries at most ${TAG_LIMIT} tags.`
+              : `"${read.tag ?? ''}" is no tag: a tag is a word or key:value, with one colon and no comma, up to ${TAG_MAX_LENGTH} characters.`,
+            { tag: read.tag ?? null },
+          );
+        }
+        return json({ tags: await knowledge.setTags(caller, notebook, read.tags) });
       }
 
       case 'set_style':

@@ -981,7 +981,7 @@ describe('Portability answers over the API', () => {
       folders: unknown[];
       notebook: { guidance: string | null };
     };
-    expect(document.documentVersion).toBe('1.9');
+    expect(document.documentVersion).toBe('1.10');
     expect(document.history).toBeUndefined();
     expect(document.notes).toEqual([]);
     expect(document.folders).toEqual([]);
@@ -1399,7 +1399,7 @@ describe('Portability answers over the API', () => {
       documentVersion: string;
       notebook: { agentProfiles?: Array<{ name: string; content: string }> };
     };
-    expect(document.documentVersion).toBe('1.9');
+    expect(document.documentVersion).toBe('1.10');
     expect(document.notebook.agentProfiles).toEqual([
       { name: 'Smith', description: 'Um auditor', content: smith },
     ]);
@@ -1440,6 +1440,55 @@ describe('Portability answers over the API', () => {
         expect(read.content).toBe(smith);
       }
     }
+  });
+
+  it("carries the notebook's own tags, and never a person's (#601)", async () => {
+    const { notebookId } = await seed();
+    await call(`/knowledge/notebooks/${notebookId}/tags`, {
+      method: 'PUT',
+      body: { tags: ['semester:1', 'school'] },
+    });
+    await call(`/knowledge/personal-tags/${notebookId}`, {
+      method: 'PUT',
+      body: { tags: ['mine'] },
+    });
+
+    await call(`/portability/notebooks/${notebookId}/export`, { method: 'POST' });
+    const exported = harness.archives.get([...harness.archives.keys()][0] ?? '') as Buffer;
+    const [entry, json] = Object.entries(readZip(exported))[0] as [string, string];
+    const document = JSON.parse(json) as { notebook: { tags?: string[] } };
+    expect(document.notebook.tags).toEqual(['semester:1', 'school']);
+    expect(json).not.toContain('mine');
+
+    const prepared = (await (await call('/portability/imports', { method: 'POST' })).json()) as {
+      uploadKey: string;
+    };
+    harness.uploads.set(
+      prepared.uploadKey,
+      createZip([{ path: entry, content: json }], new Date()),
+    );
+    const started = await call('/portability/imports/apply', {
+      method: 'POST',
+      body: { uploadKey: prepared.uploadKey, name: 'Semestre um' },
+    });
+    const { transferId } = (await started.json()) as { transferId: string };
+    const job = (await (await call(`/portability/transfers/${transferId}`)).json()) as {
+      notebookId: string;
+      status: string;
+    };
+    expect(job.status).toBe('ready');
+    const listed = (await (await call('/knowledge/notebooks')).json()) as Array<{
+      notebookId: string;
+      tags: string[];
+    }>;
+    expect(listed.find((each) => each.notebookId === job.notebookId)?.tags).toEqual([
+      'semester:1',
+      'school',
+    ]);
+    // The importer's personal tags stay on the notebook they wrote them on.
+    expect(await (await call('/knowledge/personal-tags')).json()).toEqual([
+      { notebookId, tags: ['mine'] },
+    ]);
   });
 
   it('writes only what the selection asks for, and the folders above it as a path', async () => {

@@ -274,6 +274,8 @@ export interface SharedNotebookView {
   readonly description: string;
   readonly noteCount: number;
   readonly updatedAt: string;
+  /** Its own tags, which everybody who reaches it sees (#601). */
+  readonly tags?: readonly string[];
   /**
    * Whether the notebook is declared as a model, and whether its owner already
    * accepted that a model is distributed under CC0 1.0 (#355, #357); null for a

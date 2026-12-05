@@ -248,12 +248,16 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
    * listed: accepting is the person's, on their Home (RN-ACC-026).
    */
   async listNotebooks(caller: AgentCaller): Promise<NotebookListing[]> {
-    const [notebooks, shared] = await Promise.all([
-      callApi<Array<{ notebookId: string; name: string; description: string; noteCount: number }>>(
-        this.origin,
-        caller,
-        '/knowledge/notebooks',
-      ),
+    const [notebooks, shared, personal] = await Promise.all([
+      callApi<
+        Array<{
+          notebookId: string;
+          name: string;
+          description: string;
+          noteCount: number;
+          tags?: string[];
+        }>
+      >(this.origin, caller, '/knowledge/notebooks'),
       callApi<
         Array<{
           notebookId: string;
@@ -264,9 +268,17 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
           pendingProfile: ShareAccessName | 'model-reader' | null;
           state: string;
           noteCount: number | null;
+          tags?: string[];
         }>
       >(this.origin, caller, '/access/shared'),
+      // The person's own tags (#601), on any notebook they reach.
+      callApi<Array<{ notebookId: string; tags: string[] }>>(
+        this.origin,
+        caller,
+        '/knowledge/personal-tags',
+      ),
     ]);
+    const personalOf = new Map(personal.map((entry) => [entry.notebookId, entry.tags]));
     return [
       ...notebooks.map((notebook) => ({
         notebookId: notebook.notebookId,
@@ -274,6 +286,8 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
         description: notebook.description,
         noteCount: notebook.noteCount,
         ownership: 'own' as const,
+        tags: notebook.tags ?? [],
+        personalTags: personalOf.get(notebook.notebookId) ?? [],
       })),
       ...shared
         // A model reader's share opens the model and never the notebook
@@ -292,6 +306,8 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
           access: notebook.profile,
           pendingAccess:
             notebook.pendingProfile === 'model-reader' ? null : notebook.pendingProfile,
+          tags: notebook.tags ?? [],
+          personalTags: personalOf.get(notebook.notebookId) ?? [],
         })),
     ];
   }
@@ -312,6 +328,8 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
       description: created.description,
       noteCount: 0,
       ownership: 'own',
+      tags: [],
+      personalTags: [],
     };
   }
 
@@ -1052,6 +1070,20 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
       { method: 'PATCH', body: style },
     );
     return notebookStyleOf(answered.style);
+  }
+
+  async setTags(
+    caller: AgentCaller,
+    notebookId: string,
+    tags: readonly string[],
+  ): Promise<string[]> {
+    const answered = await callApi<{ tags: string[] }>(
+      this.origin,
+      caller,
+      `/knowledge/notebooks/${notebookId}/tags`,
+      { method: 'PUT', body: { tags } },
+    );
+    return answered.tags;
   }
 
   async notebookContext(caller: AgentCaller, notebookId: string): Promise<string> {

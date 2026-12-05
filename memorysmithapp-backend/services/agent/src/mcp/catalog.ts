@@ -15,7 +15,13 @@
  */
 
 import { createHash } from 'node:crypto';
-import { WORK_KIND_SPECS, WORK_KINDS, WORK_READ_TOOLS } from '@memorysmithapp/contracts';
+import {
+  TAG_LIMIT,
+  TAG_MAX_LENGTH,
+  WORK_KIND_SPECS,
+  WORK_KINDS,
+  WORK_READ_TOOLS,
+} from '@memorysmithapp/contracts';
 import {
   BUILD_DASHBOARDS_SKILL,
   DESIGN_NOTEBOOK_SKILL,
@@ -305,10 +311,23 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'which also names its owner and the access the share grants: `reader` writes nothing, ' +
       '`content-editor` writes notes and files but not folders, guidance or templates, ' +
       '`notebook-editor` writes all of them; `pendingAccess` is an increase waiting for the ' +
-      "person's acceptance, which grants nothing until accepted. Call whoami before it: " +
+      "person's acceptance, which grants nothing until accepted. Each carries `tags`, the " +
+      "notebook's own, which everybody who reaches it sees, and `personalTags`, this person's " +
+      'own, which nobody else sees. A tag is a word or key:value (`school`, ' +
+      '`environment:production`), compared whatever its case. Pass `tags` to list only the ' +
+      'notebooks that carry every one of them, as their own or as a personal one; a key and a ' +
+      'colon alone (`environment:`) matches every value of the key. Call whoami before it: ' +
       'whoami lists the same notebooks, together with how to write in them and the skills to ' +
       'read before a task.',
-    inputSchema: object({}),
+    inputSchema: object({
+      tags: {
+        type: 'array',
+        items: { type: 'string' },
+        description:
+          'Optional. Only the notebooks that carry every one of these tags: a tag, or a key ' +
+          'and a colon alone for every value of the key.',
+      },
+    }),
     annotations: { readOnlyHint: true },
   },
   {
@@ -583,6 +602,28 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       },
       ['notebook', 'folder', 'noteOrder'],
     ),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: 'set_tags',
+    title: "Set the notebook's tags",
+    description:
+      "Sets the notebook's own tags, whole: the list given replaces the one it had, and an " +
+      'empty list removes them all. A tag is a word or key:value with one colon, no comma, up ' +
+      `to ${TAG_MAX_LENGTH} characters, at most ${TAG_LIMIT} of them; a tag written twice ` +
+      'whatever its case is kept once. Everybody who reaches the notebook sees them and ' +
+      'list_notebooks filters by them. Only whoever administers the notebook sets them. Tag ' +
+      'what the notebook is (`environment:production`, `semester:1`), when the person asks for ' +
+      "it; a person's personal tags are theirs, set only in the interface. Answers the tags as " +
+      'they are kept.',
+    inputSchema: object(
+      {
+        notebook: notebookArgument,
+        tags: { type: 'array', items: { type: 'string' } },
+      },
+      ['notebook', 'tags'],
+    ),
+    // The same list twice is the same tags (#601).
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   },
   {

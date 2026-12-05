@@ -56,6 +56,7 @@ const structure: NotebookStructure = {
     noteCount: 3,
     updatedAt: '2026-09-20T00:00:00.000Z',
     effectiveRole: 'OWNER',
+    tags: [],
   },
   guidance: null,
   guidanceRevision: null,

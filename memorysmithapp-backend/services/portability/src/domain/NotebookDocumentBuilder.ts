@@ -28,7 +28,7 @@ import type { ParameterDeclaration } from './NotebookModel.js';
  * through that schema, so what reaches the archive is what the specification
  * of the format describes and nothing else (RN-PRT-011).
  */
-export const NOTEBOOK_DOCUMENT_VERSION = '1.9';
+export const NOTEBOOK_DOCUMENT_VERSION = '1.10';
 
 /**
  * One version of a model, as a `1.4` document carried it (#397): its meta and
@@ -232,6 +232,8 @@ export interface NotebookDocument {
     readonly style?: DocumentStyle | undefined;
     /** Its agent profiles (#586); absent before `1.9`, and when it declares none. */
     readonly agentProfiles?: readonly DocumentAgentProfile[] | undefined;
+    /** Its own tags (#601); absent before `1.10`, and when it carries none. */
+    readonly tags?: readonly string[] | undefined;
   };
   readonly folders: ReadonlyArray<{
     readonly folderId: string;
@@ -313,6 +315,8 @@ export interface ExportInput {
   readonly agentProfiles?: readonly DocumentAgentProfile[] | undefined;
   /** How its notes are drawn and printed (#493). */
   readonly style?: DocumentStyle | undefined;
+  /** Its own tags (#601); a person's tags never travel. */
+  readonly tags?: readonly string[] | undefined;
   readonly folders: ExportFolder[];
   readonly notes: ExportNote[];
   /** What the trail says about this notebook, when it was asked for. */
@@ -538,6 +542,7 @@ export function buildNotebookDocument(
       description: input.notebookDescription,
       guidance: input.guidance,
       ...(input.style ? { style: input.style } : {}),
+      ...(input.tags && input.tags.length > 0 ? { tags: [...input.tags] } : {}),
       ...(input.agentProfiles && input.agentProfiles.length > 0
         ? { agentProfiles: input.agentProfiles.map((profile) => ({ ...profile })) }
         : {}),

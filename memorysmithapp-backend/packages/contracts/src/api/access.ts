@@ -408,6 +408,8 @@ export const incomingShareSchema = z.object({
   sharedAt: instantSchema,
   noteCount: z.number().int().nonnegative().nullable(),
   updatedAt: instantSchema.nullable(),
+  /** The notebook's own tags (#601): none while the share waits for an answer. */
+  tags: z.array(z.string()),
 });
 
 /** Leaving a notebook shared with me, and whether its owner is told (RN-ACC-028). */

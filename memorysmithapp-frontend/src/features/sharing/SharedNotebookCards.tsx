@@ -13,6 +13,7 @@ import { NotebookCard } from '../dashboard/NotebookCard';
 import { OwnershipMark } from './OwnershipMark';
 import { profileKey, sharesChanged } from './shares';
 import { Button } from '../../shared/components/Button';
+import { sharedTagsOf, TagsDialog } from '../tags/TagsDialog';
 
 /**
  * A notebook shared with me and accepted, as a card of Home (#256): what a
@@ -35,6 +36,7 @@ export function AcceptedShareCard({
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [tagging, setTagging] = useState(false);
   const [notifyOwner, setNotifyOwner] = useState(true);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -48,6 +50,8 @@ export function AcceptedShareCard({
     noteCount: share.noteCount ?? 0,
     updatedAt: share.updatedAt ?? share.sharedAt,
     effectiveRole: 'VIEWER',
+    // A server from before tags answers none (#601).
+    tags: share.tags ?? [],
   };
 
   async function answerIncrease(accept: boolean): Promise<void> {
@@ -122,6 +126,15 @@ export function AcceptedShareCard({
                   >
                     {t('dashboard.card.export')}
                   </MenuItem>
+                  {/* The person's own tags on it, and its owner's to read (#601). */}
+                  <MenuItem
+                    onSelect={() => {
+                      setOpen(false);
+                      setTagging(true);
+                    }}
+                  >
+                    {t('tags.menu')}
+                  </MenuItem>
                   <MenuDivider />
                 </>
               )}
@@ -135,6 +148,15 @@ export function AcceptedShareCard({
                 {t('sharing.card.leave')}
               </MenuItem>
             </Menu>
+            {tagging ? (
+              <TagsDialog
+                open
+                onClose={() => setTagging(false)}
+                notebook={sharedTagsOf(share)}
+                administers={false}
+                returnFocus={trigger}
+              />
+            ) : null}
           </div>
         )
       }

@@ -397,6 +397,25 @@ describe('a notebook model (#353, #431)', () => {
     });
   });
 
+  it('creates a notebook with none of the tags of its source (#601)', async () => {
+    await call(OWNER, `/portability/models/${notebookId}`, { method: 'PUT', body: declaration });
+    await call(OWNER, `/knowledge/notebooks/${notebookId}/tags`, {
+      method: 'PUT',
+      body: { tags: ['environment:production'] },
+    });
+    await call(OWNER, `/portability/models/${notebookId}/notebooks`, {
+      method: 'POST',
+      body: { name: 'Condomínio Aurora', values: { condomínio: 'Aurora' } },
+    });
+    const listed = await json<Array<{ notebookId: string; tags: string[] }>>(
+      await call(OWNER, '/knowledge/notebooks'),
+    );
+    expect(listed.find((each) => each.notebookId === notebookId)?.tags).toEqual([
+      'environment:production',
+    ]);
+    expect(listed.find((each) => each.notebookId !== notebookId)?.tags).toEqual([]);
+  });
+
   it('fills the parameters in a name the person typed, as in the name of the model (#448)', async () => {
     await call(OWNER, `/portability/models/${notebookId}`, { method: 'PUT', body: declaration });
     const started = await call(OWNER, `/portability/models/${notebookId}/notebooks`, {

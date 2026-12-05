@@ -57,6 +57,7 @@
   "GET /knowledge/notebooks/:v/tables",
   "GET /knowledge/notebooks/:v/tables/:t",
   "GET /knowledge/notebooks/:v/work-sessions",
+  "GET /knowledge/personal-tags",
   "GET /knowledge/work-sessions/:w",
   "GET /portability/models",
   "GET /portability/models/:v",
@@ -143,6 +144,8 @@
   "PUT /knowledge/notebooks/:v/guidance",
   "PUT /knowledge/notebooks/:v/limits/:user",
   "PUT /knowledge/notebooks/:v/notes/:n",
+  "PUT /knowledge/notebooks/:v/tags",
+  "PUT /knowledge/personal-tags/:v",
   "PUT /portability/models/:v",
   "PUT /portability/models/:v/publication"
 ]

@@ -179,6 +179,40 @@ test.describe('the pages of an account', () => {
     await expect(controls.locator('.shelf-direction')).toHaveAttribute('aria-pressed', 'true');
   });
 
+  test("[page:/notebooks] tags a notebook from its card, its own and the person's, and filters by them (#601)", async ({
+    app,
+    notebook,
+    state,
+  }) => {
+    await app.goto(`${state.surfaces.site}/notebooks`);
+    const card = app.locator('article.notebook-card', { hasText: notebook.name });
+    await card.locator('button.notebook-card-more').click();
+    await app.locator('.notebook-card-menu [role="menuitem"]').nth(1).click();
+    const form = app.locator('form.tags-form');
+    await expect(form).toBeVisible();
+    // Its own tag and one of the person's, each with Enter.
+    const own = form.locator(`#notebook-tags-${notebook.notebookId}`);
+    await own.fill('semester:1');
+    await own.press('Enter');
+    const mine = form.locator(`#personal-tags-${notebook.notebookId}`);
+    await mine.fill('functional');
+    await mine.press('Enter');
+    await form.locator('button[type="submit"]').click();
+    await expect(form).toHaveCount(0);
+    // The card shows both, the person's drawn apart.
+    await expect(card.locator('.tag-chip', { hasText: 'semester:1' })).toBeVisible();
+    await expect(card.locator('.tag-chip.is-personal', { hasText: 'functional' })).toBeVisible();
+    // A key alone finds every value, and the filter is a link.
+    await app.goto(`${state.surfaces.site}/notebooks?tag=semester:`);
+    await expect(app.locator('.tag-filter .tag-chip', { hasText: 'semester:' })).toBeVisible();
+    await expect(card).toBeVisible();
+    await app.goto(`${state.surfaces.site}/notebooks?tag=semester:1&tag=functional`);
+    await expect(card).toBeVisible();
+    await app.goto(`${state.surfaces.site}/notebooks?tag=no-such-tag-601`);
+    await expect(card).toHaveCount(0);
+    await expect(app.locator('.home-empty')).toBeVisible();
+  });
+
   test('[page:/] offers the notebooks read in last, each with the note read in it (#424)', async ({
     app,
     notebook,
