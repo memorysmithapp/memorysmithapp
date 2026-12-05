@@ -61,7 +61,10 @@ export function GlobalSearch() {
   const { t, i18n } = useTranslation();
   const locale = intlLocale(i18n.language);
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  // Every navigation has a key of its own, the one to the page already open
+  // included: choosing the note on the screen, to see another search
+  // highlighted in it (#610), is a result chosen too.
+  const { key: navigation } = useLocation();
   const [typed, setTyped] = useState('');
   const [debounced, setDebounced] = useState('');
   const [open, setOpen] = useState(false);
@@ -75,11 +78,11 @@ export function GlobalSearch() {
     return () => clearTimeout(timer);
   }, [typed]);
 
-  // A result chosen is a page left: the field is emptied and the list closes.
+  // A result chosen is a page opened: the field is emptied and the list closes.
   useEffect(() => {
     setOpen(false);
     setTyped('');
-  }, [pathname]);
+  }, [navigation]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {

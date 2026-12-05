@@ -874,6 +874,14 @@ test.describe('the pages of an account', () => {
     await notice.locator('button').click();
     await expect(notice).toHaveCount(0);
     await expect.poll(painted).toBe(0);
+
+    // Searching again from the note and choosing it closes the list, though
+    // the page is the one already open.
+    await box.fill('first');
+    await hit.click();
+    await expect(app.locator('.global-search-results')).toHaveCount(0);
+    await expect(box).toHaveValue('');
+    await expect(notice).toContainText('“first”');
   });
 
   test('[page:/notebooks/:notebookId/guidance] reads the Guidance of a notebook, rendered', async ({
