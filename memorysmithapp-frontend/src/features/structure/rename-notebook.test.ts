@@ -7,7 +7,13 @@ import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
 import { ApiError } from '../../shared/api/error-mapper';
 import type { NotebookStructure, NotebookSummary } from '../../shared/types/api';
-import { renameOf, renameRefusal, shelfRenamed, structureRenamed } from './rename-notebook';
+import {
+  heldName,
+  renameOf,
+  renameRefusal,
+  shelfRenamed,
+  structureRenamed,
+} from './rename-notebook';
 
 const t = ((key: string, values?: Record<string, unknown>) =>
   values ? `${key} ${JSON.stringify(values)}` : key) as unknown as TFunction;
@@ -39,5 +45,22 @@ describe('renaming a notebook', () => {
     expect(renameRefusal(forbidden, t, 'Outro')).toBe('Only the owner renames a notebook.');
 
     expect(renameRefusal(new Error('offline'), t, 'Outro')).toMatch(/^errors\./);
+  });
+
+  it('names the notebook that holds the name as it is called, not as it was typed (#594)', () => {
+    const shelf = [
+      { id: 'V2', name: 'Direito Imobiliário' },
+      { id: 'V3', name: 'Astronomia' },
+    ];
+    const named = new ApiError('CONFLICT', 'exists', 409, { notebookId: 'V2' });
+    expect(renameRefusal(named, t, 'direito imobiliario', shelf)).toBe(
+      'notebookRename.nameTaken {"name":"Direito Imobiliário"}',
+    );
+    // With no holder in the refusal, the name that meets it, whatever its case and accents.
+    const bare = new ApiError('CONFLICT', 'exists', 409);
+    expect(renameRefusal(bare, t, 'DIREITO IMOBILIARIO', shelf)).toBe(
+      'notebookRename.nameTaken {"name":"Direito Imobiliário"}',
+    );
+    expect(heldName('Outro', shelf)).toBe('Outro');
   });
 });

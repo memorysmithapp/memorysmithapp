@@ -992,7 +992,7 @@
       "heading": "Como um assistente trabalha num caderno",
       "body": "Um assistente escreve nos seus cadernos sob duas alavancas: uma que o MemorySmith segura e outra que você escreve.",
       "sessions": "As <b>sessões de trabalho</b> são a alavanca que o MemorySmith segura. Um assistente só escreve dentro de uma sessão, que ele abre com a sua intenção: o tipo de trabalho que vai fazer, e em quais cadernos. Cada tipo de trabalho libera as suas operações, e uma operação só roda depois que o assistente leu aquilo de que ela depende: o método da tarefa, o contexto do caderno, o Modelo de nota da pasta em que escreve. Uma escrita fora do plano, ou antes das suas leituras, é recusada, e nada é gravado. Ler não precisa de sessão.",
-      "closing": "Uma sessão termina com o seu resultado e os passos que ficaram pendentes; a que fica aberta duas horas sem nenhuma chamada é registrada como abandonada. A aba <b>Sessões</b> da visão geral do caderno mostra cada uma: as intenções, os passos feitos e pendentes, o que executou e como terminou.",
+      "closing": "Uma sessão termina com o seu resultado e os passos que ficaram pendentes; a que fica aberta duas horas sem nenhuma chamada é registrada como abandonada. A aba <b>Sessões de trabalho</b> da visão geral do caderno mostra cada uma: as intenções, os passos feitos e pendentes, o que executou e como terminou.",
       "profiles": "Os <b>perfis de agente</b> são a alavanca que você escreve. Um caderno pode declarar os papéis que um assistente assume nele, como Smith, um auditor financeiro, ou Alfred, que mantém as pastas em ordem, cada um com o seu papel, o que conhece, como se comporta e onde para. A Orientação vale para todos os perfis, e um perfil acrescenta o que é do seu papel. Uma sessão trabalha como um perfil: o único é assumido sozinho e, havendo vários, o assistente escolhe um. O que ele escreve diz isso, ao lado da pessoa que o conectou: Claude como Smith.",
       "taught": "Um perfil é ensinado, não imposto: o assistente recebe a definição quando a sessão abre, e o que a sessão permite continua sendo o seu plano."
     },
@@ -1033,7 +1033,7 @@
       },
       "sessions": {
         "term": "Sessões de trabalho",
-        "definition": "A aba Sessões da visão geral do caderno lista as sessões em que assistentes trabalharam nele, as mais recentes primeiro: quem, como qual perfil, o que cada uma declarou, os passos feitos e pendentes, e como terminou."
+        "definition": "A aba Sessões de trabalho da visão geral do caderno lista as sessões em que assistentes trabalharam nele, as mais recentes primeiro: quem, como qual perfil, o que cada uma declarou, os passos feitos e pendentes, e como terminou."
       },
       "graph": {
         "term": "Grafo",
