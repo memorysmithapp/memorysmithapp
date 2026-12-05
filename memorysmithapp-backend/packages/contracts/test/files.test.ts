@@ -1,6 +1,6 @@
 /**
  * The closed list of types a notebook keeps, and the one thing that makes the
- * type mean anything: the bytes (#166, RN-KNW-075).
+ * type mean anything: the bytes (#166, RN-KNW-113).
  *
  * The extension decides nothing here, on purpose, so every case below names a
  * type and hands it bytes — and the cases that matter most are the ones where
@@ -23,9 +23,10 @@ const iso = (brand: string): Uint8Array =>
   new Uint8Array([0, 0, 0, 0x18, ...text('ftyp'), ...text(brand), 0, 0, 0, 0]);
 
 describe('the list of types is closed', () => {
-  it('holds the seventeen and nothing else', () => {
-    // The sixteen, and the CSV a Table imports its rows from (#366).
-    expect(FILE_MIME_TYPES).toHaveLength(17);
+  it('holds the twenty and nothing else', () => {
+    // The sixteen, the CSV a Table imports its rows from (#366), and the TSV,
+    // the JSON and the XML it imports them from too (#615).
+    expect(FILE_MIME_TYPES).toHaveLength(20);
     expect(fileTypeOf('application/x-msdownload')).toBeNull();
     expect(fileTypeOf('text/html')).toBeNull();
     expect(bytesSupport('text/html', text('<!doctype html>'))).toBe(false);
@@ -54,6 +55,21 @@ describe('the bytes have to support the type that was declared', () => {
     expect(bytesSupport('text/csv', text('date;amount\n2026-10-01;120,50\n'))).toBe(true);
     expect(bytesSupport('text/csv', text('descrição,valor\nfarmácia,30\n'))).toBe(true);
     expect(bytesSupport('text/csv', PNG)).toBe(false);
+  });
+
+  it('takes a TSV, a JSON and an XML as text that opens as each does, under their other names too (#615)', () => {
+    expect(bytesSupport('text/tab-separated-values', text('date\tamount\n2026-10-01\t12\n'))).toBe(
+      true,
+    );
+    expect(bytesSupport('application/json', text('﻿  [{"a": 1}]'))).toBe(true);
+    expect(bytesSupport('application/json', text('{"rows": []}'))).toBe(true);
+    expect(bytesSupport('application/json', text('a,b\n1,2'))).toBe(false);
+    expect(bytesSupport('application/xml', text('<?xml version="1.0"?><rows/>'))).toBe(true);
+    expect(bytesSupport('application/xml', text('[1]'))).toBe(false);
+    expect(bytesSupport('application/json', PNG)).toBe(false);
+    expect(fileTypeOf('text/xml')?.mimeType).toBe('application/xml');
+    expect(fileTypeOf('text/json')?.mimeType).toBe('application/json');
+    expect(rendersAs('application/xml')).toBe('card');
   });
 
   it('accepts each format under its own signature', () => {

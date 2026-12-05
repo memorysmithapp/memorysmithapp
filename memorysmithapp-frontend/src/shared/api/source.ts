@@ -85,6 +85,12 @@ export function queryTable(
   return backend.queryTable(...args);
 }
 
+export function importTableRows(
+  ...args: Parameters<typeof backend.importTableRows>
+): ReturnType<typeof backend.importTableRows> {
+  return backend.importTableRows(...args);
+}
+
 /** The Dashboards of a notebook, what one shows now, and its deletion (#368). */
 export function listDashboards(notebookId: string): ReturnType<typeof backend.listDashboards> {
   return backend.listDashboards(notebookId);

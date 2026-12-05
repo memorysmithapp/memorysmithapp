@@ -16,7 +16,9 @@ import { noteAddress, tablesAddress } from '../../shared/api/note-address';
 import { useLiveInterval } from '../../shared/api/live';
 import { formatBytes } from '../../shared/components/StorageBar';
 import { SkeletonBar, SkeletonRegion } from '../../shared/components/Skeleton';
-import { TableIcon } from '../../shared/components/icons';
+import { TableIcon, UploadIcon } from '../../shared/components/icons';
+import { Button } from '../../shared/components/Button';
+import { ImportRows } from './ImportRows';
 import { ListPager } from '../../shared/components/ListPager';
 import { TableRowDialog, type TableRowField } from '../../shared/components/TableRowDialog';
 import { intlLocale } from '../../i18n/intl-locale';
@@ -25,13 +27,15 @@ import { columnsOf, formatCell, type ColumnView } from './cells';
 const PAGE_SIZE = 25;
 
 /**
- * The Tables of a notebook (#366, RN-KNW-077): each with what it is for, its
+ * The Tables of a notebook (#366, RN-KNW-115): each with what it is for, its
  * columns and how many rows it holds, and, open, its rows page by page and its
  * schema, column by column.
  *
- * Nothing is written here (#462): tables are created, their rows written and
- * the tables deleted by an agent, through the connector. The page is how a
- * person — the Reader of a share too — sees what the agent kept.
+ * Tables are created, altered and deleted by an agent, through the connector
+ * (#462): the page is how a person — the Reader of a share too — sees what the
+ * agent kept. The one write made here is the import of rows from a file of
+ * the person's into a table they may write (#615), so a large file reaches
+ * the table without passing through an agent.
  */
 export function TablesPage() {
   const { t, i18n } = useTranslation();
@@ -106,6 +110,7 @@ export function TablesPage() {
             table={chosen}
             locale={locale}
             notes={notesOf(chosen.name)}
+            writable={structure.permissions.writeContent}
           />
         ) : (
           <>
@@ -167,15 +172,19 @@ function TableDetail({
   table,
   locale,
   notes,
+  writable,
 }: {
   notebookId: string;
   table: NotebookTableDto;
   locale: string;
   notes: readonly NoteRefDto[];
+  /** Whether the person may write the notebook's content, and so import rows (#615). */
+  writable: boolean;
 }) {
   const { t } = useTranslation();
   const descriptionOf = useDescriptionOf();
   const [tab, setTab] = useState<Tab>('data');
+  const [importing, setImporting] = useState(false);
   const columns = columnsOf(table);
 
   return (
@@ -193,7 +202,16 @@ function TableDetail({
             {table.key ? ` · ${t('tables.keyIs', { columns: table.key.join(', ') })}` : ''}
           </p>
         </div>
+        {writable && !table.system ? (
+          <Button className="table-import" onClick={() => setImporting(true)}>
+            <UploadIcon />
+            {t('tables.import.action')}
+          </Button>
+        ) : null}
       </header>
+      {importing ? (
+        <ImportRows notebookId={notebookId} table={table} onClose={() => setImporting(false)} />
+      ) : null}
       <p className="table-detail-meta">
         {notes.length === 0
           ? t('tables.shownByNone')

@@ -780,7 +780,38 @@
     },
     "shownBy_one": "Shown in {{count}} note",
     "shownBy_other": "Shown in {{count}} notes",
-    "shownByNone": "No note shows this table."
+    "shownByNone": "No note shows this table.",
+    "import": {
+      "action": "Import",
+      "title": "Import rows",
+      "lead": "Choose a file whose header names the columns of “{{table}}”. Every row is checked against the table before any is written, and you confirm before it imports.",
+      "formats": "CSV, TSV, Excel (.xlsx), JSON (an array of objects) or XML (a root of repeated records). The file stays among the notebook's attachments.",
+      "modeLabel": "Rows whose key the table already holds",
+      "mode": {
+        "insert": "Refuse them",
+        "upsert": "Update them"
+      },
+      "purpose": "Rows imported into the table “{{table}}”",
+      "preparing": "Reading the file… {{percent}}",
+      "checking": "Checking every row against the table…",
+      "checked_one": "{{rows}} row fits the table: {{inserting}} new, {{updating}} updated.",
+      "checked_other": "{{rows}} rows fit the table: {{inserting}} new, {{updating}} updated.",
+      "source": "From {{file}}, sheet {{sheet}}.",
+      "confirm_one": "Import {{rows}} row",
+      "confirm_other": "Import {{rows}} rows",
+      "importing_one": "Importing {{rows}} row…",
+      "importing_other": "Importing {{rows}} rows…",
+      "done": "Imported: {{inserted}} new rows, {{updated}} updated.",
+      "failed": "Nothing was imported.",
+      "unchanged": "The table is as it was.",
+      "pickAgain": "Choose another file",
+      "checkAgain": "Check again",
+      "refusal": {
+        "OLD_EXCEL": "An old Excel file (.xls) is not read: save it as .xlsx and choose it again.",
+        "UNKNOWN_TYPE": "Rows are imported from a CSV, TSV, Excel (.xlsx), JSON or XML file.",
+        "EMPTY": "The file is empty."
+      }
+    }
   },
   "dashboards": {
     "heading": "Dashboards",

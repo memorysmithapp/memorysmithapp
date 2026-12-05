@@ -1,6 +1,6 @@
 /**
  * What a notebook may keep beside its notes, and how the product tells one
- * kind of bytes from another (#166, RN-KNW-075).
+ * kind of bytes from another (#166, RN-KNW-113).
  *
  * **The extension decides nothing.** A file is named whatever whoever kept it
  * called it — `esquema de blocos`, `diagrama.png`, `relatorio.final` — and the
@@ -97,12 +97,35 @@ export const FILE_TYPES: readonly FileType[] = [
     magic: ['504b0304'],
   }, // Text, and recognised as text: a CSV a Table imports its rows from (#366).
   { mimeType: 'text/csv', extensions: ['.csv'], renders: 'card', magic: [] },
+  // Text too, and read by a Table the same way (#615): a TSV, the rows of a
+  // JSON array, the records of an XML document. None is shown in the page nor
+  // opened in a tab, an XML least of all: each is served as a download.
+  { mimeType: 'text/tab-separated-values', extensions: ['.tsv'], renders: 'card', magic: [] },
+  { mimeType: 'application/json', extensions: ['.json'], renders: 'card', magic: [] },
+  { mimeType: 'application/xml', extensions: ['.xml'], renders: 'card', magic: [] },
 ];
+
+/** Other names a sender gives a type kept here, and the one it is kept under. */
+const ALIASES: Readonly<Record<string, string>> = {
+  'text/xml': 'application/xml',
+  'text/json': 'application/json',
+  'text/tsv': 'text/tab-separated-values',
+};
+
+/** The types read as UTF-8 text, and what their first character may be. */
+const TEXTUAL: Readonly<Record<string, RegExp | null>> = {
+  'text/csv': null,
+  'text/tab-separated-values': null,
+  'application/json': /^[[{]/,
+  'application/xml': /^</,
+};
 
 export const FILE_MIME_TYPES: readonly string[] = FILE_TYPES.map((each) => each.mimeType);
 
 export function fileTypeOf(mimeType: string): FileType | null {
-  return FILE_TYPES.find((each) => each.mimeType === mimeType.trim().toLowerCase()) ?? null;
+  const type = mimeType.trim().toLowerCase();
+  const named = ALIASES[type] ?? type;
+  return FILE_TYPES.find((each) => each.mimeType === named) ?? null;
 }
 
 /** How a reading surface draws this type, `card` for anything it cannot draw. */
@@ -153,18 +176,23 @@ export function bytesSupport(mimeType: string, bytes: Uint8Array): boolean {
     return head.startsWith('<svg') || head.startsWith('<?xml') || head.startsWith('<!doctype svg');
   }
 
-  // A CSV is text: UTF-8 that decodes, with no NUL a binary file would carry.
-  if (type.mimeType === 'text/csv') {
+  // A CSV is text: UTF-8 that decodes, with no NUL a binary file would carry;
+  // a JSON opens an array or an object, an XML a tag (#615).
+  if (type.mimeType in TEXTUAL) {
     const head = bytes.slice(0, 4096);
     if (head.includes(0)) return false;
+    let text: string;
     try {
-      new TextDecoder('utf-8', { fatal: true }).decode(
+      text = new TextDecoder('utf-8', { fatal: true }).decode(
         head.length < bytes.length ? trimPartial(head) : head,
       );
-      return true;
     } catch {
       return false;
     }
+    const opens = TEXTUAL[type.mimeType];
+    return (
+      !opens || opens.test((text.codePointAt(0) === 0xfeff ? text.slice(1) : text).trimStart())
+    );
   }
 
   // ISO base media: the brand sits at offset 4, and the brand is what says

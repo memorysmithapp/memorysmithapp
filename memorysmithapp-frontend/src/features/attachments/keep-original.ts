@@ -11,7 +11,7 @@ import { attachFile, type AttachPhase, type AttachPorts } from '../note/attach';
  *
  *  1. everything the API would refuse after the copy is gone is asked first,
  *     here, by the same checks it runs — the type is on the list, the bytes
- *     support it, the plan has room for it once the copy is gone (RN-KNW-075,
+ *     support it, the plan has room for it once the copy is gone (RN-KNW-113,
  *     RN-SUB-025, #482);
  *  2. the copy is let go (INV-08) only at the moment the upload is declared,
  *     because a name is free to declare only once nothing holds it;
