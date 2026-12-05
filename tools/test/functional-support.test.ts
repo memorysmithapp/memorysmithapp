@@ -53,6 +53,8 @@ describe('the pages of the interface', () => {
       '/',
       // Every notebook, as cards (#418).
       '/notebooks',
+      // Everything that happened across the notebooks a person reaches (#602).
+      '/audit',
       '/about',
       // Read signed in, under the menu of the application (#360, #418).
       '/community',

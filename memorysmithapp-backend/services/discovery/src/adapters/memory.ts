@@ -27,6 +27,7 @@ import {
   type ActivityEntry,
   type ActivityLog,
   ACTIVITY_SECONDS,
+  READ_KEPT_DAYS,
 } from '../domain/ports.js';
 import type { FacetSnapshot } from '../domain/FacetExtractor.js';
 import {
@@ -563,6 +564,19 @@ export class InMemoryActivityLog implements ActivityLog {
       expires: at + ACTIVITY_SECONDS * 1000,
     });
     this.entries.set(notebookId, list);
+  }
+
+  async readsOf(
+    notebookId: string,
+    from: string | null,
+    to: string | null,
+  ): Promise<ActivityEntry[]> {
+    const floor = this.now() - READ_KEPT_DAYS * 86_400_000;
+    return (this.entries.get(notebookId) ?? [])
+      .filter((entry) => entry.kind === 'read' && Date.parse(entry.at) > floor)
+      .filter((entry) => (!from || entry.at >= from) && (!to || entry.at <= to))
+      .map(({ expires: _expires, ...entry }) => entry)
+      .reverse();
   }
 
   async since(notebookId: string, after: string | null): Promise<ActivityEntry[]> {

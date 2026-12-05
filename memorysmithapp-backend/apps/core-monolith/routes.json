@@ -29,6 +29,7 @@
   "GET /audit/notebooks/:v/notes/:n/history",
   "GET /audit/notebooks/:v/notes/:n/revisions",
   "GET /audit/notebooks/:v/notes/:n/revisions/:versionId",
+  "GET /audit/timeline",
   "GET /discovery/notebooks/:v/activity",
   "GET /discovery/notebooks/:v/attachments",
   "GET /discovery/notebooks/:v/facets",

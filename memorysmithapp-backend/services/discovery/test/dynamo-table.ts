@@ -62,10 +62,23 @@ export function dynamoTable() {
           const pk = values[':pk'];
           const prefix = values[':prefix'] ?? '';
           const limit = input['Limit'] as number | undefined;
-          const found = [...rows.values()]
-            .filter((item) => item['PK'] === pk && String(item['SK']).startsWith(prefix))
-            .sort(bySortKey)
-            .slice(0, limit ?? Number.POSITIVE_INFINITY);
+          // `SK BETWEEN :from AND :to`, when the read names both bounds.
+          const between = (sk: string): boolean =>
+            values[':from'] === undefined || values[':to'] === undefined
+              ? true
+              : sk >= values[':from'] && sk <= values[':to'];
+          const ordered = [...rows.values()]
+            .filter(
+              (item) =>
+                item['PK'] === pk &&
+                String(item['SK']).startsWith(prefix) &&
+                between(String(item['SK'])),
+            )
+            .sort(bySortKey);
+          const found = (input['ScanIndexForward'] === false ? ordered.reverse() : ordered).slice(
+            0,
+            limit ?? Number.POSITIVE_INFINITY,
+          );
           count.read += found.length;
           return { Items: found };
         }

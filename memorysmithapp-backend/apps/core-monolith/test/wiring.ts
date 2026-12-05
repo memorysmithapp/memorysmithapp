@@ -184,6 +184,8 @@ import {
 } from '@memorysmithapp/svc-knowledge/application/work-sessions';
 import { SpreadsheetReader } from '@memorysmithapp/svc-knowledge/adapters/sheets';
 import { InMemoryAuditTrail } from '@memorysmithapp/svc-audit/adapters/trail';
+import { GetTimeline } from '@memorysmithapp/svc-audit/adapters/http';
+import { timelineDependenciesOf, timelineSourcesOf } from '../src/timeline.js';
 import type {
   PortabilityRequest,
   PortabilityUseCases,
@@ -713,6 +715,7 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
     notebookHistory: (request) =>
       new GetNotebookHistory(auditTrail, request.subscription.userId.value, request.canRead),
     readRevision: () => new ReadRevision(auditTrail, revisions),
+    timeline: (request) => new GetTimeline(request.timelineSources ?? (async () => [])),
   };
   const auditConsumer = new AuditEventConsumer(new RecordEvents(auditTrail, auditTrail));
 
@@ -1247,6 +1250,18 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
       }),
     openSharedNotebook: (request, notebookId) =>
       openShared(request, notebookId, { ...sharing, parse: notebookIdOf }),
+    timelineSourcesFor: (request) =>
+      timelineSourcesOf(
+        request,
+        timelineDependenciesOf({
+          knowledgeOf: knowledgeRepos,
+          sharing,
+          parse: notebookIdOf,
+          trailOf: () => auditTrail,
+          readsOf: (_subscription, notebookId, from, to) =>
+            discovery.activity.readsOf(notebookId, from, to),
+        }),
+      ),
     accessUseCases,
     knowledgeUseCases,
     auditUseCases,

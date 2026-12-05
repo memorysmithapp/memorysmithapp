@@ -271,6 +271,9 @@ import {
   openShareOf,
   shareUseCasesOf,
 } from './shares.js';
+import { GetTimeline } from '@memorysmithapp/svc-audit/adapters/http';
+import { timelineDependenciesOf, timelineSourcesOf } from './timeline.js';
+import { DynamoAuditTrail } from '@memorysmithapp/svc-audit/adapters/trail';
 
 function required(name: string): string {
   const value = process.env[name];
@@ -572,7 +575,19 @@ const auditUseCases: AuditUseCases = {
     const built = buildAudit(infra, request.subscription);
     return new ReadRevision(built.trail, built.revisions);
   },
+  timeline: (request) => new GetTimeline(request.timelineSources ?? (async () => [])),
 };
+
+/** The notebooks of the Audit page, each read where it lives (#602, ADR-036). */
+const timelineDependencies = timelineDependenciesOf({
+  knowledgeOf: (subscription) => buildKnowledge(infra, subscription),
+  sharing,
+  parse: notebookIdOf,
+  trailOf: (subscription) =>
+    new DynamoAuditTrail(infra.db, infra.auditTable, subscription.subscriptionId),
+  readsOf: (subscription, notebookId, from, to) =>
+    buildDiscovery(infra, subscription).activity.readsOf(notebookId, from, to),
+});
 
 const discoveryUseCases: DiscoveryUseCases = {
   related: (request) => new RelatedNotes(discoveryFor(request.subscription)),
@@ -926,6 +941,7 @@ const app = createApp({
   fileKeeperFor: fileKeeperOf,
   openSharedNotebook: (request, notebookId) =>
     openShared(request, notebookId, { ...sharing, parse: notebookIdOf }),
+  timelineSourcesFor: (request) => timelineSourcesOf(request, timelineDependencies),
   accessUseCases,
   knowledgeUseCases,
   auditUseCases,

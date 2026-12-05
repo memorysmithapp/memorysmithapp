@@ -27,3 +27,4 @@ export * from './api/notebook-document.js';
 export * from './api/portability.js';
 export * from './api/models.js';
 export * from './api/deployment.js';
+export * from './api/audit-timeline.js';
