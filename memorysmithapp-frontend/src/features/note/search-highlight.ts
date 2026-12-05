@@ -70,8 +70,11 @@ export function matchesIn(text: string, terms: readonly string[]): Array<[number
   return found;
 }
 
-/** Text no person reads as the note: the source of a formula, an editor. */
-const SKIPPED = 'script, style, textarea, input, .katex-mathml';
+/**
+ * Text no person reads as the note: the source of a formula, an editor, and
+ * the line that says what is highlighted, which names the terms itself.
+ */
+const SKIPPED = 'script, style, textarea, input, .katex-mathml, .note-search-highlight';
 
 interface HighlightRegistry {
   set(name: string, highlight: unknown): void;
