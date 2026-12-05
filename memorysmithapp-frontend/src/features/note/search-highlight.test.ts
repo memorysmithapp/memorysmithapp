@@ -28,12 +28,13 @@ describe('what a search highlights in a note', () => {
     expect(matchesIn(text, [])).toEqual([]);
   });
 
-  it('marks the text a note draws, a property and emphasis included, and not an editor', () => {
+  it('marks the text a note draws, a property and emphasis included, and not an editor nor the line that names the terms', () => {
     const note = document.createElement('article');
     note.innerHTML =
       '<dl><dt>tags</dt><dd>Auditoria</dd></dl>' +
       '<p>O prazo de <em>vigência</em> começa hoje.</p>' +
-      '<textarea>vigência</textarea>';
+      '<textarea>vigência</textarea>' +
+      '<p class="note-search-highlight">Highlighting 2 matches of “vigencia”</p>';
     const found = rangesIn(note, ['vigencia', 'auditoria']).map((range) => range.toString());
     expect(found).toEqual(['Auditoria', 'vigência']);
   });
