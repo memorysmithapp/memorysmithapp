@@ -989,7 +989,7 @@
       "heading": "How an assistant works in a notebook",
       "body": "An assistant writes in your notebooks under two levers: one MemorySmith holds, and one you write.",
       "sessions": "<b>Work sessions</b> are the lever MemorySmith holds. An assistant writes only inside a session, which it opens with its intent: the kind of work it is going to do, and in which notebooks. Each kind of work allows its own operations, and an operation runs only once the assistant has read what it depends on: the method of the task, the notebook’s context, the Template of the folder it writes in. A write outside the plan, or before its reads, is refused, and nothing is written. Reading needs no session.",
-      "closing": "A session ends with its result and the steps left pending; one left open two hours without a call is recorded as abandoned. The <b>Sessions</b> tab of a notebook’s overview shows each one: its intents, the steps done and pending, what it ran and how it ended.",
+      "closing": "A session ends with its result and the steps left pending; one left open two hours without a call is recorded as abandoned. The <b>Work sessions</b> tab of a notebook’s overview shows each one: its intents, the steps done and pending, what it ran and how it ended.",
       "profiles": "<b>Agent profiles</b> are the lever you write. A notebook may declare the roles an assistant takes in it, such as Smith, a financial auditor, or Alfred, who keeps the folders in order, each with its role, what it knows, how it behaves and where it stops. The Guidance holds for every profile, and a profile adds what belongs to its role. A session works as a profile: the only one is taken on its own, and with several the assistant names one. What it writes says so, beside the person who connected it: Claude as Smith.",
       "taught": "A profile is taught, not enforced: the assistant receives its definition when the session opens, and what the session allows is still its plan."
     },
@@ -1030,7 +1030,7 @@
       },
       "sessions": {
         "term": "Work sessions",
-        "definition": "The Sessions tab of a notebook’s overview lists the sessions assistants worked in there, newest first: who, as which profile, what each declared, the steps done and pending, and how it ended."
+        "definition": "The Work sessions tab of a notebook’s overview lists the sessions assistants worked in there, newest first: who, as which profile, what each declared, the steps done and pending, and how it ended."
       },
       "graph": {
         "term": "Graph",

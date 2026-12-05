@@ -4474,6 +4474,43 @@ describe('every write runs in a Work session (#577, RN-AGT-075)', () => {
     expect(said).not.toContain('N9');
   });
 
+  it('names the agent profile an event of a profile wrote, and says when it was created (#592)', async () => {
+    const adapter = gateways({
+      inSession: false,
+      work: {
+        finish: async () => planned({ status: 'closed', result: 'done', summary: 'Roles' }),
+      },
+      audit: {
+        activity: async () => [
+          {
+            occurredAt: '2026-12-03T10:01:00.000Z',
+            type: 'AgentProfileUpdated',
+            subject: 'NOTEBOOK',
+            subjectId: 'NB1',
+            workSession: SESSION,
+            profile: 'Alfred',
+            created: true,
+          },
+          {
+            occurredAt: '2026-12-03T10:02:00.000Z',
+            type: 'AgentProfileDeleted',
+            subject: 'NOTEBOOK',
+            subjectId: 'NB1',
+            workSession: SESSION,
+            profile: 'Alfred',
+          },
+        ],
+      },
+    });
+    const said =
+      (await adapter.call('finish_work', { session: SESSION, summary: 'Roles' }, caller)).content[0]
+        ?.text ?? '';
+    expect(said).toContain('AgentProfileUpdated agent profile `Alfred`, created');
+    expect(said).toContain('AgentProfileDeleted agent profile `Alfred`');
+    expect(said).not.toContain('AgentProfileDeleted agent profile `Alfred`, created');
+    expect(said).not.toContain('AgentProfileUpdated `NB1`');
+  });
+
   it('says in whoami and in the handshake that every write runs in one', async () => {
     const said = (await gateways().call('whoami', {}, caller)).content[0]?.text ?? '';
     expect(said).toContain('## Every write runs in a Work session');
@@ -4504,6 +4541,7 @@ describe('the agent profiles of a notebook (#586, RN-AGT-082, RN-AGT-083)', () =
 
   it('are listed, read, declared and deleted through the connector', async () => {
     const written: unknown[] = [];
+    const deletedNames: string[] = [];
     const adapter = gateways({
       knowledge: {
         agentProfiles: async () => [
@@ -4525,7 +4563,9 @@ describe('the agent profiles of a notebook (#586, RN-AGT-082, RN-AGT-083)', () =
           written.push({ notebook, name, input });
           return { name, description: 'An auditor', revision: 'r2', updatedAt: 'now' };
         },
-        deleteAgentProfile: async () => undefined,
+        deleteAgentProfile: async (_who: AgentCaller, _notebook: string, name: string) => {
+          deletedNames.push(name);
+        },
       },
     });
     const listed = await adapter.call('list_agent_profiles', { notebook: NOTEBOOK }, caller);
@@ -4561,6 +4601,15 @@ describe('the agent profiles of a notebook (#586, RN-AGT-082, RN-AGT-083)', () =
       caller,
     );
     expect(deleted.content[0]?.text).toContain('no longer declares the agent profile Smith');
+    // Typed in another case, the answer still names it as the notebook declares it (#592).
+    const shouted = await adapter.call(
+      'delete_agent_profile',
+      { notebook: NOTEBOOK, name: 'SMITH' },
+      caller,
+    );
+    expect(shouted.content[0]?.text).toContain('no longer declares the agent profile Smith.');
+    expect(shouted.content[0]?.text).not.toContain('SMITH');
+    expect(deletedNames).toEqual(['Smith', 'Smith']);
     for (const name of ['set_agent_profile', 'delete_agent_profile']) {
       expect(WORK_KIND_SPECS['design-notebook'].releases).toContain(name);
       expect(SESSION_WRITES.has(name)).toBe(true);

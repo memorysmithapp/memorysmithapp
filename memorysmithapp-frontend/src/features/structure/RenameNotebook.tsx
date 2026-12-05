@@ -120,7 +120,15 @@ export function RenameNotebookDialog({
       void client.invalidateQueries({ queryKey: queryKeys.models() });
       close();
     } catch (error) {
-      setRefusal(renameRefusal(error, t, name));
+      const shelf = client.getQueryData<NotebookSummary[]>(queryKeys.notebooks()) ?? [];
+      setRefusal(
+        renameRefusal(
+          error,
+          t,
+          name,
+          shelf.filter((each) => each.id !== notebook.id),
+        ),
+      );
     } finally {
       setBusy(false);
     }

@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { TFunction } from 'i18next';
 import { ApiError } from '../../shared/api/error-mapper';
 import type { FolderNode, NotebookStructure } from '../../shared/types/api';
-import { folderChange, folderChanged, folderRefusal } from './edit-folder';
+import { folderChange, folderChanged, folderRefusal, siblingsOf } from './edit-folder';
 
 function memoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -72,6 +72,24 @@ describe('what an edit of a folder writes', () => {
     expect(
       folderRefusal(new ApiError('FORBIDDEN', 'Shared by owner@example.com', 403), t, 'Norms'),
     ).toBe('Shared by owner@example.com');
+  });
+
+  it('names the sibling that holds the name as it is called (#594)', () => {
+    const t = ((key: string, values?: Record<string, string>) =>
+      `${key}${values ? JSON.stringify(values) : ''}`) as unknown as TFunction;
+    const folder = (id: string, name: string, parentId: string | null, children = []) =>
+      ({ id, name, parentId, children }) as unknown as FolderNode;
+    const structure = {
+      folders: [
+        folder('F1', 'Normas', null),
+        { ...folder('F2', 'Decisões', null), children: [folder('F3', 'Súmulas', 'F2')] },
+      ],
+    } as unknown as NotebookStructure;
+    const siblings = siblingsOf(structure, 'F1');
+    expect(siblings.map((each) => each.id)).toEqual(['F2']);
+    expect(folderRefusal(new ApiError('CONFLICT', 'slug', 409), t, 'decisoes', siblings)).toBe(
+      'folderEdit.nameTaken{"name":"Decisões"}',
+    );
   });
 });
 
