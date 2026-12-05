@@ -60,9 +60,9 @@ describe('the heading of a group of a folder', () => {
     expect(css).toMatch(/\.folder-group-count\s*\{/);
   });
 
-  it('leaves the chosen option to the segmented control, in --on-chosen', () => {
+  it('leaves the colour of the chosen option to the segmented control (#631)', () => {
     expect(css).toMatch(
-      /\.segmented > button\[aria-checked='true'\] \{[^}]*color: var\(--on-chosen\)/,
+      /\.segmented > button\[aria-checked='true'\] \{[^}]*\bcolor: var\(--text\)/,
     );
     expect(css).not.toMatch(/\.segmented-label\s*\{[^}]*color:/);
   });

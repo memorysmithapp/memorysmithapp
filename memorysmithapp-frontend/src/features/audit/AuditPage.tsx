@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   writeTimelineWho,
@@ -15,6 +15,8 @@ import { useDocumentTitle } from '../../shared/components/document-title';
 import { PageHeading } from '../../shared/components/PageHeading';
 import { Button } from '../../shared/components/Button';
 import { ChipSelect } from '../../shared/components/ChipSelect';
+import { CloseIcon } from '../../shared/components/icons';
+import { SelectMenu } from '../../shared/components/SelectMenu';
 import { RowsSkeleton } from '../../shared/components/skeletons';
 import {
   cursorParamOf,
@@ -85,6 +87,7 @@ export function AuditPage() {
             lines={lines}
             notebooks={notebooks}
             onSession={(session) => apply({ ...filters, session })}
+            onProfile={(profile) => apply({ ...filters, profile })}
           />
           {timeline.hasNextPage ? (
             <div className="audit-more">
@@ -107,10 +110,12 @@ function AuditLines({
   lines,
   notebooks,
   onSession,
+  onProfile,
 }: {
   lines: readonly TimelineLineDto[];
   notebooks: readonly TimelineNotebookDto[];
   onSession: (session: string) => void;
+  onProfile: (profile: string) => void;
 }) {
   const { t, i18n } = useTranslation();
   const when = new Intl.DateTimeFormat(intlLocale(i18n.language), {
@@ -154,17 +159,36 @@ function AuditLines({
               )}
             </p>
             <p className="audit-line-who">
-              {line.agent
-                ? line.profile
-                  ? t('audit.byAgentAs', { agent: line.agent, profile: line.profile, person })
-                  : t('audit.byAgent', { agent: line.agent, person })
-                : t('audit.byPerson', { person })}
+              {line.agent ? (
+                line.profile ? (
+                  // The profile, like the session, narrows the timeline to
+                  // itself (#631): the form keeps no field for either.
+                  <Trans
+                    i18nKey="audit.byAgentAs"
+                    values={{ agent: line.agent, profile: line.profile, person }}
+                    components={{
+                      profile: (
+                        <button
+                          type="button"
+                          className="audit-line-chip audit-line-profile"
+                          onClick={() => onProfile(line.profile ?? '')}
+                          title={t('audit.onlyProfile')}
+                        />
+                      ),
+                    }}
+                  />
+                ) : (
+                  t('audit.byAgent', { agent: line.agent, person })
+                )
+              ) : (
+                t('audit.byPerson', { person })
+              )}
               {line.session ? (
                 <>
                   {' · '}
                   <button
                     type="button"
-                    className="link-button audit-line-session"
+                    className="audit-line-chip audit-line-session"
                     onClick={() => onSession(line.session ?? '')}
                     title={t('audit.onlySession')}
                   >
@@ -213,10 +237,6 @@ function AuditFilterForm({
       seen.set(filters.who, filters.who.replace(/^\w+:/, ''));
     return [...seen];
   }, [lines, filters.who, t]);
-  const profiles = useMemo(
-    () => [...new Set(lines.map((line) => line.profile).filter((each): each is string => !!each))],
-    [lines],
-  );
   function submit(event: FormEvent) {
     event.preventDefault();
     onApply(draft);
@@ -244,41 +264,23 @@ function AuditFilterForm({
             onChange={(event) => setDraft({ ...draft, to: event.target.value })}
           />
         </label>
-        <label className="audit-field">
+        {/* A div, not a label: a click in the open list would reach the
+            button through a label and open it again. */}
+        <div className="audit-field">
           <span>{t('audit.who')}</span>
-          <select
+          <SelectMenu
+            label={t('audit.who')}
             value={draft.who}
-            onChange={(event) => setDraft({ ...draft, who: event.target.value })}
-          >
-            <option value="">{t('audit.anyone')}</option>
-            {people.map(([value, label]) => (
-              <option key={value} value={value}>
-                {value.startsWith('agent:') ? t('audit.connector', { agent: label }) : label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="audit-field">
-          <span>{t('audit.profile')}</span>
-          <input
-            list="audit-profiles"
-            value={draft.profile}
-            onChange={(event) => setDraft({ ...draft, profile: event.target.value })}
+            onChange={(who) => setDraft({ ...draft, who })}
+            options={[
+              { value: '', label: t('audit.anyone') },
+              ...people.map(([value, label]) => ({
+                value,
+                label: value.startsWith('agent:') ? t('audit.connector', { agent: label }) : label,
+              })),
+            ]}
           />
-          <datalist id="audit-profiles">
-            {profiles.map((profile) => (
-              <option key={profile} value={profile} />
-            ))}
-          </datalist>
-        </label>
-        <label className="audit-field">
-          <span>{t('audit.sessionField')}</span>
-          <input
-            value={draft.session}
-            spellCheck={false}
-            onChange={(event) => setDraft({ ...draft, session: event.target.value })}
-          />
-        </label>
+        </div>
       </div>
       <div className="audit-filters-row">
         {notebooks.length > 0 ? (
@@ -312,21 +314,54 @@ function AuditFilterForm({
           />
         </div>
       </div>
+      {draft.profile || draft.session ? (
+        // What was narrowed from a line (#631): said here, and taken out by
+        // its ×, at once.
+        <ul className="audit-narrowed" aria-label={t('audit.narrowed')}>
+          {(
+            [
+              ['profile', t('audit.profile'), draft.profile],
+              [
+                'session',
+                t('audit.sessionField'),
+                draft.session ? `…${draft.session.slice(-6)}` : '',
+              ],
+            ] as const
+          )
+            .filter(([, , shown]) => shown !== '')
+            .map(([field, label, shown]) => (
+              <li key={field} className="chip-select-chip">
+                <span>
+                  {label}: {shown}
+                </span>
+                <button
+                  type="button"
+                  className="chip-select-remove"
+                  aria-label={t('chipSelect.remove', { value: `${label}: ${shown}` })}
+                  title={t('chipSelect.remove', { value: `${label}: ${shown}` })}
+                  onClick={() => onApply({ ...draft, [field]: '' })}
+                >
+                  <CloseIcon width={12} height={12} />
+                </button>
+              </li>
+            ))}
+        </ul>
+      ) : null}
       <div className="audit-filters-foot">
         {/* The order the timeline is read in, said and chosen (#629): it
             applies at once, with what the form holds. */}
-        <label className="audit-field audit-order">
+        <div className="audit-field audit-order">
           <span>{t('audit.order')}</span>
-          <select
+          <SelectMenu<'newest' | 'oldest'>
+            label={t('audit.order')}
             value={draft.order}
-            onChange={(event) =>
-              onApply({ ...draft, order: event.target.value === 'oldest' ? 'oldest' : 'newest' })
-            }
-          >
-            <option value="newest">{t('audit.newestFirst')}</option>
-            <option value="oldest">{t('audit.oldestFirst')}</option>
-          </select>
-        </label>
+            onChange={(order) => onApply({ ...draft, order })}
+            options={[
+              { value: 'newest', label: t('audit.newestFirst') },
+              { value: 'oldest', label: t('audit.oldestFirst') },
+            ]}
+          />
+        </div>
         <Button
           variant="quiet"
           disabled={!chosen}

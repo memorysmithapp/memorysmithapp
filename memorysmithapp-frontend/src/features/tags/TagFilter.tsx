@@ -1,12 +1,15 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { readTagFilter, tagKey } from '@memorysmithapp/contracts';
-import { CloseIcon } from '../../shared/components/icons';
+import { ChipSelect } from '../../shared/components/ChipSelect';
 
 /**
  * The filter of the shelf by tags (#601): each tag chosen narrows the list,
  * a key and a colon alone (`semester:`) takes every value of the key, and the
- * field offers the tags the shelf already carries.
+ * field offers the tags the shelf already carries. It is a field of chips
+ * (#631), like the Audit page's, and stays on the page when no notebook has
+ * a tag yet, saying how to give one, so the filter is found before it is
+ * needed.
  */
 export function TagFilter({
   filters,
@@ -19,63 +22,45 @@ export function TagFilter({
 }) {
   const { t } = useTranslation();
   const id = useId();
-  const [draft, setDraft] = useState('');
   const [refused, setRefused] = useState(false);
 
-  function add(event?: FormEvent) {
-    event?.preventDefault();
-    if (draft.trim() === '') return;
-    const filter = readTagFilter(draft);
+  // A filter written by hand, or opened from a link, is offered too, so its
+  // chip has a name and the list can take it out.
+  const options = useMemo(
+    () => [...new Set([...suggestions, ...filters])].map((tag) => ({ value: tag, label: tag })),
+    [suggestions, filters],
+  );
+
+  function write(typed: string): boolean {
+    const filter = readTagFilter(typed);
     if (filter === null) {
       setRefused(true);
-      return;
+      return false;
     }
     if (!filters.some((each) => tagKey(each) === tagKey(filter))) onChange([...filters, filter]);
-    setDraft('');
     setRefused(false);
+    return true;
   }
 
   return (
-    <form className="tag-filter" role="search" onSubmit={add}>
-      <label htmlFor={`${id}-input`} className="shelf-order-label">
+    <div className="tag-filter" role="search" aria-labelledby={`${id}-label`}>
+      <span id={`${id}-label`} className="shelf-order-label">
         {t('tags.filter')}
-      </label>
-      {filters.map((filter) => (
-        <span key={filter} className="tag-chip is-filter">
-          {filter}
-          <button
-            type="button"
-            className="tag-chip-remove"
-            aria-label={t('tags.removeFilter', { tag: filter })}
-            onClick={() => onChange(filters.filter((each) => each !== filter))}
-          >
-            <CloseIcon />
-          </button>
-        </span>
-      ))}
-      <input
-        id={`${id}-input`}
-        className="tag-filter-input"
-        list={`${id}-suggestions`}
-        value={draft}
+      </span>
+      <ChipSelect
+        label={t('tags.filter')}
         placeholder={t('tags.filterPlaceholder')}
-        aria-invalid={refused ? true : undefined}
-        onChange={(event) => {
-          const value = event.target.value;
-          setDraft(value);
+        options={options}
+        selected={filters}
+        onChange={(next) => {
           setRefused(false);
-          // Choosing a suggestion of the list adds it at once.
-          if (suggestions.includes(value)) {
-            onChange([...filters, value]);
-            setDraft('');
-          }
+          onChange(next);
         }}
+        write={write}
+        writeLabel={(typed) => t('tags.filterWritten', { tag: typed })}
+        empty={suggestions.length === 0 ? t('tags.noneYet') : undefined}
+        invalid={refused}
       />
-      <datalist id={`${id}-suggestions`}>
-        {suggestions.map((suggestion) => (
-          <option key={suggestion} value={suggestion} />
-        ))}
-      </datalist>
       {filters.length > 0 ? (
         <button type="button" className="link-button" onClick={() => onChange([])}>
           {t('tags.clearFilters')}
@@ -86,6 +71,6 @@ export function TagFilter({
           {t('tags.filterRefused')}
         </span>
       ) : null}
-    </form>
+    </div>
   );
 }

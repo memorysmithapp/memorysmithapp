@@ -7,6 +7,9 @@ export interface ChipOption {
   readonly label: string;
 }
 
+/** The line of the list that offers the words written, never a value itself. */
+const WRITTEN = '\u0000written';
+
 /** Case and accents set aside, as every search of the product compares. */
 const folded = (text: string): string =>
   text
@@ -20,6 +23,10 @@ const folded = (text: string): string =>
  * which typing narrows. Arrows move through the list, Enter takes or leaves
  * the value under them, Backspace in an empty field takes the last chip out,
  * Esc and a click outside close the list.
+ *
+ * A field given `write` also takes what was written (#631): while the words
+ * typed name no option exactly, the first line of the list offers them as
+ * they are, and `write` says whether they were taken.
  */
 export function ChipSelect({
   label,
@@ -28,6 +35,10 @@ export function ChipSelect({
   onChange,
   placeholder,
   className,
+  write,
+  writeLabel,
+  empty,
+  invalid,
 }: {
   /** What the field chooses, for a screen reader and the visible legend. */
   label: string;
@@ -36,6 +47,13 @@ export function ChipSelect({
   onChange: (next: string[]) => void;
   placeholder?: string;
   className?: string;
+  /** Takes the words written as a value; false when they are refused. */
+  write?: (typed: string) => boolean;
+  /** The line that offers the words written, given them. */
+  writeLabel?: (typed: string) => string;
+  /** What the list says when it has nothing to offer. */
+  empty?: string;
+  invalid?: boolean;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -50,12 +68,16 @@ export function ChipSelect({
     () => new Map(options.map((option) => [option.value, option.label])),
     [options],
   );
+  const written = typed.trim();
   const shown = useMemo(() => {
-    const wanted = folded(typed.trim());
-    return wanted === ''
-      ? options
-      : options.filter((option) => folded(option.label).includes(wanted));
-  }, [options, typed]);
+    const wanted = folded(written);
+    const found =
+      wanted === '' ? options : options.filter((option) => folded(option.label).includes(wanted));
+    // The words written, offered first while no option is exactly them.
+    return write && written !== '' && !options.some((option) => option.label === written)
+      ? [{ value: WRITTEN, label: writeLabel ? writeLabel(written) : written }, ...found]
+      : found;
+  }, [options, written, write, writeLabel]);
 
   useEffect(() => {
     if (!open) return;
@@ -71,6 +93,16 @@ export function ChipSelect({
       selected.includes(value) ? selected.filter((each) => each !== value) : [...selected, value],
     );
 
+  /** Takes the line chosen: an option, or the words written. */
+  function choose(value: string) {
+    if (value === WRITTEN) {
+      if (write?.(written)) setTyped('');
+      return;
+    }
+    toggle(value);
+    setTyped('');
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'ArrowDown') {
       event.preventDefault();
@@ -84,10 +116,7 @@ export function ChipSelect({
       if (!open) return;
       event.preventDefault();
       const option = shown[active];
-      if (option) {
-        toggle(option.value);
-        setTyped('');
-      }
+      if (option) choose(option.value);
     } else if (event.key === 'Escape') {
       if (!open) return;
       // Taken here, so the search of the header does not empty itself too.
@@ -139,7 +168,12 @@ export function ChipSelect({
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"
-          aria-activedescendant={activeOption ? `${id}-${activeOption.value}` : undefined}
+          aria-invalid={invalid ? true : undefined}
+          aria-activedescendant={
+            activeOption
+              ? `${id}-${activeOption.value === WRITTEN ? 'written' : activeOption.value}`
+              : undefined
+          }
           value={typed}
           placeholder={selected.length === 0 ? placeholder : undefined}
           onFocus={() => setOpen(true)}
@@ -175,15 +209,15 @@ export function ChipSelect({
         >
           {shown.length === 0 ? (
             <li className="chip-select-empty" role="presentation">
-              {t('chipSelect.nothing')}
+              {empty ?? t('chipSelect.nothing')}
             </li>
           ) : (
             shown.map((option, index) => {
-              const chosen = selected.includes(option.value);
+              const chosen = option.value !== WRITTEN && selected.includes(option.value);
               return (
                 <li
                   key={option.value}
-                  id={`${id}-${option.value}`}
+                  id={`${id}-${option.value === WRITTEN ? 'written' : option.value}`}
                   role="option"
                   aria-selected={chosen}
                   className={`chip-select-option${index === active ? ' is-active' : ''}`}
@@ -191,8 +225,7 @@ export function ChipSelect({
                   onMouseDown={(event) => {
                     // The focus stays in the field, so the list stays open.
                     event.preventDefault();
-                    toggle(option.value);
-                    setTyped('');
+                    choose(option.value);
                   }}
                 >
                   <span className="chip-select-check" aria-hidden="true">
