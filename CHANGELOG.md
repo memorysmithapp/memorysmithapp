@@ -26,6 +26,8 @@ issues each entry cites.
 
 ### Fixed
 
+- **A note printed from its own page prints as a document.** Printing with the browser (Ctrl+P) on a note's page no longer prints the header, the menus, the sidebar, the bar and the note's buttons, and runs the whole note across the sheets instead of the part the window showed. In the dark theme the text no longer comes out pale on the white paper: the note and its diagrams print in the light colours (#595).
+
 - **The button that follows a failed sign-in looks like every other.** When the provider's return fails, *Try again* is a primary button of the product, no longer the browser's grey one (#575).
 - **The user menu keeps working when the session ends under it.** It called one hook more once a person was signed in, which React answers by taking the whole screen down; nobody met it, because the menu only renders inside a session, and now it holds outside one too. The lint refuses a hook called after an early return anywhere in the interface (#576).
 - **A diagram prints as it shows.** In the PDF and in the print preview a mermaid diagram came out as solid black boxes, its labels and arrowheads lost; it now keeps its colours, its text and its arrows (#585).
