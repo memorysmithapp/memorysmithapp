@@ -14,7 +14,13 @@
  * checked against the bytes before this was ever called.
  */
 
-import { ContentId, ContentRef, Instant, type SubscriptionContext } from '@memorysmithapp/kernel';
+import {
+  ContentId,
+  ContentRef,
+  dispositionNamed,
+  Instant,
+  type SubscriptionContext,
+} from '@memorysmithapp/kernel';
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
@@ -140,9 +146,7 @@ export class S3FileStore implements FileStore {
         // two verbs doing one thing: one link, signed as an attachment, under
         // both of them.
         ResponseContentDisposition:
-          disposition === 'attachment'
-            ? `attachment; filename="${downloadName.replace(/["\\]/g, '')}"`
-            : 'inline',
+          disposition === 'attachment' ? dispositionNamed('attachment', downloadName) : 'inline',
       }),
       { expiresIn: LINK_SECONDS },
     );

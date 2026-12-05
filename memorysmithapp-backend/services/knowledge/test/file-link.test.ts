@@ -41,10 +41,25 @@ describe('the link of a file', () => {
     expect(link.searchParams.get('versionId')).toBe(kept.versionId);
     expect(link.searchParams.get('response-content-type')).toBe('application/pdf');
     expect(link.searchParams.get('response-content-disposition')).toBe(
-      'attachment; filename="Contrato.pdf"',
+      `attachment; filename="Contrato.pdf"; filename*=UTF-8''Contrato.pdf`,
     );
     expect(link.searchParams.get('X-Amz-SignedHeaders')).toBe('host');
     expect(link.searchParams.get('X-Amz-Signature')).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('names an accented file in ASCII for an old client and whole for every browser (#625)', async () => {
+    const store = new S3FileStore(SUBSCRIPTION_CONTEXT, s3, 'content-bucket');
+    const { url } = await store.signedUrl(
+      contentRef(),
+      'Relatório "final" março.pdf',
+      'application/pdf',
+      'attachment',
+    );
+    const header = new URL(url).searchParams.get('response-content-disposition') ?? '';
+    expect(header).toBe(
+      `attachment; filename="Relatorio final marco.pdf"; filename*=UTF-8''Relat%C3%B3rio%20%22final%22%20mar%C3%A7o.pdf`,
+    );
+    expect(header).toMatch(/^[ -~]*$/);
   });
 
   it('keeps the host of the bucket when no host of the product is given', async () => {
