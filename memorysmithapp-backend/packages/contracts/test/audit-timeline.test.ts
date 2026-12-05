@@ -40,4 +40,11 @@ describe('the query of the timeline', () => {
     expect(readTimelineQuery(new URLSearchParams('limit=-1')).limit).toBe(TIMELINE_PAGE);
     expect(readTimelineQuery(new URLSearchParams('session=01abc')).session).toBe('01ABC');
   });
+
+  it('reads the order, newest first unless oldest is asked, and the cursor of that order (#629)', () => {
+    const read = (written: string) => readTimelineQuery(new URLSearchParams(written));
+    expect(read('')).toMatchObject({ order: 'newest', cursor: null });
+    expect(read('order=sideways&before=x')).toMatchObject({ order: 'newest', cursor: 'x' });
+    expect(read('order=oldest&after=y&before=x')).toMatchObject({ order: 'oldest', cursor: 'y' });
+  });
 });

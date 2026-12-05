@@ -111,6 +111,31 @@ describe('the timeline over its sources', () => {
     expect(seen).toEqual(['a2', 's1#start', 'b1', 'a1']);
   });
 
+  it('pages oldest first by a cursor going forward, losing no line and repeating none (#629)', async () => {
+    const seen: string[] = [];
+    let after = '';
+    for (let pages = 0; pages < 5; pages++) {
+      const page = await timeline().execute(
+        query(`order=oldest&limit=1${after ? `&after=${encodeURIComponent(after)}` : ''}`),
+      );
+      if (!page.ok) throw new Error('page');
+      seen.push(...page.value.lines.map((each) => each.id));
+      if (!page.value.next) break;
+      after = page.value.next;
+    }
+    expect(seen).toEqual(['a1', 'b1', 's1#start', 'a2']);
+    // A cursor written for the other order is not read as this one's.
+    const ignored = await timeline().execute(
+      query('order=oldest&before=2026-12-02T10:00:00.000Z|b1'),
+    );
+    expect(ignored.ok && ignored.value.lines.map((each) => each.id)).toEqual([
+      'a1',
+      'b1',
+      's1#start',
+      'a2',
+    ]);
+  });
+
   it('reads the last ninety days when no period is given', async () => {
     const old = source('C', [line('c1', '2026-08-01T10:00:00.000Z', 'C')]);
     const page = await new GetTimeline(

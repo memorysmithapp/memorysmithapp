@@ -154,6 +154,15 @@ export function BookIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** A list that opens below, at the end of a field of choices (#629). */
+export function ChevronDownIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base(props)}>
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
 /** The way forward, at the end of a row of a menu that opens a page (#201). */
 export function ChevronRightIcon(props: SVGProps<SVGSVGElement>) {
   return (
