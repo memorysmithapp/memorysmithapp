@@ -295,7 +295,7 @@ export function finishAnswer(
       lines.push(`- Notebook \`${each.notebook}\`:`);
       lines.push(
         ...each.entries.map(
-          (entry) => `  - ${entry.occurredAt} ${entry.type} \`${entry.subjectId}\``,
+          (entry) => `  - ${entry.occurredAt} ${entry.type} ${trailSubject(entry)}`,
         ),
       );
     }
@@ -305,4 +305,14 @@ export function finishAnswer(
     );
   }
   return lines.join('\n').trimEnd();
+}
+
+/**
+ * What an entry of the trail wrote: its subject, or, for an event of an agent
+ * profile, whose subject is the notebook already named above it, the profile
+ * and whether it was created (#592).
+ */
+function trailSubject(entry: ActivityEntry): string {
+  if (entry.profile === undefined) return `\`${entry.subjectId}\``;
+  return `agent profile \`${entry.profile}\`${entry.created ? ', created' : ''}`;
 }

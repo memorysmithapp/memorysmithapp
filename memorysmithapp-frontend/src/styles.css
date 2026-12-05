@@ -209,86 +209,93 @@
     --callout-quote: 84, 93, 115;
   }
 
-  :root[data-theme='dark'] {
-    --callout-info: 76, 141, 255;
-    --callout-idea: 45, 212, 191;
-    --callout-done: 74, 222, 128;
-    --callout-warn: 251, 191, 36;
-    --callout-stop: 248, 113, 113;
-    --callout-aside: 167, 139, 250;
-    --callout-quote: 147, 160, 186;
+  /* The dark theme is for the screen. Paper is white, so a page the browser
+     prints as it is (Ctrl+P on a note) keeps the light colours, whatever
+     theme was chosen (#595). */
+  @media screen {
+    :root[data-theme='dark'] {
+      --callout-info: 76, 141, 255;
+      --callout-idea: 45, 212, 191;
+      --callout-done: 74, 222, 128;
+      --callout-warn: 251, 191, 36;
+      --callout-stop: 248, 113, 113;
+      --callout-aside: 167, 139, 250;
+      --callout-quote: 147, 160, 186;
+    }
   }
 
   /* Dark mode: brand "Fundo escuro" #0B1220, Papel as text */
 
-  :root[data-theme='dark'] {
-    --bg: #0b1220;
-    --surface: #111a2c;
-    --border: #24304a;
-    --text: #edefec;
-    --text-soft: #93a0ba;
-    --accent: #4c8dff;
-    /* Re-derived from the new blue: the blue over it still holds 4.5:1. */
-    --accent-soft: #172641;
-    --accent-hover: #6ea3ff;
-    --on-accent: #0b1220;
-    /* Not a colour of the brand book, which has no red: #B42318 holds 2.64:1 on
-     the dark surface, and this one 6.24:1. */
-    --danger: #f97066;
-    --on-danger: #0b1220;
-    --node-green: #34c97a;
-    --track: #1c2640;
-    --chosen: #edefec;
-    --on-chosen: #0b1220;
-    --hover: #1c2640;
-    --box-edge: #2e3b58;
-    --menu-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-    --scrim: rgba(5, 9, 18, 0.62);
-    --signal: #ff9a45;
-    --pending: #5d6880;
-    --code-bg: #0e1728;
-    --code-color: var(--text-soft);
-    --token-keyword: #4c8dff;
-    --token-string: #f0a05a;
-    --token-number: #4fc07f;
-    --token-comment: #7c89a3;
-    --token-punctuation: #93a0ba;
-    --seq-seed: #33507f;
-    --seq-growing: #6b96ea;
-    --seq-evergreen: #a9c4f5;
-    --cat-1: #d96a10;
-    --cat-2: #2f6ee0;
-    --cat-3: #16a34a;
-    --cat-other: #55617a;
-    --chart-1: var(--accent);
-    --chart-2: var(--signal);
-    --chart-3: var(--node-green);
-    --chart-4: var(--val-2);
-    --chart-5: var(--seq-growing);
-    --chart-6: #8b5cf6;
-    --chart-7: var(--text-soft);
-    --chart-8: var(--seq-seed);
-    --chart-bar: color-mix(in srgb, var(--accent) 22%, transparent);
-    --val-1: #e0821f;
-    --val-2: #c94f8a;
-    --val-3: #29b06a;
-    --val-other: #55617a;
-    /* The same hues for the dark surfaces (#513): every pair at least 13.2
-     apart, 15.4 from the blue, the orange and Papel, and each 3:1 on the dark
-     background and surface. */
-    --graph-1: #ff5a5a;
-    --graph-2: #3ccf4e;
-    --graph-3: #a970ff;
-    --graph-4: #f040c0;
-    --graph-5: #ffd93d;
-    --graph-6: #2dd4bf;
-    --graph-7: #c08a6e;
-    --graph-8: #b5b52a;
-    --graph-9: #ffb3cf;
-    --graph-10: #4dd8e8;
-    --graph-11: #b4e655;
-    --graph-12: #c2416b;
-    --graph-none: #edefec;
+  @media screen {
+    :root[data-theme='dark'] {
+      --bg: #0b1220;
+      --surface: #111a2c;
+      --border: #24304a;
+      --text: #edefec;
+      --text-soft: #93a0ba;
+      --accent: #4c8dff;
+      /* Re-derived from the new blue: the blue over it still holds 4.5:1. */
+      --accent-soft: #172641;
+      --accent-hover: #6ea3ff;
+      --on-accent: #0b1220;
+      /* Not a colour of the brand book, which has no red: #B42318 holds 2.64:1 on
+       the dark surface, and this one 6.24:1. */
+      --danger: #f97066;
+      --on-danger: #0b1220;
+      --node-green: #34c97a;
+      --track: #1c2640;
+      --chosen: #edefec;
+      --on-chosen: #0b1220;
+      --hover: #1c2640;
+      --box-edge: #2e3b58;
+      --menu-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      --scrim: rgba(5, 9, 18, 0.62);
+      --signal: #ff9a45;
+      --pending: #5d6880;
+      --code-bg: #0e1728;
+      --code-color: var(--text-soft);
+      --token-keyword: #4c8dff;
+      --token-string: #f0a05a;
+      --token-number: #4fc07f;
+      --token-comment: #7c89a3;
+      --token-punctuation: #93a0ba;
+      --seq-seed: #33507f;
+      --seq-growing: #6b96ea;
+      --seq-evergreen: #a9c4f5;
+      --cat-1: #d96a10;
+      --cat-2: #2f6ee0;
+      --cat-3: #16a34a;
+      --cat-other: #55617a;
+      --chart-1: var(--accent);
+      --chart-2: var(--signal);
+      --chart-3: var(--node-green);
+      --chart-4: var(--val-2);
+      --chart-5: var(--seq-growing);
+      --chart-6: #8b5cf6;
+      --chart-7: var(--text-soft);
+      --chart-8: var(--seq-seed);
+      --chart-bar: color-mix(in srgb, var(--accent) 22%, transparent);
+      --val-1: #e0821f;
+      --val-2: #c94f8a;
+      --val-3: #29b06a;
+      --val-other: #55617a;
+      /* The same hues for the dark surfaces (#513): every pair at least 13.2
+       apart, 15.4 from the blue, the orange and Papel, and each 3:1 on the dark
+       background and surface. */
+      --graph-1: #ff5a5a;
+      --graph-2: #3ccf4e;
+      --graph-3: #a970ff;
+      --graph-4: #f040c0;
+      --graph-5: #ffd93d;
+      --graph-6: #2dd4bf;
+      --graph-7: #c08a6e;
+      --graph-8: #b5b52a;
+      --graph-9: #ffb3cf;
+      --graph-10: #4dd8e8;
+      --graph-11: #b4e655;
+      --graph-12: #c2416b;
+      --graph-none: #edefec;
+    }
   }
 
   .password-screen {
@@ -7678,6 +7685,69 @@ button.attachment-thumb:focus-visible {
   }
   .print-preview .pagedjs_page {
     box-shadow: none;
+  }
+
+  /* A note printed from its own page, by the browser (#595), is a document:
+     the controls of the application are left on the screen, and the panes
+     that scroll inside the window run from sheet to sheet, so the whole note
+     prints and not the part of it the window showed. */
+  :is(
+    .app-header,
+    .app-menu-row,
+    .notebook-sidebar,
+    .notebook-bar,
+    .note-corner,
+    .copy-action,
+    .attachment-card-actions,
+    .remote-notice
+  ) {
+    display: none !important;
+  }
+  :is(.app-shell, .app-main, .notebook-layout, .notebook-content) {
+    display: block;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+  body,
+  .app-main,
+  .notebook-content,
+  .content-pane {
+    background: var(--paper);
+  }
+  /* The renderer draws a note in the scheme it was given, the dark one
+     included; on paper the note takes the light values, which the tokens hold
+     in print, through the public properties a host may set on an ancestor. A
+     theme of the notebook that sets its own still wins, on its root. The
+     Print page draws in the light scheme already, and keeps its own. */
+  .notebook-content .content-pane {
+    --markdown-bg: var(--paper);
+    --markdown-surface: var(--paper);
+    --markdown-border: var(--border);
+    --markdown-text: var(--text);
+    --markdown-text-soft: var(--text-soft);
+    --markdown-accent: var(--accent);
+    --markdown-pending: var(--pending);
+    --markdown-parameter: var(--callout-aside);
+    --markdown-code-bg: var(--code-bg);
+    --markdown-token-keyword: var(--token-keyword);
+    --markdown-token-string: var(--token-string);
+    --markdown-token-number: var(--token-number);
+    --markdown-token-comment: var(--token-comment);
+    --markdown-token-punctuation: var(--token-punctuation);
+    --markdown-callout-info: var(--callout-info);
+    --markdown-callout-idea: var(--callout-idea);
+    --markdown-callout-done: var(--callout-done);
+    --markdown-callout-warn: var(--callout-warn);
+    --markdown-callout-stop: var(--callout-stop);
+    --markdown-callout-aside: var(--callout-aside);
+    --markdown-callout-quote: var(--callout-quote);
+    --markdown-chip-bg: var(--border);
+  }
+  /* A diagram is drawn by mermaid in the dark scheme with light lines and
+     text, which vanish on white: turned over, it reads as the light one. */
+  .notebook-content .markdown[data-theme='dark'] .mermaid-diagram svg {
+    filter: invert(1) hue-rotate(180deg);
   }
 }
 
