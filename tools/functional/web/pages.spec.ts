@@ -147,6 +147,38 @@ test.describe('the pages of an account', () => {
     await expect(app).toHaveTitle(`[${state.environment}] ${words.notebooks} · MemorySmith`);
   });
 
+  test('[page:/notebooks] shows the notebooks as a list, in the order chosen, and the browser keeps it (#600)', async ({
+    app,
+    notebook,
+    state,
+  }) => {
+    await app.goto(`${state.surfaces.site}/notebooks`);
+    const controls = app.locator('.shelf-controls');
+    await expect(controls).toBeVisible();
+    // The list: the same cards, laid as rows.
+    await controls.locator('[role="radio"]').nth(1).click();
+    await expect(app.locator('.shelf-grid.is-list')).toBeVisible();
+    await expect(app.locator('article.notebook-card', { hasText: notebook.name })).toBeVisible();
+    // By the number of notes, most first.
+    await controls.locator('select').selectOption('notes');
+    const counts = async () =>
+      (
+        await app.locator('article.notebook-card .notebook-card-meta .is-long').allTextContents()
+      ).map((meta) => Number(/\d+/.exec(meta)?.[0] ?? '-1'));
+    const most = await counts();
+    expect(most).toEqual([...most].sort((a, b) => b - a));
+    // Reversed, fewest first.
+    await controls.locator('.shelf-direction').click();
+    await expect(controls.locator('.shelf-direction')).toHaveAttribute('aria-pressed', 'true');
+    const fewest = await counts();
+    expect(fewest).toEqual([...fewest].sort((a, b) => a - b));
+    // The browser keeps it: the page opens as it was left.
+    await app.reload();
+    await expect(app.locator('.shelf-grid.is-list')).toBeVisible();
+    await expect(controls.locator('select')).toHaveValue('notes');
+    await expect(controls.locator('.shelf-direction')).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('[page:/] offers the notebooks read in last, each with the note read in it (#424)', async ({
     app,
     notebook,
