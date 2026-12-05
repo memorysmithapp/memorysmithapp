@@ -1749,6 +1749,7 @@
     "historyHint": "Cada mudança deste modelo, da mais recente para a mais antiga, e a linha que o autor deixou."
   },
   "globalSearch": {
+    "clear": "Limpar a pesquisa",
     "placeholder": "Encontre cadernos, modelos e modelos da comunidade…",
     "groups": {
       "notes": "Em {{notebook}}",

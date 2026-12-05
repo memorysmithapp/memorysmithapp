@@ -777,6 +777,37 @@
   background: var(--surface);
   pointer-events: none;
 }
+/* The × that empties the field and the highlight of the note (#627), where
+   the key stood: the browser's own × would draw a second one beside it. */
+.global-search .search-box input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.search-box-clear {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+.search-box-clear:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.search-box-clear:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
 /* The key inside the round field is round too (#422). */
 .global-search .search-box-key {
   padding: 1px 8px;
