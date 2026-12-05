@@ -399,7 +399,11 @@ export function resolveLinkTarget(notebookId: string, target: string) {
   return backend.resolveLinkTarget(notebookId, target);
 }
 
-export function searchNotes(notebookId: string, query: string, k: number): Promise<SearchHit[]> {
+export function searchNotes(
+  notebookId: string,
+  query: string,
+  k: number,
+): Promise<{ hits: SearchHit[]; terms: string[] }> {
   return backend.searchNotebook(notebookId, query, k);
 }
 

@@ -338,3 +338,37 @@ export function comparedFacets(node: QueryNode): string[] {
       return [];
   }
 }
+
+/**
+ * What a query looks for in the text of a note, to highlight where it was
+ * found (#610, RN-DSC-074): the values of its terms over the body, the name
+ * and the headings, and of its facets, which a note writes in its
+ * properties. A term of `folder:` is no text of the note, an interval is no
+ * literal, and what is excluded was, by definition, not found. Normalized,
+ * each once, longest first so a longer term wins where two overlap; nothing
+ * for a query that does not parse.
+ */
+export function highlightedTerms(raw: string): string[] {
+  const walk = (node: QueryNode): string[] => {
+    switch (node.kind) {
+      case 'term':
+        return node.field === 'folder' ? [] : [node.value];
+      case 'facet':
+        return [node.value];
+      case 'and':
+      case 'or':
+        return node.nodes.flatMap(walk);
+      default:
+        return [];
+    }
+  };
+  let tree: QueryNode;
+  try {
+    tree = parseQuery(raw);
+  } catch {
+    return [];
+  }
+  return [...new Set(walk(tree).filter((each) => each.trim() !== ''))].sort(
+    (left, right) => right.length - left.length,
+  );
+}

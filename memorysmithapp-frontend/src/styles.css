@@ -22,6 +22,10 @@
     --accent: #0f56d7;
     --accent-soft: #e7edfb;
     --accent-hover: #0c46ae;
+    /* Where a search found a note (#610): the yellow of a marker, under Tinta,
+     the same in both themes, since it lies over the text and not the page. */
+    --search-hit: #fde047;
+    --search-hit-ink: #0e1526;
     /* What is written ON the accent and on the red: white over the deep tones,
      Fundo escuro over the light tones of the dark theme, where white would not
      reach 4.5:1. */
@@ -6965,7 +6969,9 @@ button.attachment-thumb:focus-visible {
 
 /* The note changed under the reader, by another hand (#206): said, not swapped
    in silence. */
-.note-changed {
+/* Opened from a search, the note says where the terms were found (#610). */
+.note-changed,
+.note-search-highlight {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -6978,6 +6984,14 @@ button.attachment-thumb:focus-visible {
   background: var(--surface);
   font-size: var(--text-xs);
   color: var(--text);
+}
+
+/* Each match of the terms searched, painted over the text the renderer drew
+   without touching it (#610, RN-DSC-074): the yellow of a marker, legible in
+   both themes. */
+::highlight(search-hit) {
+  background-color: var(--search-hit);
+  color: var(--search-hit-ink);
 }
 
 /*
@@ -7721,9 +7735,15 @@ button.attachment-thumb:focus-visible {
     .note-corner,
     .copy-action,
     .attachment-card-actions,
-    .remote-notice
+    .remote-notice,
+    .note-search-highlight
   ) {
     display: none !important;
+  }
+  /* What the search found is for the screen; paper prints the note (#610). */
+  ::highlight(search-hit) {
+    background-color: transparent;
+    color: inherit;
   }
   :is(.app-shell, .app-main, .notebook-layout, .notebook-content) {
     display: block;

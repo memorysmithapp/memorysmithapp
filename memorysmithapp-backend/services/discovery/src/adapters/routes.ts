@@ -24,6 +24,7 @@ import { Hono, type Context } from 'hono';
 import {
   canonicalUlid,
   DomainError,
+  highlightedTerms,
   httpStatusFor,
   type Result,
   type SubscriptionContext,
@@ -346,7 +347,12 @@ export function createDiscoveryRoutes(useCases: DiscoveryUseCases): Hono<{ Varia
       query: String(body.query ?? ''),
       ...(typeof body.k === 'number' ? { k: body.k } : {}),
     });
-    return present(c, found, (hits) => ({ mode: 'lexical', hits }));
+    // What the query looks for, so a note opened from a hit shows where (#610).
+    return present(c, found, (hits) => ({
+      mode: 'lexical',
+      hits,
+      terms: highlightedTerms(String(body.query ?? '')),
+    }));
   });
 
   return app;

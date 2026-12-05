@@ -989,12 +989,13 @@ export async function searchNotebook(
   notebookId: string,
   query: string,
   k: number,
-): Promise<SearchHit[]> {
-  const found = await request<{ mode: string; hits: SearchHit[] }>(
+): Promise<{ hits: SearchHit[]; terms: string[] }> {
+  const found = await request<{ mode: string; hits: SearchHit[]; terms?: string[] }>(
     `/discovery/notebooks/${notebookId}/search`,
     { method: 'POST', body: { query, k } },
   );
-  return found.hits;
+  // What the query looks for, to highlight it in a note opened from a hit (#610).
+  return { hits: found.hits, terms: found.terms ?? [] };
 }
 
 export interface HistoryEntryDto {
