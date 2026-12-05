@@ -160,7 +160,8 @@ test.describe('the pages of an account', () => {
     await expect(app.locator('.shelf-grid.is-list')).toBeVisible();
     await expect(app.locator('article.notebook-card', { hasText: notebook.name })).toBeVisible();
     // By the number of notes, most first.
-    await controls.locator('select').selectOption('notes');
+    await controls.locator('.select-menu-button').click();
+    await controls.locator('.select-menu-option[data-value="notes"]').click();
     const counts = async () =>
       (
         await app.locator('article.notebook-card .notebook-card-meta .is-long').allTextContents()
@@ -175,7 +176,7 @@ test.describe('the pages of an account', () => {
     // The browser keeps it: the page opens as it was left.
     await app.reload();
     await expect(app.locator('.shelf-grid.is-list')).toBeVisible();
-    await expect(controls.locator('select')).toHaveValue('notes');
+    await expect(controls.locator('.select-menu-button')).toHaveAttribute('value', 'notes');
     await expect(controls.locator('.shelf-direction')).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -204,7 +205,9 @@ test.describe('the pages of an account', () => {
     await expect(card.locator('.tag-chip.is-personal', { hasText: 'functional' })).toBeVisible();
     // A key alone finds every value, and the filter is a link.
     await app.goto(`${state.surfaces.site}/notebooks?tag=semester:`);
-    await expect(app.locator('.tag-filter .tag-chip', { hasText: 'semester:' })).toBeVisible();
+    await expect(
+      app.locator('.tag-filter .chip-select-chip', { hasText: 'semester:' }),
+    ).toBeVisible();
     await expect(card).toBeVisible();
     await app.goto(`${state.surfaces.site}/notebooks?tag=semester:1&tag=functional`);
     await expect(card).toBeVisible();
@@ -230,7 +233,8 @@ test.describe('the pages of an account', () => {
     expect(new URL(app.url()).searchParams.get('kind')).toBe('notebooks');
 
     // Oldest first is kept in the address, and the timeline still answers.
-    await app.locator('.audit-order select').selectOption('oldest');
+    await app.locator('.audit-order .select-menu-button').click();
+    await app.locator('.audit-order .select-menu-option[data-value="oldest"]').click();
     await expect.poll(() => new URL(app.url()).searchParams.get('order')).toBe('oldest');
     await expect(lines.first()).toBeVisible();
 

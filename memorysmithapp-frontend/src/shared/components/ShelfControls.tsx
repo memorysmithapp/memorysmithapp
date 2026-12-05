@@ -10,6 +10,7 @@ import {
 } from '../lib/shelf-order';
 import { Button } from './Button';
 import { Segmented } from './Segmented';
+import { SelectMenu } from './SelectMenu';
 import { GridIcon, ListIcon, SortDirectionIcon } from './icons';
 
 /** The choice of a shelf, as the browser remembers it (#600), and how to change it. */
@@ -46,22 +47,21 @@ export function ShelfControls({
           { value: 'list', label: t('shelf.list'), icon: <ListIcon /> },
         ]}
       />
-      <label className="shelf-order" htmlFor={id}>
+      {/* A div, not a label: a click in the open list would reach the button
+          through a label and open it again. */}
+      <div className="shelf-order">
         <span className="shelf-order-label">{t('shelf.orderBy')}</span>
-        <select
+        <SelectMenu<ShelfOrder>
           id={id}
+          label={t('shelf.orderBy')}
           value={choice.order}
-          onChange={(event) =>
-            onChange({ ...choice, order: event.target.value as ShelfOrder, reversed: false })
-          }
-        >
-          {SHELF_ORDERS[page].map((order) => (
-            <option key={order} value={order}>
-              {t(`shelf.order.${order}`)}
-            </option>
-          ))}
-        </select>
-      </label>
+          onChange={(order) => onChange({ ...choice, order, reversed: false })}
+          options={SHELF_ORDERS[page].map((order) => ({
+            value: order,
+            label: t(`shelf.order.${order}`),
+          }))}
+        />
+      </div>
       <Button
         variant="quiet"
         small

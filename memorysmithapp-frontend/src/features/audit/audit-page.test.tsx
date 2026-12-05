@@ -157,6 +157,22 @@ describe('the Audit page', () => {
     expect(api.timeline).toHaveBeenLastCalledWith('session=01J8X2K9QZ3M4N5P6R7S8T9V0S');
   });
 
+  it('narrows to a profile from its line, says so as a chip, and its × takes it out (#631)', async () => {
+    await mount('/audit');
+    expect(host.querySelector('.audit-filters input:not([type="date"], [role])')).toBeNull();
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('.audit-line-profile')?.click();
+    });
+    expect(new URLSearchParams(where).get('profile')).toBe('Smith');
+    const chip = host.querySelector('.audit-narrowed .chip-select-chip');
+    expect(chip?.textContent).toContain('Agent profile: Smith');
+    await act(async () => {
+      chip?.querySelector<HTMLButtonElement>('.chip-select-remove')?.click();
+    });
+    expect(new URLSearchParams(where).get('profile')).toBeNull();
+    expect(host.querySelector('.audit-narrowed')).toBeNull();
+  });
+
   const notebooksField = () =>
     host.querySelectorAll<HTMLElement>('.chip-select')[0] ?? document.createElement('div');
 
@@ -234,13 +250,16 @@ describe('the Audit page', () => {
   it('reads oldest first when asked, in the address, and pages forward (#629)', async () => {
     api.timeline.mockResolvedValueOnce({ ...PAGE, next: '2026-12-03T12:00:00.000Z|e3' });
     await mount('/audit');
-    const order = host.querySelector<HTMLSelectElement>('.audit-order select');
+    const order = host.querySelector<HTMLButtonElement>('.audit-order .select-menu-button');
     expect(order?.value).toBe('newest');
     api.timeline.mockResolvedValue({ ...PAGE, next: '2026-12-03T12:00:00.000Z|e3' });
     await act(async () => {
-      if (!order) return;
-      order.value = 'oldest';
-      order.dispatchEvent(new Event('change', { bubbles: true }));
+      order?.click();
+    });
+    await act(async () => {
+      host
+        .querySelector('.audit-order [data-value="oldest"]')
+        ?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     });
     expect(new URLSearchParams(where).get('order')).toBe('oldest');
     expect(api.timeline).toHaveBeenLastCalledWith('order=oldest');

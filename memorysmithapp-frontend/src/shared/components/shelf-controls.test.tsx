@@ -8,7 +8,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { ShelfPage } from '../lib/shelf-order';
+import { SHELF_ORDERS, type ShelfOrder, type ShelfPage } from '../lib/shelf-order';
 import type {
   ShelfControls as ShelfControlsType,
   useShelfChoice as UseShelfChoiceType,
@@ -67,11 +67,15 @@ describe('the controls of a shelf', () => {
       each.textContent?.includes('List'),
     ) as HTMLButtonElement;
     await act(async () => list.click());
-    const select = host.querySelector('select')!;
+    await act(async () => host.querySelector<HTMLButtonElement>('.select-menu-button')!.click());
+    // The list is the product's own, rounded and in the theme (#631).
+    expect(host.querySelector('[role="listbox"]')).not.toBeNull();
     await act(async () => {
-      select.value = 'notes';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
+      host
+        .querySelector('[role="option"][data-value="notes"]')!
+        .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     });
+    expect(host.querySelector('[role="listbox"]')).toBeNull();
     expect(host.textContent).toContain('Most first');
     const direction = host.querySelector('.shelf-direction') as HTMLButtonElement;
     await act(async () => direction.click());
@@ -84,8 +88,35 @@ describe('the controls of a shelf', () => {
 
   it('offers on Community only what its catalog orders by', async () => {
     await mount('community');
-    const offered = [...host.querySelectorAll('option')].map((option) => option.value);
+    await act(async () => host.querySelector<HTMLButtonElement>('.select-menu-button')!.click());
+    const offered = [...host.querySelectorAll<HTMLElement>('[role="option"]')].map(
+      (option) => option.dataset['value'],
+    );
     expect(offered).toEqual(['name', 'updated', 'created']);
     expect(shown().order).toBe('updated');
+  });
+});
+
+describe('the list of one value (#631)', () => {
+  it('opens by the arrows, moves, takes with Enter, and closes with Esc', async () => {
+    await mount('models');
+    // The store of the preferences outlives a test, so the start is read.
+    const start = shown().order;
+    const next = SHELF_ORDERS.models[SHELF_ORDERS.models.indexOf(start as ShelfOrder) + 1] ?? start;
+    const button = host.querySelector<HTMLButtonElement>('.select-menu-button')!;
+    const key = (name: string) =>
+      act(async () => {
+        button.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }));
+      });
+    await key('ArrowDown');
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    await key('ArrowDown');
+    await key('Enter');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(shown().order).toBe(next);
+    await key('ArrowDown');
+    await key('Escape');
+    expect(host.querySelector('[role="listbox"]')).toBeNull();
+    expect(shown().order).toBe(next);
   });
 });

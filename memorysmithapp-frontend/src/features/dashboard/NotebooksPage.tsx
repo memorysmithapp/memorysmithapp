@@ -195,7 +195,8 @@ export function NotebooksPage() {
         }
       />
       <ShelfControls page="notebooks" choice={choice} onChange={setChoice} />
-      {suggestions.length > 0 || filters.length > 0 ? (
+      {/* Always on the page, so the filter is found before a tag is given (#631). */}
+      {entries && entries.length > 0 ? (
         <TagFilter filters={filters} suggestions={suggestions} onChange={setFilters} />
       ) : null}
       <div className={choice.view === 'list' ? 'shelf-grid is-list' : 'shelf-grid'}>
