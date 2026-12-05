@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { renameNotebook } from '../../shared/api/source';
+import { listNotebooks, renameNotebook } from '../../shared/api/source';
 import { queryKeys } from '../../shared/api/query-keys';
 import { Modal } from '../../shared/components/Modal';
 import { Sheet } from '../../shared/components/Sheet';
@@ -120,7 +120,14 @@ export function RenameNotebookDialog({
       void client.invalidateQueries({ queryKey: queryKeys.models() });
       close();
     } catch (error) {
-      const shelf = client.getQueryData<NotebookSummary[]>(queryKeys.notebooks()) ?? [];
+      // Opened from its own address, the page has not read the shelf yet: read
+      // it now, so the refusal names the holder as it is called (#594).
+      const shelf = await client
+        .ensureQueryData<NotebookSummary[]>({
+          queryKey: queryKeys.notebooks(),
+          queryFn: listNotebooks,
+        })
+        .catch(() => [] as NotebookSummary[]);
       setRefusal(
         renameRefusal(
           error,
