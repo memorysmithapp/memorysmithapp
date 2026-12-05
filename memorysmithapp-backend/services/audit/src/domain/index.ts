@@ -144,6 +144,16 @@ export interface AuditTrail {
 }
 
 /**
+ * The notebooks a subscription ever had, with the name each had last (#602):
+ * where the Audit page finds a notebook nobody can open any more.
+ */
+export interface NotebookRegistry {
+  notebooksEver(
+    subscriptionId?: SubscriptionId,
+  ): Promise<Array<{ notebookId: string; name: string | null }>>;
+}
+
+/**
  * Whether the trail of a notebook was closed, which is what the purge does to
  * it (RN-AUD-011). The consumer asks before appending, because the events of
  * the purge itself travel the ordinary way — outbox, bus, consumer — and

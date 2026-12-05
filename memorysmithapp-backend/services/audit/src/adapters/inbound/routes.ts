@@ -5,6 +5,7 @@
  *   GET /notebooks/:v/notes/:n/revisions/:versionId
  *   GET /notebooks/:v/notes/:n/revisions?asOf=
  *   GET /notebooks/:v/activity?from=&to=
+ *   GET /timeline?from=&to=&notebook=&kind=&who=&profile=&session=&before=
  *
  * Everything here is a read. There is no write route, because the only writer
  * is the event consumer, and there is no update route anywhere, because the
@@ -23,6 +24,7 @@ import {
   type Result,
   type SubscriptionContext,
 } from '@memorysmithapp/kernel';
+import { readTimelineQuery } from '@memorysmithapp/contracts';
 import type { AuditEvent } from '../../domain/index.js';
 import type {
   GetNoteHistory,
@@ -30,6 +32,7 @@ import type {
   GetNotebookHistory,
   ReadRevision,
 } from '../../application/index.js';
+import type { GetTimeline, TimelineSource } from './timeline.js';
 
 /**
  * The verified context travels with the request. Passing the subscription as a
@@ -49,6 +52,12 @@ export interface AuditRequest {
   readonly holdsNote: (notebookId: string, noteId: string) => Promise<boolean>;
   /** Whether the person asking reads that notebook, live (#446). */
   readonly canRead: (notebookId: string) => Promise<boolean>;
+  /**
+   * The notebooks of the Audit page, each read under its own subscription
+   * (#602): those the person reaches today, and for the owner the life of the
+   * ones deleted. None where the composition gives none.
+   */
+  readonly timelineSources?: () => Promise<TimelineSource[]>;
 }
 
 export interface AuditUseCases {
@@ -56,7 +65,11 @@ export interface AuditUseCases {
   readonly notebookActivity: (request: AuditRequest) => GetNotebookActivity;
   readonly notebookHistory: (request: AuditRequest) => GetNotebookHistory;
   readonly readRevision: (request: AuditRequest) => ReadRevision;
+  /** The timeline of every notebook the person reaches (#602). */
+  readonly timeline: (request: AuditRequest) => GetTimeline;
 }
+
+export { GetTimeline, lineOfEvent, type TimelineSource } from './timeline.js';
 
 type Variables = { audit: AuditRequest };
 
@@ -178,6 +191,20 @@ export function createAuditRoutes(useCases: AuditUseCases): Hono<{ Variables: Va
       notebookId,
       entries: entries.map(entryToDto),
     }));
+  });
+
+  /**
+   * The Audit page (#602, RN-AUD-016): every notebook the person reaches,
+   * newest first. Which notebooks those are is the composition root's
+   * question, asked anew on every page, so a notebook that left the person's
+   * reach leaves the timeline at once (INV-09).
+   */
+  app.get('/timeline', async (c) => {
+    const url = new URL(c.req.url);
+    const page = await useCases
+      .timeline(c.get('audit'))
+      .execute(readTimelineQuery(url.searchParams));
+    return present(c, page, (value) => value);
   });
 
   return app;

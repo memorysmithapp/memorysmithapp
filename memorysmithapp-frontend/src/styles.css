@@ -9204,6 +9204,95 @@ button.attachment-thumb:focus-visible {
   flex: 0 1 280px;
   min-width: 180px;
 }
+/* The Audit page (#602): its filters, and one line per thing that happened. */
+.audit-filters {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  font-size: var(--text-sm);
+}
+.audit-filters-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.audit-field {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 160px;
+  min-width: 140px;
+}
+.audit-field > span,
+.audit-choices > legend {
+  color: var(--text-soft);
+  font-size: var(--text-2xs);
+}
+.audit-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.audit-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.audit-filters-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.audit-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.audit-line {
+  display: grid;
+  grid-template-columns: minmax(130px, auto) minmax(0, 1fr);
+  gap: 2px 14px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.audit-line:last-child {
+  border-bottom: 0;
+}
+.audit-line > p {
+  grid-column: 2;
+  margin: 0;
+}
+.audit-line-when {
+  grid-row: 1 / span 3;
+  color: var(--text-soft);
+  font-size: var(--text-2xs);
+}
+.audit-line-where,
+.audit-line-who {
+  color: var(--text-soft);
+  font-size: var(--text-sm);
+}
+.audit-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+@media (max-width: 640px) {
+  .audit-line {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .audit-line > p,
+  .audit-line-when {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
 .shelf-grid.is-list .notebook-card-text .tag-chips {
   margin-top: 4px;
 }

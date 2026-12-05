@@ -38,6 +38,7 @@ import {
   createAuditRoutes,
   type AuditRequest,
   type AuditUseCases,
+  type TimelineSource,
 } from '@memorysmithapp/svc-audit/adapters/http';
 import {
   createDiscoveryRoutes,
@@ -84,6 +85,8 @@ export interface AppDependencies {
    * notebooks it does not own, so the decision comes from whoever does.
    */
   readonly canReadNotebook: (request: KnowledgeRequest, notebookId: string) => Promise<boolean>;
+  /** The notebooks of the Audit page of this person, each read under its own subscription (#602). */
+  readonly timelineSourcesFor?: (request: KnowledgeRequest) => Promise<TimelineSource[]>;
   /**
    * Whether the Work session a connector's write names is this person's and
    * open (#577). Only then is it recorded in the write's authorship.
@@ -339,6 +342,8 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
         holdsNote: async (notebookId: string, noteId: string) =>
           (await canRead(notebookId)) &&
           (await deps.notebookHoldsNote(request, notebookId, noteId)),
+        timelineSources: async () =>
+          deps.timelineSourcesFor ? deps.timelineSourcesFor(request) : [],
       });
       c.set('discovery', {
         subscription: request.subscription,
@@ -352,6 +357,8 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
             ? {
                 userId: authorship.value.user.value,
                 client: authorship.value.agent.clientName,
+                session: authorship.value.workSession,
+                profile: authorship.value.agentProfile,
               }
             : null,
       });

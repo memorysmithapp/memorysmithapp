@@ -213,6 +213,20 @@ test.describe('the pages of an account', () => {
     await expect(app.locator('.home-empty')).toBeVisible();
   });
 
+  test('[page:/audit] lists what happened in a notebook and keeps a filter in the address (#602)', async ({
+    app,
+    notebook,
+    state,
+  }) => {
+    await app.goto(`${state.surfaces.site}/audit?notebook=${notebook.notebookId}&kind=notebooks`);
+    const lines = app.locator('.audit-line');
+    await expect(lines.first()).toBeVisible();
+    await expect(lines.first()).toContainText(notebook.name);
+    await app.reload();
+    await expect(lines.first()).toBeVisible();
+    expect(new URL(app.url()).searchParams.get('kind')).toBe('notebooks');
+  });
+
   test('[page:/] offers the notebooks read in last, each with the note read in it (#424)', async ({
     app,
     notebook,

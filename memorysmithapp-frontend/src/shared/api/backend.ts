@@ -62,6 +62,7 @@ import type {
   NoteRefDto,
   NotebookSummaryDto,
   PersonalTagsDto,
+  TimelinePageDto,
   SubscriptionUsageDto,
   DeclareModelRequest,
   ModelListDto,
@@ -192,6 +193,11 @@ export async function setNotebookTags(notebookId: string, tags: string[]): Promi
 /** The person's own tags, on every notebook they tagged. */
 export async function listPersonalTags(): Promise<PersonalTagsDto[]> {
   return request<PersonalTagsDto[]>('/knowledge/personal-tags');
+}
+
+/** One page of the Audit timeline (#602), the query as the address writes it. */
+export async function getAuditTimeline(query: string): Promise<TimelinePageDto> {
+  return request<TimelinePageDto>(`/audit/timeline${query ? `?${query}` : ''}`);
 }
 
 /** The person's own tags on one notebook, set whole; none forgets the notebook. */

@@ -15,6 +15,7 @@ import type {
   FileLinkDto,
   NotebookFileDto,
   PersonalTagsDto,
+  TimelinePageDto,
   SubscriptionUsageDto,
   TransferSelection,
   BeginUploadRequest,
@@ -169,6 +170,10 @@ export function renameNotebook(notebookId: string, name: string): Promise<void> 
 
 export function setNotebookTags(notebookId: string, tags: string[]): Promise<string[]> {
   return backend.setNotebookTags(notebookId, tags);
+}
+
+export function getAuditTimeline(query: string): Promise<TimelinePageDto> {
+  return backend.getAuditTimeline(query);
 }
 
 export function listPersonalTags(): Promise<PersonalTagsDto[]> {
