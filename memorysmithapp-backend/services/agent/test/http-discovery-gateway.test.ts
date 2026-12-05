@@ -105,6 +105,7 @@ describe('the connector reads Discovery as the contracts publish it', () => {
       searchResultSchema.parse({
         mode: 'lexical',
         hits: [{ note: ref(LAW, 'Lei 14.133'), section: 'Vigência', excerpt: 'Art. 75', score: 2 }],
+        terms: ['art. 75'],
       }),
     );
 
