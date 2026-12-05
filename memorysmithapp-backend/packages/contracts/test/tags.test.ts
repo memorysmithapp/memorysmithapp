@@ -29,6 +29,17 @@ describe('a tag', () => {
     expect(readTag('x'.repeat(65))).toEqual({ ok: false, why: 'too-long' });
   });
 
+  it('is refused with no character a person sees, and kept with an emoji joined by one (#621)', () => {
+    expect(readTag('\u200b')).toEqual({ ok: false, why: 'empty' });
+    expect(readTag('\u2060\u00a0\ufeff')).toEqual({ ok: false, why: 'empty' });
+    expect(readTag('\u200b:prod')).toEqual({ ok: false, why: 'no-key' });
+    expect(readTag('env:\u200b')).toEqual({ ok: false, why: 'no-value' });
+    expect(readTag('fam\u00edlia:\u{1F468}\u200d\u{1F469}')).toEqual({
+      ok: true,
+      tag: 'fam\u00edlia:\u{1F468}\u200d\u{1F469}',
+    });
+  });
+
   it('is one tag whatever its case, kept as first written', () => {
     expect(readTags(['Environment:Production', 'environment:production', 'school'])).toEqual({
       ok: true,

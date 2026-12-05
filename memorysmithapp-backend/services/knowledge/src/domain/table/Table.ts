@@ -42,6 +42,7 @@ import {
   sameColumnName,
   TABLE_LIMITS,
 } from './TableSchema.js';
+import { isSystemName } from './system-name.js';
 
 /** A table is addressed by its name from a note, so a name is one line. */
 const UNADDRESSABLE = /[#[\]|\n\r`]/;
@@ -57,8 +58,13 @@ export function checkTableName(raw: string): Result<string, DomainError> {
   if (UNADDRESSABLE.test(name)) {
     return err(DomainError.validation('A table name holds no #, [, ], |, backtick or line break'));
   }
-  // The system tables keep this namespace for themselves (#517, RN-KNW-094).
-  if (name.toLowerCase().startsWith('system-')) {
+  // A name of dots alone is an address every client resolves away (#618).
+  if (/^\.+$/.test(name)) {
+    return err(DomainError.validation('A table name is more than dots'));
+  }
+  // The system tables keep this namespace for themselves (#517, RN-KNW-094),
+  // however the name spells it (#620).
+  if (isSystemName(name)) {
     return err(
       DomainError.validation(
         'A table name does not start with "system-": the system tables keep it',

@@ -31,6 +31,11 @@ issues each entry cites.
 
 ### Fixed
 
+- **A table, dashboard or agent profile whose name holds `%` opens.** Its address was read twice, so `a%2Fb` was looked for as `a/b` and `100%` failed with an error (#617).
+- **A table or dashboard can no longer be named `.` or `..`**, a name no address reaches, which left it impossible to open or delete (#618).
+- **An import that names a column twice is refused**, naming the two headers, instead of keeping one value and dropping the other (#619).
+- **The `system-` prefix of the system tables can no longer be imitated** with a Unicode hyphen, a dash or a look-alike letter of another script (#620).
+- **A tag with no visible character is refused**, such as one made of a zero-width space (#621).
 - **An agent profile edited on the web while it changed elsewhere is not lost.** When the assistant, or someone else, rewrote a profile while you were editing it, saving said only *This changed while you were working* and kept refusing, and the only way out dropped what you typed. Now your edit stays in the form, the profile as it is saved now shows below it, and you either save yours over it or take the saved one (#593).
 - **A name already taken is said as its holder is called.** Renaming a notebook to `direito imobiliario` when `Direito Imobiliário` exists now says *You already have a notebook called “Direito Imobiliário”*, and a folder refused for a sibling's name names that sibling as it is called, instead of repeating what was typed, also in a notebook opened from its own address. About names the *Work sessions* tab as the tab reads (#594, #607).
 - **Audit says what the purge destroyed in words, and every page's ? has its label.** A note, a Guidance, a Template or an agent profile destroyed after its deletion reads *Agent profile destroyed* and the like, in English and Portuguese, instead of its code, and the kind filter of its deletion lists it. The ? beside the name of a page is announced as *What this page is for* again (#608).

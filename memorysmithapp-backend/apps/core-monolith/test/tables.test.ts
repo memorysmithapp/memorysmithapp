@@ -380,6 +380,22 @@ describe('a schema change', () => {
     expect((await query(notebookId, 'expenses')).total).toBe(2);
   });
 
+  it('reaches a table whose name holds %, by its address encoded once, and never answers 500 (#617)', async () => {
+    const notebookId = await seedNotebook();
+    for (const name of ['100%', 'a%2Fb', 'taxa % ao mês']) {
+      const created = await call(`/knowledge/notebooks/${notebookId}/tables`, {
+        method: 'POST',
+        body: { name, schema: { type: 'object', properties: { a: { type: 'string' } } } },
+      });
+      expect(created.status, name).toBe(201);
+      const address = `/knowledge/notebooks/${notebookId}/tables/${encodeURIComponent(name)}`;
+      const read = await call(`${address}/query`, { method: 'POST', body: {} });
+      expect(read.status, name).toBe(200);
+      expect(((await read.json()) as { table: { name: string } }).table.name).toBe(name);
+      expect((await call(address, { method: 'DELETE' })).status, name).toBe(200);
+    }
+  });
+
   it('deletes a table for good', async () => {
     const notebookId = await seedNotebook();
     await createExpenses(notebookId);
@@ -583,6 +599,18 @@ describe('rows from a file the notebook keeps', () => {
     const page = await query(notebookId, 'ledger');
     expect(page.total).toBe(1);
     expect(page.rows[0]?.values).toEqual({ id: 1, item: 'antigo' });
+  });
+
+  it('refuses a file naming one column twice, keeping no value in silence (#619)', async () => {
+    const notebookId = await seedNotebook();
+    await ledger(notebookId);
+    await keep(notebookId, 'twice.csv', 'text/csv', Buffer.from('id,item,Item\n1,a,b\n'));
+    const refused = await importing(notebookId, { file: 'twice.csv', table: 'ledger' });
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { message: string }).message).toContain(
+      '"item" and "Item" both name "item"',
+    );
+    expect((await query(notebookId, 'ledger')).total).toBe(0);
   });
 
   it('reads a sheet of an Excel workbook, a date as a date and a formula by its value', async () => {

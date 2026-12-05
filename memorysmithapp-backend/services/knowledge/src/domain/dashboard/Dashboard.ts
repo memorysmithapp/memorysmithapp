@@ -39,6 +39,10 @@ export function checkDashboardName(raw: string): Result<string, DomainError> {
       DomainError.validation('A dashboard name holds no #, [, ], |, backtick or line break'),
     );
   }
+  // A name of dots alone is an address every client resolves away (#618).
+  if (/^\.+$/.test(name)) {
+    return err(DomainError.validation('A dashboard name is more than dots'));
+  }
   return ok(name);
 }
 
