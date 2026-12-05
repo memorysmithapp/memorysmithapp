@@ -14,6 +14,7 @@ export * from './notebook-style.js';
 export * from './edit-session.js';
 export * from './work-sessions.js';
 export * from './agent-profiles.js';
+export * from './tags.js';
 export * from './events.js';
 export * from './api/errors.js';
 export * from './api/access.js';

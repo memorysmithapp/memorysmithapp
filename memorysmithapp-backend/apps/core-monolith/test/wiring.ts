@@ -93,6 +93,7 @@ import {
   InMemoryTableRepository,
   InMemoryDashboardRepository,
   InMemoryWorkSessionRepository,
+  InMemoryPersonalTagStore,
   InMemoryStorageBudget,
   InMemoryStorageUsage,
   InMemoryDatabase,
@@ -111,8 +112,13 @@ import {
   DeleteNotebook,
   RenameNotebook,
   StyleNotebook,
+  TagNotebook,
   SetNotebookRoleLimit,
 } from '@memorysmithapp/svc-knowledge/application/notebooks';
+import {
+  ListPersonalTags,
+  SetPersonalTags,
+} from '@memorysmithapp/svc-knowledge/application/personal-tags';
 import {
   CreateFolder,
   DeleteTemplate,
@@ -428,6 +434,16 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
     return made;
   };
 
+  // The personal tags of each subscription's people (#601).
+  const personalTagStores = new Map<string, InMemoryPersonalTagStore>();
+  const personalTagsOf = (context: SubscriptionContext): InMemoryPersonalTagStore => {
+    const held = personalTagStores.get(context.subscriptionId.value);
+    if (held) return held;
+    const made = new InMemoryPersonalTagStore();
+    personalTagStores.set(context.subscriptionId.value, made);
+    return made;
+  };
+
   const workRepositories = new Map<string, InMemoryWorkSessionRepository>();
   const workRepositoryOf = (context: SubscriptionContext): InMemoryWorkSessionRepository => {
     const held = workRepositories.get(context.subscriptionId.value);
@@ -592,6 +608,16 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
     getNotebook: (request) => new GetNotebook(knowledgeRepos(request.subscription)),
     renameNotebook: (request) => new RenameNotebook(knowledgeRepos(request.subscription)),
     styleNotebook: (request) => new StyleNotebook(knowledgeRepos(request.subscription)),
+    tagNotebook: (request) => new TagNotebook(knowledgeRepos(request.subscription)),
+    listPersonalTags: (request) => new ListPersonalTags(personalTagsOf(request.subscription)),
+    setPersonalTags: (request) =>
+      new SetPersonalTags(personalTagsOf(request.subscription), async (notebookId) => {
+        const parsed = NotebookId.create(notebookId);
+        if (!parsed.ok) return false;
+        const mine = await knowledgeRepos(request.subscription).notebooks.findById(parsed.value);
+        if (mine && !mine.isDeleted) return true;
+        return (await openShareOf(request.subscription.userId, parsed.value, sharing)) !== null;
+      }),
     deleteNotebook: (request) =>
       new DeleteNotebookAndShares(
         knowledgeRepos(request.subscription),
@@ -1178,6 +1204,7 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
           putGuidance: new PutGuidance(knowledgeRepos(request.subscription)),
           putAgentProfile: new PutAgentProfile(knowledgeRepos(request.subscription)),
           styleNotebook: new StyleNotebook(knowledgeRepos(request.subscription)),
+          tagNotebook: new TagNotebook(knowledgeRepos(request.subscription)),
           createFolder: new CreateFolder(knowledgeRepos(request.subscription)),
           putTemplate: new PutTemplate(knowledgeRepos(request.subscription)),
           restoreFolderNumber: new RestoreFolderNumber(knowledgeRepos(request.subscription)),

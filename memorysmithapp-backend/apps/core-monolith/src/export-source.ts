@@ -147,6 +147,8 @@ export class KnowledgeExportSource implements ExportSource {
       notebookDescription: notebook.description.value,
       guidance,
       ...(agentProfiles.length > 0 ? { agentProfiles } : {}),
+      // Its own tags (#601); the exporter's personal ones are theirs, and stay.
+      ...(notebook.tags.length > 0 ? { tags: [...notebook.tags] } : {}),
       // Only a style that differs from the default is carried (#493).
       ...(NotebookStyle.same(notebook.style, NotebookStyle.DEFAULT)
         ? {}

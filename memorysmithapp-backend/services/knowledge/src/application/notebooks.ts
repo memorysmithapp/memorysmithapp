@@ -271,6 +271,45 @@ export class StyleNotebook {
 }
 
 /**
+ * Sets the notebook's own tags, whole (#601, RN-KNW-111): whoever administers
+ * it, as renaming it, because its tags are how everybody who reaches it finds
+ * it. The tags arrive read by `readTags`; the answer is the tags as they now
+ * are.
+ */
+export class TagNotebook {
+  constructor(private readonly deps: NotebookDependencies) {}
+
+  async execute(input: {
+    ctx: RequestContext;
+    notebookId: NotebookId;
+    tags: readonly string[];
+    by: Authorship;
+    /**
+     * The notebook an import or a model is creating: whoever creates it
+     * writes the tags its document carries, as its agent profiles (#586).
+     */
+    creating?: boolean;
+  }): Promise<Result<readonly string[], DomainError>> {
+    const notebook = await loadAuthorized(
+      this.deps,
+      input.ctx,
+      input.notebookId,
+      input.creating ? 'maintain' : 'administer',
+    );
+    if (!notebook.ok) return notebook;
+
+    const before = notebook.value.tags;
+    const tagged = notebook.value.retag(input.tags, input.by);
+    if (!tagged.ok) return tagged;
+    // The same tags record nothing, and write nothing.
+    if (notebook.value.tags === before) return ok(before);
+
+    const saved = await this.deps.notebooks.save(notebook.value);
+    return saved.ok ? ok(notebook.value.tags) : err(saved.error);
+  }
+}
+
+/**
  * Deleting a notebook is DEFINITIVE (RN-KNW-033): the notebook, its folders,
  * its notes, its Templates and its Guidance leave every listing at once, and
  * what is left of them is purged in the background (RN-KNW-047). It is an

@@ -35,6 +35,8 @@ export const notebookSummarySchema = z.object({
   updatedAt: instantSchema,
   /** min(subscription role, notebook ceiling), owner above both (RN-ACC-011). */
   effectiveRole: roleSchema,
+  /** Its own tags, which everybody who reaches it sees (#601, RN-KNW-111). */
+  tags: z.array(z.string()),
 });
 
 export const folderSchema = z.object({

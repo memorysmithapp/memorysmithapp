@@ -118,6 +118,7 @@ describe('API DTOs', () => {
       hasGuidance: true,
       updatedAt: '2026-03-12T10:15:00.000Z',
       effectiveRole: 'EDITOR',
+      tags: ['environment:production'],
       folders: [
         {
           folderId: FOLDER,

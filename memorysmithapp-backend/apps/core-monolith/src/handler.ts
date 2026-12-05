@@ -71,7 +71,13 @@ import {
   RenameNotebook,
   StyleNotebook,
   SetNotebookRoleLimit,
+  TagNotebook,
 } from '@memorysmithapp/svc-knowledge/application/notebooks';
+import {
+  ListPersonalTags,
+  SetPersonalTags,
+} from '@memorysmithapp/svc-knowledge/application/personal-tags';
+import { DynamoPersonalTagStore } from '@memorysmithapp/svc-knowledge/adapters/personal-tags';
 import {
   CreateFolder,
   DeleteTemplate,
@@ -450,6 +456,28 @@ const knowledgeUseCases: KnowledgeUseCases = {
   getNotebook: (request) => new GetNotebook(buildKnowledge(infra, request.subscription)),
   renameNotebook: (request) => new RenameNotebook(buildKnowledge(infra, request.subscription)),
   styleNotebook: (request) => new StyleNotebook(buildKnowledge(infra, request.subscription)),
+  tagNotebook: (request) => new TagNotebook(buildKnowledge(infra, request.subscription)),
+  // A person's tags live in their own subscription (#601), whatever subscription
+  // the notebook is of: one of theirs they read, or one shared with them.
+  listPersonalTags: (request) =>
+    new ListPersonalTags(
+      new DynamoPersonalTagStore(request.subscription, infra.db, infra.knowledgeTable),
+    ),
+  setPersonalTags: (request) =>
+    new SetPersonalTags(
+      new DynamoPersonalTagStore(request.subscription, infra.db, infra.knowledgeTable),
+      async (notebookId) => {
+        const parsed = NotebookId.create(notebookId);
+        if (!parsed.ok) return false;
+        const mine = await buildKnowledge(infra, request.subscription).notebooks.findById(
+          parsed.value,
+        );
+        if (mine && !mine.isDeleted) {
+          return request.ctx.isOwner || request.subscriptionRole.canRead();
+        }
+        return (await openShareOf(request.subscription.userId, parsed.value, sharing)) !== null;
+      },
+    ),
   // Deleting a notebook takes its shares, both sides (RN-ACC-028).
   deleteNotebook: (request) =>
     new DeleteNotebookAndShares(
@@ -578,6 +606,7 @@ function notebookWriterFor(request: KnowledgeRequest): NotebookWriter {
       putGuidance: new PutGuidance(knowledge),
       putAgentProfile: new PutAgentProfile(knowledge),
       styleNotebook: new StyleNotebook(knowledge),
+      tagNotebook: new TagNotebook(knowledge),
       createFolder: new CreateFolder(knowledge),
       putTemplate: new PutTemplate(knowledge),
       restoreFolderNumber: new RestoreFolderNumber(knowledge),

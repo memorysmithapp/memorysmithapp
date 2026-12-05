@@ -55,6 +55,7 @@ import type {
   NoteRepository,
   NotebookRepository,
   WorkSessionRepository,
+  PersonalTagStore,
 } from '../../../domain/ports/index.js';
 import type { StorageBudget, StorageState } from '../../../domain/services/StorageQuota.js';
 import {
@@ -282,6 +283,7 @@ function withSlotReadModel(
     updatedAt: notebook.updatedAt,
     deletedAt: notebook.deletedAt,
     style: notebook.style,
+    tags: notebook.tags,
   });
 }
 
@@ -983,5 +985,23 @@ export class InMemoryWorkSessionRepository implements WorkSessionRepository {
     return [...this.sessions.entries()]
       .filter(([key]) => key.startsWith(prefix))
       .map(([, each]) => each);
+  }
+}
+
+/** The personal tags of a subscription's people (#601), as `DynamoPersonalTagStore` keeps them. */
+export class InMemoryPersonalTagStore implements PersonalTagStore {
+  private readonly byPerson = new Map<string, Map<string, string[]>>();
+
+  async listOf(userId: string): Promise<{ notebookId: string; tags: string[] }[]> {
+    return [...(this.byPerson.get(userId) ?? new Map<string, string[]>())].map(
+      ([notebookId, tags]) => ({ notebookId, tags: [...tags] }),
+    );
+  }
+
+  async put(userId: string, notebookId: string, tags: readonly string[]): Promise<void> {
+    const mine = this.byPerson.get(userId) ?? new Map<string, string[]>();
+    if (tags.length === 0) mine.delete(notebookId);
+    else mine.set(notebookId, [...tags]);
+    this.byPerson.set(userId, mine);
   }
 }

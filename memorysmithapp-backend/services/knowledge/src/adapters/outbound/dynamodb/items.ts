@@ -90,6 +90,7 @@ export function notebookMetaItem(notebook: Notebook, pk: string): Item {
     slug: notebook.slug.value,
     description: notebook.description.value,
     style: { ...notebook.style },
+    tags: [...notebook.tags],
     version: notebook.version + 1,
     createdBy: serializeAuthorship(notebook.createdBy),
     createdAt: notebook.createdBy.at.toISOString(),
@@ -192,6 +193,8 @@ export function parseNotebook(items: Item[], subscriptionId: SubscriptionId): No
     deletedAt: meta['deletedAt'] ? unwrapOrThrow(Instant.fromISO(String(meta['deletedAt']))) : null,
     // A notebook written before it had a style carries the default (#493).
     style: notebookStyleOf(meta['style']),
+    // A notebook written before it had tags carries none (#601).
+    tags: Array.isArray(meta['tags']) ? meta['tags'].map(String) : [],
     contentChangedAt,
   });
 }

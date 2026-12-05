@@ -182,7 +182,7 @@
     "noteCount_other": "{{count}} notas",
     "updatedAt": "atualizado em {{date}}",
     "open": "Abrir caderno",
-    "help": "Seus cadernos e os compartilhados com você, em cards ou em lista, na ordem que você escolher. O ícone no canto diz de quem é cada um; o ⋯ exporta, compartilha ou apaga. Um caderno novo começa em branco ou a partir de um modelo."
+    "help": "Seus cadernos e os compartilhados com você, em cards ou em lista, na ordem que você escolher, filtrados pelas tags. O ícone no canto diz de quem é cada um; o ⋯ exporta, compartilha ou apaga. Um caderno novo começa em branco ou a partir de um modelo."
   },
   "structure": {
     "morePages": "Tabelas, painéis e mais",
@@ -1625,6 +1625,7 @@
       "NotebookCreated": "Caderno criado",
       "NotebookRenamed": "Caderno renomeado",
       "NotebookStyled": "Estilo do caderno definido",
+      "NotebookTagged": "Tags do caderno definidas",
       "GuidanceUpdated": "Orientação escrita",
       "GuidanceDeleted": "Orientação excluída",
       "AgentProfileUpdated": "Perfil de agente escrito",
@@ -1870,6 +1871,36 @@
       "knowledge": "Contexto de conhecimento",
       "behavior": "Restrições de comportamento",
       "limits": "Limites"
+    }
+  },
+  "tags": {
+    "menu": "Tags",
+    "title": "Tags",
+    "label": "Tags",
+    "notebook": "Tags do caderno",
+    "notebookHint": "Todos que acessam este caderno veem. Uma palavra, ou chave:valor como semestre:1.",
+    "notebookReadOnly": "Quem administra este caderno escreve as tags dele.",
+    "noneOfItsOwn": "Ele não tem nenhuma.",
+    "personal": "Minhas tags",
+    "personalHint": "Só você vê estas, neste caderno.",
+    "placeholder": "Digite uma tag e tecle Enter",
+    "remove": "Remover {{tag}}",
+    "save": "Salvar",
+    "saving": "Salvando…",
+    "filter": "Tags",
+    "filterPlaceholder": "Filtrar por tag, ou chave: para todos os valores",
+    "removeFilter": "Parar de filtrar por {{tag}}",
+    "clearFilters": "Limpar",
+    "filterRefused": "Isso não é uma tag: uma palavra, chave:valor, ou chave: sozinha.",
+    "noMatch": "Nenhum caderno tem {{tags}}.",
+    "refusal": {
+      "empty": "Digite uma tag.",
+      "too-long": "Uma tag tem no máximo {{max}} caracteres.",
+      "colons": "Uma tag tem no máximo um dois-pontos: chave:valor.",
+      "no-key": "Escreva a chave antes dos dois-pontos.",
+      "no-value": "Escreva o valor depois dos dois-pontos.",
+      "character": "Uma tag não leva vírgula.",
+      "too-many": "Um caderno tem no máximo {{max}} tags de cada tipo."
     }
   }
 }

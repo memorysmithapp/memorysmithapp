@@ -12,6 +12,7 @@ import { OwnershipMark } from '../sharing/OwnershipMark';
 import { ShareDialog } from '../sharing/ShareDialog';
 import { isOpenUpload, useTransfers } from '../portability/transfers';
 import { Button } from '../../shared/components/Button';
+import { TagsDialog } from '../tags/TagsDialog';
 
 type Phase = 'idle' | 'confirming' | 'deleting' | 'failed';
 
@@ -52,6 +53,7 @@ export function NotebookActions({
   const [phase, setPhase] = useState<Phase>('idle');
   const [messageKey, setMessageKey] = useState('errors.unexpected');
   const [sharing, setSharing] = useState(false);
+  const [tagging, setTagging] = useState(false);
   const owner = notebook.effectiveRole === 'OWNER';
   /**
    * The uploads an agent has open for this notebook outlive it, and the
@@ -121,6 +123,15 @@ export function NotebookActions({
               className="notebook-card-menu"
             >
               <MenuItem onSelect={exportIt}>{t('dashboard.card.export')}</MenuItem>
+              {/* Its tags, and the person's own on it (#601). */}
+              <MenuItem
+                onSelect={() => {
+                  setOpen(false);
+                  setTagging(true);
+                }}
+              >
+                {t('tags.menu')}
+              </MenuItem>
               {/* Only the owner of the subscription shares (RN-ACC-024). */}
               {owner ? (
                 <MenuItem
@@ -147,6 +158,16 @@ export function NotebookActions({
                 </>
               ) : null}
             </Menu>
+            {tagging ? (
+              <TagsDialog
+                open
+                onClose={() => setTagging(false)}
+                notebook={notebook}
+                // Its own tags are written by whoever administers it (RN-KNW-111).
+                administers={owner}
+                returnFocus={trigger}
+              />
+            ) : null}
             {owner ? (
               <ShareDialog
                 notebook={{ id: notebook.id, name: notebook.name }}

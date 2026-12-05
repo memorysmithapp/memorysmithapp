@@ -182,7 +182,7 @@
     "noteCount_other": "{{count}} notes",
     "updatedAt": "updated {{date}}",
     "open": "Open notebook",
-    "help": "Your notebooks and the ones shared with you, as cards or a list, in the order you choose. The icon in a corner says whose each one is; ⋯ exports, shares or deletes it. A new notebook starts blank or from a model."
+    "help": "Your notebooks and the ones shared with you, as cards or a list, in the order you choose, filtered by their tags. The icon in a corner says whose each one is; ⋯ exports, shares or deletes it. A new notebook starts blank or from a model."
   },
   "structure": {
     "morePages": "Tables, dashboards and more",
@@ -1622,6 +1622,7 @@
       "NotebookCreated": "Notebook created",
       "NotebookRenamed": "Notebook renamed",
       "NotebookStyled": "Notebook style set",
+      "NotebookTagged": "Notebook tags set",
       "GuidanceUpdated": "Guidance written",
       "GuidanceDeleted": "Guidance deleted",
       "AgentProfileUpdated": "Agent profile written",
@@ -1867,6 +1868,36 @@
       "knowledge": "Knowledge context",
       "behavior": "Behavioral constraints",
       "limits": "Limits"
+    }
+  },
+  "tags": {
+    "menu": "Tags",
+    "title": "Tags",
+    "label": "Tags",
+    "notebook": "The notebook's tags",
+    "notebookHint": "Everybody who reaches this notebook sees them. A word, or key:value such as semester:1.",
+    "notebookReadOnly": "Whoever administers this notebook writes its tags.",
+    "noneOfItsOwn": "It carries none.",
+    "personal": "My tags",
+    "personalHint": "Only you see these, on this notebook.",
+    "placeholder": "Type a tag and press Enter",
+    "remove": "Remove {{tag}}",
+    "save": "Save",
+    "saving": "Saving…",
+    "filter": "Tags",
+    "filterPlaceholder": "Filter by tag, or key: for every value",
+    "removeFilter": "Stop filtering by {{tag}}",
+    "clearFilters": "Clear",
+    "filterRefused": "That is no tag: a word, key:value, or key: alone.",
+    "noMatch": "No notebook carries {{tags}}.",
+    "refusal": {
+      "empty": "Type a tag.",
+      "too-long": "A tag has at most {{max}} characters.",
+      "colons": "A tag has at most one colon: key:value.",
+      "no-key": "Write the key before the colon.",
+      "no-value": "Write the value after the colon.",
+      "character": "A tag takes no comma.",
+      "too-many": "A notebook carries at most {{max}} tags of each kind."
     }
   }
 }

@@ -14,6 +14,7 @@ import type {
   DownloadLinkDto,
   FileLinkDto,
   NotebookFileDto,
+  PersonalTagsDto,
   SubscriptionUsageDto,
   TransferSelection,
   BeginUploadRequest,
@@ -164,6 +165,18 @@ export function readUsage(): Promise<SubscriptionUsageDto> {
 
 export function renameNotebook(notebookId: string, name: string): Promise<void> {
   return backend.renameNotebook(notebookId, name);
+}
+
+export function setNotebookTags(notebookId: string, tags: string[]): Promise<string[]> {
+  return backend.setNotebookTags(notebookId, tags);
+}
+
+export function listPersonalTags(): Promise<PersonalTagsDto[]> {
+  return backend.listPersonalTags();
+}
+
+export function setPersonalTags(notebookId: string, tags: string[]): Promise<string[]> {
+  return backend.setPersonalTags(notebookId, tags);
 }
 
 export function deleteNotebook(notebookId: string): Promise<void> {

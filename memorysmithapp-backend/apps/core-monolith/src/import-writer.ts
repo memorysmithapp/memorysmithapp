@@ -12,15 +12,23 @@
  * an import that bypassed them would be a second way into the notebook.
  */
 
-import type { Authorship, DomainError, Result } from '@memorysmithapp/kernel';
-import { FolderId, ok, NotebookId, type SubscriptionId } from '@memorysmithapp/kernel';
+import type { Authorship, Result } from '@memorysmithapp/kernel';
+import {
+  DomainError,
+  err,
+  FolderId,
+  ok,
+  NotebookId,
+  type SubscriptionId,
+} from '@memorysmithapp/kernel';
 import type { NotebookWriter } from '@memorysmithapp/svc-portability/application/import';
-import { notebookStyleOf } from '@memorysmithapp/contracts';
+import { notebookStyleOf, readTags } from '@memorysmithapp/contracts';
 import type {
   CreateNotebook,
   DeleteNotebook,
   PutGuidance,
   StyleNotebook,
+  TagNotebook,
 } from '@memorysmithapp/svc-knowledge/application/notebooks';
 import type {
   CreateFolder,
@@ -44,6 +52,7 @@ export interface KnowledgeWriteUseCases {
   readonly putGuidance: PutGuidance;
   readonly putAgentProfile: PutAgentProfile;
   readonly styleNotebook: StyleNotebook;
+  readonly tagNotebook: TagNotebook;
   readonly createFolder: CreateFolder;
   readonly putTemplate: PutTemplate;
   readonly restoreFolderNumber: RestoreFolderNumber;
@@ -134,6 +143,26 @@ export class KnowledgeNotebookWriter implements NotebookWriter {
       creating: true,
     });
     return written.ok ? ok() : written;
+  }
+
+  async setTags(input: {
+    notebookId: string;
+    tags: readonly string[];
+    by: Authorship;
+  }): Promise<Result<void, DomainError>> {
+    const notebookId = NotebookId.create(input.notebookId);
+    if (!notebookId.ok) return notebookId;
+    // Read as any tag is (#601): a document written by hand is held to the form.
+    const read = readTags(input.tags);
+    if (!read.ok) return err(DomainError.validation('The document carries a tag that is no tag'));
+    const tagged = await this.useCases.tagNotebook.execute({
+      ctx: this.ctx,
+      notebookId: notebookId.value,
+      tags: read.tags,
+      by: input.by,
+      creating: true,
+    });
+    return tagged.ok ? ok() : tagged;
   }
 
   async setStyle(input: {

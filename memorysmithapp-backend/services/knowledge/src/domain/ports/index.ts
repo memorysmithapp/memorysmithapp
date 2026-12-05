@@ -372,6 +372,19 @@ export interface WorkSessionRepository {
   ofNotebook(notebookId: string, limit: number): Promise<WorkSession[]>;
 }
 
+/**
+ * The personal tags of the people of a subscription (#601, RN-KNW-112): one
+ * person's words on a notebook they reach, kept in the subscription of the
+ * person, never of the notebook, so a notebook shared from another
+ * subscription takes them too and its owner never holds them.
+ */
+export interface PersonalTagStore {
+  /** Every notebook this person tagged, with their tags on it. */
+  listOf(userId: string): Promise<{ notebookId: string; tags: string[] }[]>;
+  /** Sets this person's tags on a notebook, whole; none forgets the notebook. */
+  put(userId: string, notebookId: string, tags: readonly string[], at: string): Promise<void>;
+}
+
 export interface EventPublisher {
   publish(events: DomainEvent[]): Promise<void>;
 }

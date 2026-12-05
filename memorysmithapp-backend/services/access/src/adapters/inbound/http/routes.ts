@@ -640,6 +640,7 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
           // (RN-ACC-026).
           noteCount: share.isOpen ? notebook.noteCount : null,
           updatedAt: share.isOpen ? notebook.updatedAt : null,
+          tags: share.isOpen ? [...(notebook.tags ?? [])] : [],
         }),
       ),
     });

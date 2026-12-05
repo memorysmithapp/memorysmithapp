@@ -9119,6 +9119,94 @@ button.attachment-thumb:focus-visible {
 .shelf-direction[aria-pressed='true'] svg {
   transform: scaleY(-1);
 }
+/* ---- Tags (#601) ------------------------------------------------------------
+ *
+ * The notebook's own tags are the brand's soft blue; the person's are drawn
+ * with a dashed edge and no fill, so their reader sees at once that they are
+ * apart and nobody else sees them.
+ */
+.tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 1px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--text-2xs);
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tag-chip.is-personal {
+  border: 1px dashed var(--text-soft);
+  background: transparent;
+  color: var(--text-soft);
+}
+.tag-chip-remove {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.tag-chip-remove svg {
+  width: 12px;
+  height: 12px;
+}
+.tag-editor-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.tag-editor-box:focus-within {
+  border-color: var(--accent);
+}
+.tag-editor-box input {
+  flex: 1 1 120px;
+  min-width: 120px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+.tags-form-label {
+  font-weight: 600;
+}
+.tag-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: -6px 0 18px;
+  font-size: var(--text-sm);
+}
+.tag-filter-input {
+  flex: 0 1 280px;
+  min-width: 180px;
+}
+.shelf-grid.is-list .notebook-card-text .tag-chips {
+  margin-top: 4px;
+}
 .shelf-grid.is-list {
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;

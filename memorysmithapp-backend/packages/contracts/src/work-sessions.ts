@@ -74,7 +74,8 @@ const NOTE_TOOLS = ['create_note', 'update_note', 'move_note'] as const;
 export const WORK_KIND_SPECS: Readonly<Record<WorkKind, WorkKindSpec>> = {
   'design-notebook': {
     kind: 'design-notebook',
-    summary: 'Create a notebook, or reshape one: its name, Guidance, folders, Templates and style.',
+    summary:
+      'Create a notebook, or reshape one: its name, tags, Guidance, folders, Templates and style.',
     skill: 'design-notebook',
     createsNotebook: true,
     releases: [
@@ -91,6 +92,8 @@ export const WORK_KIND_SPECS: Readonly<Record<WorkKind, WorkKindSpec>> = {
       'delete_folder',
       'set_note_order',
       'set_style',
+      // The notebook's own tags (#601).
+      'set_tags',
       'set_template',
       'delete_template',
       // The roles the notebook declares for its assistant (#586).

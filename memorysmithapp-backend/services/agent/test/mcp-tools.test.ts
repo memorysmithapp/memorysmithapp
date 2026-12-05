@@ -318,6 +318,8 @@ describe('The tool catalog is the public contract', () => {
       'reorder_folder',
       // How a folder orders its notes, by hand or by name (#262).
       'set_note_order',
+      // The notebook's own tags (#601).
+      'set_tags',
       // How the notebook's notes are drawn and printed (#493).
       'set_style',
       // A folder renamed, redescribed or moved after it exists (#278).
@@ -425,6 +427,7 @@ describe('The tool catalog is the public contract', () => {
       'create_folder',
       'reorder_folder',
       'set_note_order',
+      'set_tags',
       'set_style',
       'update_folder',
       'delete_folder',
@@ -3831,6 +3834,91 @@ describe('a JSON answer is also structuredContent (#458)', () => {
     }
     // The sweep only proves something while it reaches the tools that answer JSON.
     expect(answered).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe('tags (#601)', () => {
+  const listed = [
+    {
+      notebookId: '01JBQ2X00000000000000000V1',
+      name: 'Normas',
+      description: '',
+      noteCount: 1,
+      ownership: 'own',
+      tags: ['Environment:Production'],
+      personalTags: [],
+    },
+    {
+      notebookId: '01JBQ2X00000000000000000V2',
+      name: 'Rascunhos',
+      description: '',
+      noteCount: 1,
+      ownership: 'own',
+      tags: ['environment:staging'],
+      personalTags: ['college'],
+    },
+    {
+      notebookId: '01JBQ2X00000000000000000V3',
+      name: 'Receitas',
+      description: '',
+      noteCount: 1,
+      ownership: 'shared',
+      owner: 'o@example.com',
+      access: 'reader',
+      tags: [],
+      personalTags: ['College'],
+    },
+  ];
+  const names = (result: { content: Array<{ text?: string }> }) =>
+    (JSON.parse(result.content[0]?.text ?? '[]') as Array<{ name: string }>).map(
+      (each) => each.name,
+    );
+
+  it('lists only the notebooks that carry the tags, their own or personal, whatever their case', async () => {
+    const adapter = gateways({ knowledge: { listNotebooks: async () => listed } });
+    expect(
+      names(await adapter.call('list_notebooks', { tags: ['environment:production'] }, caller)),
+    ).toEqual(['Normas']);
+    expect(names(await adapter.call('list_notebooks', { tags: ['environment:'] }, caller))).toEqual(
+      ['Normas', 'Rascunhos'],
+    );
+    expect(names(await adapter.call('list_notebooks', { tags: ['college'] }, caller))).toEqual([
+      'Rascunhos',
+      'Receitas',
+    ]);
+    expect(
+      names(await adapter.call('list_notebooks', { tags: ['environment:', 'college'] }, caller)),
+    ).toEqual(['Rascunhos']);
+    const none = await adapter.call('list_notebooks', { tags: ['school'] }, caller);
+    expect(none.content[0]?.text).toContain('No notebook');
+    expect((await adapter.call('list_notebooks', { tags: ['a:b:c'] }, caller)).isError).toBe(true);
+  });
+
+  it("sets the notebook's tags as they are kept, and refuses what is no tag", async () => {
+    const asked: unknown[] = [];
+    const adapter = gateways({
+      knowledge: {
+        setTags: async (_caller: unknown, _notebook: string, tags: string[]) => {
+          asked.push(tags);
+          return tags;
+        },
+      },
+    });
+    const set = await adapter.call(
+      'set_tags',
+      { notebook: '01JBQ2X00000000000000000V1', tags: [' semester : 1 ', 'Semester:1'] },
+      caller,
+    );
+    expect(set.isError).toBe(false);
+    expect(asked).toEqual([['semester:1']]);
+    expect(JSON.parse(set.content[0]?.text ?? '{}')).toEqual({ tags: ['semester:1'] });
+    const refused = await adapter.call(
+      'set_tags',
+      { notebook: '01JBQ2X00000000000000000V1', tags: ['a,b'] },
+      caller,
+    );
+    expect(refused.isError).toBe(true);
+    expect(asked).toHaveLength(1);
   });
 });
 

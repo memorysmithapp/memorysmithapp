@@ -5,6 +5,8 @@ import { intlLocale } from '../../i18n/intl-locale';
 import { notebookAddress } from '../../shared/api/note-address';
 import type { NotebookSummary } from '../../shared/types/api';
 import { CardGraphDrawing } from './card-graphs';
+import { TagChips } from '../tags/TagChips';
+import { usePersonalTags } from '../tags/tags';
 
 /** A day as the design writes it: 22/09/2026, 09/22/2026. */
 export function formatDay(iso: string, locale: string): string {
@@ -36,6 +38,7 @@ export function ShelfCard({
   openLabel,
   strip,
   corner,
+  tags,
   children,
 }: {
   /** What draws the decoration: the same seed, the same drawing. */
@@ -54,6 +57,8 @@ export function ShelfCard({
   strip: 'blue' | 'orange' | 'danger';
   /** What sits in the top-right corner: the actions of the card. */
   corner?: ReactNode;
+  /** Its tags, under what it is (#601). */
+  tags?: ReactNode;
   /** What replaces the body, when the card is asking something. */
   children?: ReactNode;
 }) {
@@ -66,6 +71,7 @@ export function ShelfCard({
             <h2>{name}</h2>
             {description ? <p>{description}</p> : null}
             {byline ? <p className="notebook-card-byline">{byline}</p> : null}
+            {tags}
           </div>
           <footer>
             <span className="notebook-card-meta">
@@ -109,6 +115,8 @@ export function NotebookCard({
   const locale = intlLocale(i18n.language);
   const day = formatDay(notebook.updatedAt, locale);
   const notes = t('notebooks.noteCount', { count: notebook.noteCount });
+  // The notebook's tags, and the person's apart from them (#601).
+  const personal = usePersonalTags().get(notebook.id) ?? [];
 
   return (
     <ShelfCard
@@ -122,6 +130,7 @@ export function NotebookCard({
       openLabel={t('notebooks.open')}
       strip={strip}
       corner={corner}
+      tags={<TagChips own={notebook.tags} personal={personal} />}
     >
       {children}
     </ShelfCard>

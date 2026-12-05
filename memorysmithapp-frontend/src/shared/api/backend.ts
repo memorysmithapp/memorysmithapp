@@ -61,6 +61,7 @@ import type {
   FileListDto,
   NoteRefDto,
   NotebookSummaryDto,
+  PersonalTagsDto,
   SubscriptionUsageDto,
   DeclareModelRequest,
   ModelListDto,
@@ -145,6 +146,8 @@ function toSummary(notebook: NotebookSummaryDto): NotebookSummary {
     noteCount: notebook.noteCount,
     updatedAt: notebook.updatedAt,
     effectiveRole: notebook.effectiveRole,
+    // A server from before tags answers none (#601).
+    tags: notebook.tags ?? [],
   };
 }
 
@@ -172,6 +175,33 @@ export async function deleteNotebook(notebookId: string): Promise<void> {
  */
 export async function renameNotebook(notebookId: string, name: string): Promise<void> {
   await request<void>(`/knowledge/notebooks/${notebookId}`, { method: 'PATCH', body: { name } });
+}
+
+// ---- Tags (#601) -----------------------------------------------------------
+
+/** The notebook's own tags, set whole by whoever administers it; answers them as kept. */
+export async function setNotebookTags(notebookId: string, tags: string[]): Promise<string[]> {
+  return (
+    await request<{ tags: string[] }>(`/knowledge/notebooks/${notebookId}/tags`, {
+      method: 'PUT',
+      body: { tags },
+    })
+  ).tags;
+}
+
+/** The person's own tags, on every notebook they tagged. */
+export async function listPersonalTags(): Promise<PersonalTagsDto[]> {
+  return request<PersonalTagsDto[]>('/knowledge/personal-tags');
+}
+
+/** The person's own tags on one notebook, set whole; none forgets the notebook. */
+export async function setPersonalTags(notebookId: string, tags: string[]): Promise<string[]> {
+  return (
+    await request<{ tags: string[] }>(`/knowledge/personal-tags/${notebookId}`, {
+      method: 'PUT',
+      body: { tags },
+    })
+  ).tags;
 }
 
 // ---- Notebook models (#353, #354, #359) ------------------------------------

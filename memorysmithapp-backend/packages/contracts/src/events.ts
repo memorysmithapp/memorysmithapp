@@ -95,6 +95,8 @@ export const domainEventTypeSchema = z.enum([
   // How a folder orders its notes, by hand or by name (#262).
   'FolderNotesOrdered',
   'NotebookStyled',
+  // The notebook's own tags, set whole (#601); personal tags are nobody else's, and leave no event.
+  'NotebookTagged',
   'FolderMoved',
   'FolderReordered',
   'FolderRemoved',
@@ -363,6 +365,12 @@ export const folderNotesOrderedPayload = z.object({
 export const notebookStyledPayload = z.object({
   notebookId: ulidSchema,
   style: notebookStyleSchema,
+});
+
+/** The notebook's own tags, whole, as they now are (#601, RN-KNW-111). */
+export const notebookTaggedPayload = z.object({
+  notebookId: ulidSchema,
+  tags: z.array(z.string()),
 });
 
 export const folderMovedPayload = z.object({
@@ -647,6 +655,7 @@ export const eventPayloadSchemas = {
   FolderDescribed: folderDescribedPayload,
   FolderNotesOrdered: folderNotesOrderedPayload,
   NotebookStyled: notebookStyledPayload,
+  NotebookTagged: notebookTaggedPayload,
   FolderMoved: folderMovedPayload,
   FolderReordered: folderReorderedPayload,
   FolderRemoved: folderRemovedPayload,

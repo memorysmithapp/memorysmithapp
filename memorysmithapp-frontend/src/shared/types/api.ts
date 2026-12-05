@@ -13,6 +13,8 @@ export interface NotebookSummary {
   updatedAt: string;
   /** min(subscription role, notebook ceiling), owner above both (RN-ACC-011). */
   effectiveRole: string;
+  /** Its own tags, which everybody who reaches it sees (#601). */
+  tags: string[];
 }
 
 export interface NoteSummary {

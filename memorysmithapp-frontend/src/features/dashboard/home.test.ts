@@ -19,6 +19,7 @@ const notebook = (id: string, name: string): NotebookSummary => ({
   noteCount: 0,
   updatedAt: '2026-09-22T00:00:00.000Z',
   effectiveRole: 'OWNER',
+  tags: [],
 });
 
 describe('the notebooks are listed by name, in the language of the reader', () => {

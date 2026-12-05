@@ -107,6 +107,10 @@ export interface NotebookListing {
   readonly owner?: string;
   readonly access?: ShareAccessName;
   readonly pendingAccess?: ShareAccessName | null;
+  /** Its own tags, which everybody who reaches it sees (#601, RN-KNW-111). */
+  readonly tags: readonly string[];
+  /** This person's tags on it, which nobody else sees (#601, RN-KNW-112). */
+  readonly personalTags: readonly string[];
 }
 
 /** The access a share grants, as the connector names it. */
@@ -617,6 +621,11 @@ export interface KnowledgeGateway {
     notebookId: string,
     style: NotebookStylePatch,
   ): Promise<NotebookStyle>;
+  /**
+   * The notebook's own tags, set whole (#601, RN-KNW-111), by whoever
+   * administers it. Answers the tags as they are kept.
+   */
+  setTags(caller: AgentCaller, notebookId: string, tags: readonly string[]): Promise<string[]>;
   /** Without an anchor the note goes last in its folder. */
   createNote(
     caller: AgentCaller,

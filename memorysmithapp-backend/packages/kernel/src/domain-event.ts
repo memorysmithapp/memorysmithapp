@@ -92,6 +92,8 @@ export const KNOWLEDGE_EVENT_TYPES = [
   'AgentProfileDeleted',
   // How the notebook's notes are drawn and printed (#493).
   'NotebookStyled',
+  // The notebook's own tags (#601).
+  'NotebookTagged',
   'FolderAdded',
   'FolderRenamed',
   'FolderDescribed',
