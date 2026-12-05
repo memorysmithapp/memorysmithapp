@@ -31,6 +31,8 @@ issues each entry cites.
 
 ### Fixed
 
+- **A file, table or dashboard can no longer be named with a control character, a character that turns the text around, or nothing visible**, which let one name pass for another or drew an empty line; a file whose name cannot be kept is refused when its upload starts, not after every byte was sent (#624).
+- **A downloaded file keeps its accented name.** Its link put the name in the header as written, which is not valid there; it now carries a plain name for old clients and the whole one for every browser, as an export already did (#625).
 - **A table, dashboard or agent profile whose name holds `%` opens.** Its address was read twice, so `a%2Fb` was looked for as `a/b` and `100%` failed with an error (#617).
 - **A table or dashboard can no longer be named `.` or `..`**, a name no address reaches, which left it impossible to open or delete (#618).
 - **An import that names a column twice is refused**, naming the two headers, instead of keeping one value and dropping the other (#619).

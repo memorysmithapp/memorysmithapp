@@ -32,7 +32,7 @@ import {
   type Result,
 } from '@memorysmithapp/kernel';
 import type { RequestContext } from '../domain/access/AuthorizationPolicy.js';
-import { NotebookFile } from '../domain/file/NotebookFile.js';
+import { checkFileName, NotebookFile } from '../domain/file/NotebookFile.js';
 import type { FileRepository, FileStore, FileTypes } from '../domain/ports/index.js';
 import { loadAuthorized, type NotebookDependencies } from './notebooks.js';
 import { admitWrite } from '../domain/services/StorageQuota.js';
@@ -215,10 +215,10 @@ export class CheckFileDestination {
         ),
       );
     }
-    const held = await this.deps.files.findByName(
-      input.notebookId,
-      input.name.normalize('NFC').trim(),
-    );
+    // Before any byte is sent, the name is one a file may carry (#624).
+    const name = checkFileName(input.name);
+    if (!name.ok) return name;
+    const held = await this.deps.files.findByName(input.notebookId, name.value);
     if (held) {
       return err(
         DomainError.conflict(

@@ -259,6 +259,22 @@ describe('an upload in parts', () => {
     });
     expect((await begin({ ...base, size: 4096 })).status).toBe(409);
   });
+
+  it('refuses before a byte travels a name no file may carry (#624)', async () => {
+    const notebookId = await notebook();
+    const base = {
+      notebookId,
+      mimeType: 'image/png',
+      purpose: 'Uma foto',
+      sha256: sha(Buffer.from('x')),
+      size: 4096,
+    };
+    for (const name of ['foto#1', 'a\nb.png', '\u200b', 'abc\u202egnp.exe']) {
+      const refused = await begin({ ...base, name });
+      expect(refused.status, JSON.stringify(name)).toBe(400);
+    }
+    expect((await begin({ ...base, name: 'família \u{1F468}\u200d\u{1F469}' })).status).toBe(201);
+  });
 });
 
 describe('an upload whose parts travel by URL', () => {

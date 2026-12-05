@@ -73,3 +73,4 @@ export {
   type SubscriptionStatusName,
 } from './subscription-status.js';
 export { SubscriptionContext, type TokenClaims } from './subscription-context.js';
+export { dispositionNamed } from './content-disposition.js';

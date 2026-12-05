@@ -21,6 +21,7 @@ import {
   type SubscriptionId,
 } from '@memorysmithapp/kernel';
 import { DASHBOARD_LIMITS, type Definition } from './DashboardDefinition.js';
+import { shownNameRefusal } from '../shown-name.js';
 
 const UNADDRESSABLE = /[#[\]|\n\r`]/;
 
@@ -43,6 +44,8 @@ export function checkDashboardName(raw: string): Result<string, DomainError> {
   if (/^\.+$/.test(name)) {
     return err(DomainError.validation('A dashboard name is more than dots'));
   }
+  const unshown = shownNameRefusal(name, 'A dashboard name');
+  if (unshown) return err(DomainError.validation(unshown));
   return ok(name);
 }
 
