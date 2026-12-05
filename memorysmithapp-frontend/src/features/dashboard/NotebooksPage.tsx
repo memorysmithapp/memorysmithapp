@@ -15,7 +15,8 @@ import { TransferDialogs } from '../portability/StartTransfer';
 import { NotebookActions } from './NotebookActions';
 import { PageHeading } from '../../shared/components/PageHeading';
 import { NewNotebookDialog } from '../models/NewNotebookDialog';
-import { byName } from './catalogue';
+import { orderShelf, ulidTime } from '../../shared/lib/shelf-order';
+import { ShelfControls, useShelfChoice } from '../../shared/components/ShelfControls';
 import { useIncomingShares, useOwnShares } from '../sharing/shares';
 import { AcceptedShareCard, PendingShareCard } from '../sharing/SharedNotebookCards';
 import type { IncomingShareDto } from '@memorysmithapp/contracts';
@@ -47,10 +48,9 @@ export function NotebooksPage() {
   const [exporting, setExporting] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   useDocumentTitle(t('nav.notebooks'));
-  const notebooks = useMemo(
-    () => (query.data ? byName(query.data, locale) : undefined),
-    [query.data, locale],
-  );
+  // Cards or a list, in the order the person chose, as the browser keeps it (#600).
+  const [choice, setChoice] = useShelfChoice('notebooks');
+  const notebooks = query.data;
   /**
    * The notebooks shared with me appear here, among mine, by the same order,
    * and in the picker of an export under their own tab — never in the space,
@@ -80,13 +80,13 @@ export function NotebooksPage() {
   );
   /**
    * The grid waits for both lists and draws them at once (#420): the shared
-   * ones take their place among mine by name, so arriving later they pushed
-   * the cards already on the screen. A list of shares that failed does not
-   * hold mine back.
+   * ones take their place among mine in the order chosen, so arriving later
+   * they pushed the cards already on the screen. A list of shares that failed
+   * does not hold mine back.
    */
   const entries = useMemo((): Entry[] | undefined => {
     if (!notebooks || incoming.isPending || models.isPending) return undefined;
-    return byName<Entry>(
+    return orderShelf<Entry>(
       [
         ...notebooks
           .filter((notebook) => !modelIds.has(notebook.id.toLowerCase()))
@@ -101,9 +101,34 @@ export function NotebooksPage() {
             share,
           })),
       ],
+      (entry) =>
+        entry.kind === 'own'
+          ? {
+              name: entry.name,
+              updatedAt: entry.notebook.updatedAt,
+              noteCount: entry.notebook.noteCount,
+              createdAt: ulidTime(entry.notebook.id),
+            }
+          : {
+              name: entry.name,
+              updatedAt: entry.share.updatedAt,
+              noteCount: entry.share.noteCount,
+              createdAt: ulidTime(entry.share.notebookId),
+            },
+      choice.order,
+      choice.reversed,
       locale,
     );
-  }, [notebooks, incoming.isPending, incoming.data, models.isPending, modelIds, locale]);
+  }, [
+    notebooks,
+    incoming.isPending,
+    incoming.data,
+    models.isPending,
+    modelIds,
+    locale,
+    choice.order,
+    choice.reversed,
+  ]);
 
   return (
     <section className="page shelf-page">
@@ -123,7 +148,8 @@ export function NotebooksPage() {
           </Button>
         }
       />
-      <div className="shelf-grid">
+      <ShelfControls page="notebooks" choice={choice} onChange={setChoice} />
+      <div className={choice.view === 'list' ? 'shelf-grid is-list' : 'shelf-grid'}>
         {entries?.map((entry, index) => {
           const strip = index % 2 === 0 ? 'blue' : 'orange';
           if (entry.kind === 'own') {

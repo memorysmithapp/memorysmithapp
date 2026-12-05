@@ -22,6 +22,8 @@ import { ShelfCard } from '../dashboard/NotebookCard';
 import { ShelfCorner } from '../dashboard/ShelfCorner';
 import { PageHeading } from '../../shared/components/PageHeading';
 import { OwnershipMark } from '../sharing/OwnershipMark';
+import { orderShelf } from '../../shared/lib/shelf-order';
+import { ShelfControls, useShelfChoice } from '../../shared/components/ShelfControls';
 import { SharedModelBar } from '../models/ModelPage';
 import { ModelContents, ParameterList } from '../models/ModelContents';
 import { ModelHistoryList } from '../models/ModelHistory';
@@ -47,7 +49,9 @@ function useDay(): (instant: string) => string {
  * the models of the person.
  */
 export function CommunityPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  // Cards or a list, in the order the person chose, as the browser keeps it (#600).
+  const [choice, setChoice] = useShelfChoice('community');
   const day = useDay();
   useDocumentTitle(t('community.title'));
   // What I published myself, which its mark says (#418).
@@ -79,9 +83,14 @@ export function CommunityPage() {
     const missing = (mine.data ?? []).flatMap((model) =>
       model.publication && !listed.has(model.publication.publicId) ? [model.publication] : [],
     );
-    if (missing.length === 0) return found.data;
-    return [...found.data, ...missing].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  }, [found.data, mine.data]);
+    return orderShelf(
+      [...found.data, ...missing],
+      (model) => ({ name: model.name, updatedAt: model.updatedAt, createdAt: model.publishedAt }),
+      choice.order,
+      choice.reversed,
+      intlLocale(i18n.language),
+    );
+  }, [found.data, mine.data, choice.order, choice.reversed, i18n.language]);
 
   return (
     <>
@@ -98,43 +107,46 @@ export function CommunityPage() {
         ) : !models || models.length === 0 ? (
           <p className="hint">{t('community.nothing')}</p>
         ) : (
-          <div className="shelf-grid">
-            {models.map((model, index) => {
-              const own = published.has(model.publicId);
-              const to = communityModelAddress(model.publicId);
-              return (
-                <ShelfCard
-                  key={model.publicId}
-                  seed={model.publicId}
-                  strip={index % 2 === 0 ? 'blue' : 'orange'}
-                  name={model.name}
-                  description={model.objective}
-                  byline={t('community.by', { author: model.author })}
-                  meta={t('community.cardMeta', {
-                    language: model.language,
-                    date: day(model.updatedAt),
-                  })}
-                  to={to}
-                  openLabel={t('models.open')}
-                  corner={
-                    <ShelfCorner
-                      title={model.name}
-                      mark={
-                        <OwnershipMark
-                          ownership={own ? 'own' : 'community'}
-                          owner={model.author}
-                          kind="community"
-                        />
-                      }
-                    >
-                      {/* A notebook is created from it in New notebook, the one way (#435). */}
-                      {null}
-                    </ShelfCorner>
-                  }
-                />
-              );
-            })}
-          </div>
+          <>
+            <ShelfControls page="community" choice={choice} onChange={setChoice} />
+            <div className={choice.view === 'list' ? 'shelf-grid is-list' : 'shelf-grid'}>
+              {models.map((model, index) => {
+                const own = published.has(model.publicId);
+                const to = communityModelAddress(model.publicId);
+                return (
+                  <ShelfCard
+                    key={model.publicId}
+                    seed={model.publicId}
+                    strip={index % 2 === 0 ? 'blue' : 'orange'}
+                    name={model.name}
+                    description={model.objective}
+                    byline={t('community.by', { author: model.author })}
+                    meta={t('community.cardMeta', {
+                      language: model.language,
+                      date: day(model.updatedAt),
+                    })}
+                    to={to}
+                    openLabel={t('models.open')}
+                    corner={
+                      <ShelfCorner
+                        title={model.name}
+                        mark={
+                          <OwnershipMark
+                            ownership={own ? 'own' : 'community'}
+                            owner={model.author}
+                            kind="community"
+                          />
+                        }
+                      >
+                        {/* A notebook is created from it in New notebook, the one way (#435). */}
+                        {null}
+                      </ShelfCorner>
+                    }
+                  />
+                );
+              })}
+            </div>
+          </>
         )}
       </section>
     </>

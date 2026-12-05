@@ -84,7 +84,34 @@
     "closeMenu": "Fechar o menu"
   },
   "shelf": {
-    "help": "Para que serve esta página"
+    "view": "Mostrar como",
+    "cards": "Cards",
+    "list": "Lista",
+    "orderBy": "Ordenar por",
+    "order": {
+      "name": "Nome",
+      "updated": "Última alteração",
+      "notes": "Quantidade de notas",
+      "created": "Data de criação"
+    },
+    "direction": {
+      "name": {
+        "natural": "A–Z",
+        "reversed": "Z–A"
+      },
+      "updated": {
+        "natural": "Mais recentes primeiro",
+        "reversed": "Mais antigos primeiro"
+      },
+      "notes": {
+        "natural": "Mais notas primeiro",
+        "reversed": "Menos notas primeiro"
+      },
+      "created": {
+        "natural": "Mais recentes primeiro",
+        "reversed": "Mais antigos primeiro"
+      }
+    }
   },
   "ownership": {
     "notebook": {
@@ -155,7 +182,7 @@
     "noteCount_other": "{{count}} notas",
     "updatedAt": "atualizado em {{date}}",
     "open": "Abrir caderno",
-    "help": "Seus cadernos e os compartilhados com você, em ordem alfabética. O ícone no canto diz de quem é cada um; o ⋯ exporta, compartilha ou apaga. Um caderno novo começa em branco ou a partir de um modelo."
+    "help": "Seus cadernos e os compartilhados com você, em cards ou em lista, na ordem que você escolher. O ícone no canto diz de quem é cada um; o ⋯ exporta, compartilha ou apaga. Um caderno novo começa em branco ou a partir de um modelo."
   },
   "structure": {
     "morePages": "Tabelas, painéis e mais",

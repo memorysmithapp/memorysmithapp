@@ -9092,6 +9092,85 @@ button.attachment-thumb:focus-visible {
   gap: 18px;
 }
 
+/* ---- Cards or a list, in the order chosen (#600) --------------------------
+ *
+ * Above a shelf: how it shows, what orders it and which way. The list is the
+ * same cards laid as rows, so each keeps its link, its corner and its mark:
+ * the drawing goes, the name and its description take the row, and what the
+ * footer said sits at its end. A card that is asking something keeps its own
+ * body, the width of the row.
+ */
+.shelf-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-bottom: 18px;
+}
+.shelf-order {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+.shelf-order-label {
+  color: var(--text-soft);
+}
+.shelf-direction[aria-pressed='true'] svg {
+  transform: scaleY(-1);
+}
+.shelf-grid.is-list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.shelf-grid.is-list .notebook-card:has(> .notebook-card-text) {
+  flex-direction: row;
+  align-items: center;
+  gap: 18px;
+  padding: 12px 16px;
+  --strip-height: 0;
+  border-left: 3px solid var(--strip);
+}
+.shelf-grid.is-list .notebook-card:has(> .notebook-card-text) .card-graph {
+  display: none;
+}
+.shelf-grid.is-list .notebook-card h2 {
+  margin: 0 0 2px;
+  padding-right: 0;
+  font-size: var(--text-md);
+}
+.shelf-grid.is-list .notebook-card-text p {
+  -webkit-line-clamp: 1;
+}
+.shelf-grid.is-list .notebook-card-text .notebook-card-byline {
+  margin-top: 2px;
+}
+.shelf-grid.is-list .notebook-card:has(> .notebook-card-text) footer {
+  flex: none;
+  /* Clear of the corner: the mark of whose it is and the ⋯. */
+  margin-right: 76px;
+  padding-top: 0;
+  border-top: 0;
+  white-space: nowrap;
+}
+.shelf-grid.is-list .notebook-card:has(> .notebook-card-text) .notebook-card-corner {
+  top: 50%;
+  transform: translateY(-50%);
+}
+/* On a phone a row keeps its words and drops the footer under them. */
+@media (max-width: 40rem) {
+  .shelf-grid.is-list .notebook-card:has(> .notebook-card-text) {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .shelf-grid.is-list .notebook-card-text {
+    flex-basis: calc(100% - 80px);
+  }
+  .shelf-grid.is-list .notebook-card:has(> .notebook-card-text) footer {
+    margin-right: 0;
+  }
+}
+
 /* ---- The menu of a phone (#419) --------------------------------------------
  *
  * Below 860 px the header is one row, and its ☰ opens this from the top,
