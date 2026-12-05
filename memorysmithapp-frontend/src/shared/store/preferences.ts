@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import type { ShelfChoice, ShelfPage } from '../lib/shelf-order';
 
 export type ThemeChoice = 'light' | 'dark' | 'system';
 
@@ -20,6 +21,12 @@ interface PreferencesState {
    */
   sidebarCollapsed: boolean;
   setSidebarCollapsed: (collapsed: boolean) => void;
+  /**
+   * How each shelf is shown and ordered (#600): cards or a list, and the
+   * order. Kept per page in the browser, so it outlives signing out.
+   */
+  shelves: Partial<Record<ShelfPage, ShelfChoice>>;
+  setShelf: (page: ShelfPage, choice: ShelfChoice) => void;
 }
 
 export const usePreferences = create<PreferencesState>()(
@@ -31,10 +38,13 @@ export const usePreferences = create<PreferencesState>()(
       setPaper: (paper) => set({ paper }),
       sidebarCollapsed: false,
       setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
+      shelves: {},
+      setShelf: (page, choice) =>
+        set((state) => ({ shelves: { ...state.shelves, [page]: choice } })),
     }),
     {
       name: 'memorysmith.preferences',
-      partialize: ({ theme, sidebarCollapsed }) => ({ theme, sidebarCollapsed }),
+      partialize: ({ theme, sidebarCollapsed, shelves }) => ({ theme, sidebarCollapsed, shelves }),
     },
   ),
 );

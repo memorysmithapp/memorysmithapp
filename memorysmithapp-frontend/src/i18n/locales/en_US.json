@@ -84,7 +84,34 @@
     "closeMenu": "Close the menu"
   },
   "shelf": {
-    "help": "What this page is for"
+    "view": "Show as",
+    "cards": "Cards",
+    "list": "List",
+    "orderBy": "Order by",
+    "order": {
+      "name": "Name",
+      "updated": "Last changed",
+      "notes": "Number of notes",
+      "created": "Date of creation"
+    },
+    "direction": {
+      "name": {
+        "natural": "A–Z",
+        "reversed": "Z–A"
+      },
+      "updated": {
+        "natural": "Newest first",
+        "reversed": "Oldest first"
+      },
+      "notes": {
+        "natural": "Most first",
+        "reversed": "Fewest first"
+      },
+      "created": {
+        "natural": "Newest first",
+        "reversed": "Oldest first"
+      }
+    }
   },
   "ownership": {
     "notebook": {
@@ -155,7 +182,7 @@
     "noteCount_other": "{{count}} notes",
     "updatedAt": "updated {{date}}",
     "open": "Open notebook",
-    "help": "Your notebooks and the ones shared with you, by name. The icon in a corner says whose each one is; ⋯ exports, shares or deletes it. A new notebook starts blank or from a model."
+    "help": "Your notebooks and the ones shared with you, as cards or a list, in the order you choose. The icon in a corner says whose each one is; ⋯ exports, shares or deletes it. A new notebook starts blank or from a model."
   },
   "structure": {
     "morePages": "Tables, dashboards and more",

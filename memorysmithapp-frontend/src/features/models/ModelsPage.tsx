@@ -10,7 +10,8 @@ import { useDocumentTitle } from '../../shared/components/document-title';
 import { ActionWord } from '../../shared/components/ActionWord';
 import { PlusIcon } from '../../shared/components/icons';
 import { intlLocale } from '../../i18n/intl-locale';
-import { byName } from '../dashboard/catalogue';
+import { orderShelf, ulidTime } from '../../shared/lib/shelf-order';
+import { ShelfControls, useShelfChoice } from '../../shared/components/ShelfControls';
 import { NewModelDialog } from './NewNotebookDialog';
 import { NotebookActions, type CardParts } from '../dashboard/NotebookActions';
 import { TransferDialogs } from '../portability/StartTransfer';
@@ -44,9 +45,27 @@ export function ModelsPage() {
   );
   const query = useQuery({ queryKey: queryKeys.models(), queryFn: listModels });
   const state = queryState(query);
+  // Cards or a list, in the order the person chose, as the browser keeps it (#600).
+  const [choice, setChoice] = useShelfChoice('models');
   const models = useMemo(
-    () => (query.data ? byName(query.data, locale) : undefined),
-    [query.data, locale],
+    () =>
+      query.data
+        ? orderShelf(
+            query.data,
+            (model) => ({
+              name: model.name,
+              updatedAt: model.updatedAt,
+              // A model of mine is a notebook of mine, which counts its notes;
+              // one shared as a model answers none, and goes last.
+              noteCount: notebooksById.get(model.notebookId)?.noteCount ?? null,
+              createdAt: ulidTime(model.notebookId),
+            }),
+            choice.order,
+            choice.reversed,
+            locale,
+          )
+        : undefined,
+    [query.data, notebooksById, choice.order, choice.reversed, locale],
   );
   // Which of my models I shared with somebody, which their mark says (#256).
   const mine = (models ?? []).some((model) => model.sharedBy === null);
@@ -82,7 +101,10 @@ export function ModelsPage() {
       {state === 'pending' ? <ShelfSkeleton /> : null}
       {models?.length === 0 ? <p className="hint">{t('models.empty')}</p> : null}
       {models && models.length > 0 ? (
-        <div className="shelf-grid">
+        <ShelfControls page="models" choice={choice} onChange={setChoice} />
+      ) : null}
+      {models && models.length > 0 ? (
+        <div className={choice.view === 'list' ? 'shelf-grid is-list' : 'shelf-grid'}>
           {models.map((model, index) => {
             const parameters = t('models.parameters', { count: model.parameters.length });
             const own = model.sharedBy === null;
