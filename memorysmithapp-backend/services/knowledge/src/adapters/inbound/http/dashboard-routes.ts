@@ -92,7 +92,9 @@ export function registerDashboardRoutes<R extends DashboardRequest>(
 ): void {
   const notebookOf = (c: Context): Result<NotebookId, DomainError> =>
     NotebookId.create(c.req.param('v') ?? '');
-  const dashboardOf = (c: Context): string => decodeURIComponent(c.req.param('d') ?? '');
+  // The router already decoded the path: decoding it again reads a name holding
+  // % as another one, or throws (#617).
+  const dashboardOf = (c: Context): string => c.req.param('d') ?? '';
 
   app.get('/notebooks/:v/dashboards', async (c) => {
     const request = c.get('knowledge');

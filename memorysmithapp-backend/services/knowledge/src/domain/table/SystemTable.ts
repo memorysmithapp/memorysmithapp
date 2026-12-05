@@ -31,7 +31,7 @@ import {
 } from './TableSchema.js';
 
 /** No table a person or an agent creates or renames may start with it (RN-KNW-094). */
-export const SYSTEM_TABLE_PREFIX = 'system-';
+export { isSystemName, SYSTEM_TABLE_PREFIX } from './system-name.js';
 
 /** The name of the system table, the same in every notebook. */
 export const SYSTEM_NOTES_NAME = 'system-notes';
@@ -42,11 +42,6 @@ export const SYSTEM_NOTES_NAME = 'system-notes';
  * notebook is copied, transferred or made from a model.
  */
 export const SYSTEM_NOTES_ID = '000000000000000000000SYSNT';
-
-/** Whether a name is in the namespace the system tables keep for themselves. */
-export function isSystemName(name: string): boolean {
-  return name.normalize('NFC').trim().toLowerCase().startsWith(SYSTEM_TABLE_PREFIX);
-}
 
 export function isSystemTable(table: Table): boolean {
   return table.id.value === SYSTEM_NOTES_ID;

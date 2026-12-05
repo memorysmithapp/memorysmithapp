@@ -20,6 +20,15 @@ export const TAG_LIMIT = 20;
 export type TagRefusal = 'empty' | 'too-long' | 'colons' | 'no-key' | 'no-value' | 'character';
 
 /**
+ * Whether a text holds a character a person sees: a zero-width space or
+ * another invisible format character alone is no tag, nor key, nor value
+ * (#621).
+ */
+function visible(text: string): boolean {
+  return text.replace(/[\p{Cf}\p{Z}\s]/gu, '') !== '';
+}
+
+/**
  * A tag as it is kept: trimmed, and its key and value trimmed around the
  * colon (`project : college` is `project:college`), its case as written.
  * Refused when empty, longer than {@link TAG_MAX_LENGTH}, with more than one
@@ -30,15 +39,15 @@ export function readTag(
   written: string,
 ): { ok: true; tag: string } | { ok: false; why: TagRefusal } {
   const trimmed = written.normalize('NFC').trim();
-  if (trimmed === '') return { ok: false, why: 'empty' };
+  if (!visible(trimmed)) return { ok: false, why: 'empty' };
   // eslint-disable-next-line no-control-regex
   if (/[,\u0000-\u001f\u007f]/.test(trimmed)) return { ok: false, why: 'character' };
   const parts = trimmed.split(':');
   if (parts.length > 2) return { ok: false, why: 'colons' };
   const tag =
     parts.length === 2 ? `${parts[0]!.trim()}:${parts[1]!.trim()}` : trimmed.replace(/\s+/g, ' ');
-  if (parts.length === 2 && parts[0]!.trim() === '') return { ok: false, why: 'no-key' };
-  if (parts.length === 2 && parts[1]!.trim() === '') return { ok: false, why: 'no-value' };
+  if (parts.length === 2 && !visible(parts[0]!)) return { ok: false, why: 'no-key' };
+  if (parts.length === 2 && !visible(parts[1]!)) return { ok: false, why: 'no-value' };
   if (tag.length > TAG_MAX_LENGTH) return { ok: false, why: 'too-long' };
   return { ok: true, tag };
 }

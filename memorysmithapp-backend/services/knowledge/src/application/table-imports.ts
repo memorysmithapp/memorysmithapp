@@ -339,12 +339,29 @@ function rowsOf(table: Table, sheet: Sheet): Result<Array<Record<string, SheetCe
   const taken = new Set<string>();
   const names: string[] = [];
   const unknown: string[] = [];
+  // Two headers of one column would keep the value of the last in silence (#619).
+  const headerOf = new Map<string, string>();
+  const twice: string[] = [];
   for (const [index, header] of sheet.header.entries()) {
     const column =
       table.columns.find((each) => sameColumnName(each.name, header)) ??
       table.columns.find((each) => sameColumnName(each.name, columnNameOf(header, index, taken)));
-    if (!column) unknown.push(header || `column ${index + 1}`);
-    else names.push(column.name);
+    if (!column) {
+      unknown.push(header || `column ${index + 1}`);
+      continue;
+    }
+    const earlier = headerOf.get(column.name);
+    if (earlier !== undefined)
+      twice.push(`"${earlier}" and "${header}" both name "${column.name}"`);
+    else headerOf.set(column.name, header);
+    names.push(column.name);
+  }
+  if (twice.length > 0) {
+    return err(
+      DomainError.validation(
+        `The file names a column of the table "${table.name}" twice: ${twice.join('; ')}. Keep one of them`,
+      ),
+    );
   }
   if (unknown.length > 0) {
     return err(

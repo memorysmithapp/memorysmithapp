@@ -50,7 +50,9 @@ export function registerAgentProfileRoutes<R extends AgentProfileRequest>(
   fail: Fail,
 ): void {
   const notebookOf = (c: Context) => NotebookId.create(c.req.param('v') ?? '');
-  const nameOf = (c: Context) => decodeURIComponent(c.req.param('p') ?? '');
+  // The router already decoded the path: decoding it again reads a name holding
+  // % as another one, or throws (#617).
+  const nameOf = (c: Context) => c.req.param('p') ?? '';
 
   app.get('/notebooks/:v/agent-profiles', async (c) => {
     const request = c.get('knowledge');
