@@ -27,6 +27,7 @@ issues each entry cites.
 
 ### Changed
 
+- **The Audit page chooses its notebooks and kinds as chips in one field each**: an arrow, or typing, opens the list, a choice enters the field as a chip with an × to take it out. **Clear** is always in the form, for what is chosen as much as for what is applied, and an **Order** field reads the timeline newest first or oldest first, kept in the address (#629).
 - **The search field keeps what you searched while its note shows it highlighted**, and an × in the field empties it and takes the highlight off the note; Esc does the same. Going anywhere else, or clearing the highlight on the note, empties the field as before (#627).
 - **MemorySmith runs on Node.js 24.** Every function of the product moves off Node.js 22, which AWS stops supporting on 2027-05-30, so it keeps receiving security patches and can keep being delivered; prints and previews of notes are drawn on the new runtime too (#579).
 

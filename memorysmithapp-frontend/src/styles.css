@@ -9326,28 +9326,156 @@ button.attachment-thumb:focus-visible {
   flex: 1 1 160px;
   min-width: 140px;
 }
-.audit-field > span,
-.audit-choices > legend {
+.audit-field > span {
   color: var(--text-soft);
   font-size: var(--text-2xs);
 }
-.audit-choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.audit-choice {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+/* The notebooks and the kinds, each a field of chips (#629). */
+.audit-field-wide {
+  flex: 1 1 320px;
 }
 .audit-filters-foot {
   display: flex;
   justify-content: flex-end;
+  align-items: flex-end;
   gap: 8px;
+}
+/* The order sits with the buttons, before them, and does not stretch. */
+.audit-order {
+  flex: 0 0 auto;
+  margin-right: auto;
+}
+
+/* Several values chosen in one field (#629): chips inside a box that looks
+   like any field, the arrow at its end, the list under it. */
+.chip-select {
+  position: relative;
+  min-width: 0;
+}
+.chip-select-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 38px;
+  padding: 4px 34px 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  cursor: text;
+}
+.chip-select-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.chip-select-chips {
+  display: contents;
+  list-style: none;
+}
+.chip-select-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 2px 2px 2px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+.chip-select-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chip-select-remove,
+.chip-select-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+.chip-select-remove {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-pill);
+}
+.chip-select-remove:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+.chip-select-remove:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.chip-select-input {
+  flex: 1 1 80px;
+  min-width: 80px;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+.chip-select-toggle {
+  position: absolute;
+  right: 6px;
+  top: 19px;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-md);
+}
+.chip-select-toggle:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.chip-select-field.is-open .chip-select-toggle svg {
+  transform: rotate(180deg);
+}
+.chip-select-list {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 16rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--menu-shadow);
+}
+.chip-select-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.chip-select-option.is-active {
+  background: var(--hover);
+}
+.chip-select-check {
+  display: inline-flex;
+  width: 14px;
+  color: var(--accent);
+}
+.chip-select-empty {
+  padding: 6px 8px;
+  color: var(--text-soft);
 }
 .audit-lines {
   list-style: none;

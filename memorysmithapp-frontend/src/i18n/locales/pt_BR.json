@@ -1941,7 +1941,19 @@
       "too-many": "Um caderno tem no máximo {{max}} tags de cada tipo."
     }
   },
+  "chipSelect": {
+    "chosen": "{{label}} escolhidos",
+    "remove": "Tirar {{value}}",
+    "open": "Mostrar as opções de {{label}}",
+    "close": "Esconder as opções de {{label}}",
+    "nothing": "Nada com esse nome."
+  },
   "audit": {
+    "allNotebooks": "Todos os cadernos",
+    "allKinds": "Todos os tipos",
+    "order": "Ordem",
+    "newestFirst": "Mais recentes primeiro",
+    "oldestFirst": "Mais antigos primeiro",
     "help": "Tudo o que aconteceu nos cadernos que você alcança, do mais recente ao mais antigo: mudanças, as Work sessions do conector e o que os agentes leram e buscaram. Filtre por período, caderno, tipo, quem fez, perfil de agente ou sessão; o endereço guarda os filtros, então uma visão pode ser compartilhada. Sem período, mostra os últimos 90 dias; as leituras dos agentes ficam guardadas por 90 dias.",
     "failed": "Não foi possível ler a auditoria.",
     "none": "Nada aconteceu nos últimos 90 dias nos cadernos que você alcança.",

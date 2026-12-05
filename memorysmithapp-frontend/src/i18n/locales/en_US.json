@@ -1938,7 +1938,19 @@
       "too-many": "A notebook carries at most {{max}} tags of each kind."
     }
   },
+  "chipSelect": {
+    "chosen": "{{label}} chosen",
+    "remove": "Take out {{value}}",
+    "open": "Show the choices of {{label}}",
+    "close": "Hide the choices of {{label}}",
+    "nothing": "Nothing with that name."
+  },
   "audit": {
+    "allNotebooks": "Every notebook",
+    "allKinds": "Every kind",
+    "order": "Order",
+    "newestFirst": "Newest first",
+    "oldestFirst": "Oldest first",
     "help": "Everything that happened in the notebooks you reach, newest first: changes, the Work sessions of the connector and what the agents read and searched. Filter by period, notebook, kind, who did it, agent profile or session; the address keeps the filters, so a view can be shared. Without a period, the last 90 days are shown; the reads of the agents are kept for 90 days.",
     "failed": "The audit trail could not be read.",
     "none": "Nothing happened in the last 90 days in the notebooks you reach.",

@@ -72,9 +72,14 @@ export interface TimelineQuery {
   readonly who: TimelineWho | null;
   readonly profile: string | null;
   readonly session: string | null;
-  readonly before: string | null;
+  /** Newest first, the default, or oldest first (#629). */
+  readonly order: TimelineOrder;
+  /** Where the page before ended: `before=` newest first, `after=` oldest first. */
+  readonly cursor: string | null;
   readonly limit: number;
 }
+
+export type TimelineOrder = 'newest' | 'oldest';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -110,6 +115,7 @@ export function readTimelineQuery(params: {
   getAll(name: string): string[];
 }): TimelineQuery {
   const limit = Number(params.get('limit') ?? TIMELINE_PAGE);
+  const order: TimelineOrder = params.get('order') === 'oldest' ? 'oldest' : 'newest';
   const many = (name: string) =>
     params
       .getAll(name)
@@ -124,16 +130,25 @@ export function readTimelineQuery(params: {
     who: readTimelineWho(params.get('who')),
     profile: params.get('profile')?.trim() || null,
     session: params.get('session')?.trim().toUpperCase() || null,
-    before: params.get('before')?.trim() || null,
+    order,
+    cursor: params.get(order === 'oldest' ? 'after' : 'before')?.trim() || null,
     limit:
       Number.isInteger(limit) && limit > 0 ? Math.min(limit, TIMELINE_PAGE_MAX) : TIMELINE_PAGE,
   };
 }
 
-/** Newest first; at the same instant, by identifier, so the order and the cursor are stable. */
-export function compareTimelineLines(left: TimelineLineDto, right: TimelineLineDto): number {
-  if (left.at !== right.at) return left.at < right.at ? 1 : -1;
-  return left.id < right.id ? 1 : left.id > right.id ? -1 : 0;
+/**
+ * Newest first, or oldest first (#629); at the same instant, by identifier, so
+ * the order and the cursor are stable.
+ */
+export function compareTimelineLines(
+  left: TimelineLineDto,
+  right: TimelineLineDto,
+  order: TimelineOrder = 'newest',
+): number {
+  const by = (a: string, b: string): number => (a < b ? 1 : a > b ? -1 : 0);
+  const newest = left.at !== right.at ? by(left.at, right.at) : by(left.id, right.id);
+  return order === 'oldest' ? -newest : newest;
 }
 
 /** Where a page ends: the instant and the identifier of its last line. */
@@ -141,10 +156,17 @@ export function timelineCursorOf(line: TimelineLineDto): string {
   return `${line.at}|${line.id}`;
 }
 
-/** Whether a line comes after the cursor, that is, is older than the line it names. */
-export function isPastTimelineCursor(line: TimelineLineDto, cursor: string): boolean {
+/**
+ * Whether a line comes after the cursor in the order read: older than the line
+ * it names newest first, newer oldest first.
+ */
+export function isPastTimelineCursor(
+  line: TimelineLineDto,
+  cursor: string,
+  order: TimelineOrder = 'newest',
+): boolean {
   const [at = '', id = ''] = cursor.split('|');
-  return compareTimelineLines({ ...line, at, id }, line) < 0;
+  return compareTimelineLines({ ...line, at, id }, line, order) < 0;
 }
 
 /** Whether a line answers every filter but the notebooks and the period, which bound the reads. */

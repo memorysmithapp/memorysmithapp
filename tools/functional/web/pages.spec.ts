@@ -213,7 +213,7 @@ test.describe('the pages of an account', () => {
     await expect(app.locator('.home-empty')).toBeVisible();
   });
 
-  test('[page:/audit] lists what happened in a notebook and keeps a filter in the address (#602)', async ({
+  test('[page:/audit] lists what happened in a notebook and keeps a filter in the address, the order chosen and Clear at hand (#602, #629)', async ({
     app,
     notebook,
     state,
@@ -222,9 +222,22 @@ test.describe('the pages of an account', () => {
     const lines = app.locator('.audit-line');
     await expect(lines.first()).toBeVisible();
     await expect(lines.first()).toContainText(notebook.name);
+    // The notebook and the kind filtered are chips of their fields (#629).
+    const chips = app.locator('.audit-filters .chip-select-chip');
+    await expect(chips.filter({ hasText: notebook.name })).toHaveCount(1);
     await app.reload();
     await expect(lines.first()).toBeVisible();
     expect(new URL(app.url()).searchParams.get('kind')).toBe('notebooks');
+
+    // Oldest first is kept in the address, and the timeline still answers.
+    await app.locator('.audit-order select').selectOption('oldest');
+    await expect.poll(() => new URL(app.url()).searchParams.get('order')).toBe('oldest');
+    await expect(lines.first()).toBeVisible();
+
+    // Clear takes every filter out and keeps the order.
+    await app.locator('.audit-filters-foot button', { hasText: /^(Clear|Limpar)$/ }).click();
+    await expect(chips).toHaveCount(0);
+    await expect.poll(() => new URL(app.url()).search).toBe('?order=oldest');
   });
 
   test('[page:/] offers the notebooks read in last, each with the note read in it (#424)', async ({

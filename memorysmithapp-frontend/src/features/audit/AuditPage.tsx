@@ -14,13 +14,16 @@ import { notebookAddress } from '../../shared/api/note-address';
 import { useDocumentTitle } from '../../shared/components/document-title';
 import { PageHeading } from '../../shared/components/PageHeading';
 import { Button } from '../../shared/components/Button';
+import { ChipSelect } from '../../shared/components/ChipSelect';
 import { RowsSkeleton } from '../../shared/components/skeletons';
 import {
+  cursorParamOf,
   deletedSubjects,
   filtersOf,
   isFiltered,
   KIND_GROUP_IDS,
   nameOf,
+  noFilters,
   paramsOf,
   serverQueryOf,
   subjectAddress,
@@ -44,7 +47,9 @@ export function AuditPage() {
     queryKey: queryKeys.auditTimeline(query),
     queryFn: ({ pageParam }) =>
       getAuditTimeline(
-        pageParam ? `${query}${query ? '&' : ''}before=${encodeURIComponent(pageParam)}` : query,
+        pageParam
+          ? `${query}${query ? '&' : ''}${cursorParamOf(filters)}=${encodeURIComponent(pageParam)}`
+          : query,
       ),
     initialPageParam: '',
     getNextPageParam: (last) => last.next ?? undefined,
@@ -212,23 +217,13 @@ function AuditFilterForm({
     () => [...new Set(lines.map((line) => line.profile).filter((each): each is string => !!each))],
     [lines],
   );
-  const toggle = <T extends string>(list: readonly T[], value: T): T[] =>
-    list.includes(value) ? list.filter((each) => each !== value) : [...list, value];
-
   function submit(event: FormEvent) {
     event.preventDefault();
     onApply(draft);
   }
 
-  const empty: AuditFilters = {
-    from: '',
-    to: '',
-    notebooks: [],
-    groups: [],
-    who: '',
-    profile: '',
-    session: '',
-  };
+  // Clear is at hand whenever something is chosen, applied or not (#629).
+  const chosen = isFiltered(draft) || isFiltered(filters);
 
   return (
     <form className="audit-filters" role="search" aria-label={t('audit.filters')} onSubmit={submit}>
@@ -285,44 +280,65 @@ function AuditFilterForm({
           />
         </label>
       </div>
-      {notebooks.length > 0 ? (
-        <fieldset className="audit-choices">
-          <legend>{t('audit.notebooks')}</legend>
-          {notebooks.map((notebook) => (
-            <label key={notebook.notebookId} className="audit-choice">
-              <input
-                type="checkbox"
-                checked={draft.notebooks.includes(notebook.notebookId)}
-                onChange={() =>
-                  setDraft({ ...draft, notebooks: toggle(draft.notebooks, notebook.notebookId) })
-                }
-              />
-              {notebook.name}
-              {notebook.deleted ? ` ${t('audit.deletedNotebook')}` : ''}
-              {notebook.shared ? ` ${t('audit.sharedNotebook')}` : ''}
-            </label>
-          ))}
-        </fieldset>
-      ) : null}
-      <fieldset className="audit-choices">
-        <legend>{t('audit.kinds')}</legend>
-        {KIND_GROUP_IDS.map((group: KindGroup) => (
-          <label key={group} className="audit-choice">
-            <input
-              type="checkbox"
-              checked={draft.groups.includes(group)}
-              onChange={() => setDraft({ ...draft, groups: toggle(draft.groups, group) })}
+      <div className="audit-filters-row">
+        {notebooks.length > 0 ? (
+          <div className="audit-field audit-field-wide">
+            <span>{t('audit.notebooks')}</span>
+            <ChipSelect
+              label={t('audit.notebooks')}
+              placeholder={t('audit.allNotebooks')}
+              options={notebooks.map((notebook) => ({
+                value: notebook.notebookId,
+                label: `${notebook.name}${notebook.deleted ? ` ${t('audit.deletedNotebook')}` : ''}${
+                  notebook.shared ? ` ${t('audit.sharedNotebook')}` : ''
+                }`,
+              }))}
+              selected={draft.notebooks}
+              onChange={(next) => setDraft({ ...draft, notebooks: next })}
             />
-            {t(`audit.group.${group}`)}
-          </label>
-        ))}
-      </fieldset>
-      <div className="audit-filters-foot">
-        {isFiltered(filters) ? (
-          <Button variant="quiet" onClick={() => onApply(empty)}>
-            {t('audit.clear')}
-          </Button>
+          </div>
         ) : null}
+        <div className="audit-field audit-field-wide">
+          <span>{t('audit.kinds')}</span>
+          <ChipSelect
+            label={t('audit.kinds')}
+            placeholder={t('audit.allKinds')}
+            options={KIND_GROUP_IDS.map((group: KindGroup) => ({
+              value: group,
+              label: t(`audit.group.${group}`),
+            }))}
+            selected={draft.groups}
+            onChange={(next) => setDraft({ ...draft, groups: next as KindGroup[] })}
+          />
+        </div>
+      </div>
+      <div className="audit-filters-foot">
+        {/* The order the timeline is read in, said and chosen (#629): it
+            applies at once, with what the form holds. */}
+        <label className="audit-field audit-order">
+          <span>{t('audit.order')}</span>
+          <select
+            value={draft.order}
+            onChange={(event) =>
+              onApply({ ...draft, order: event.target.value === 'oldest' ? 'oldest' : 'newest' })
+            }
+          >
+            <option value="newest">{t('audit.newestFirst')}</option>
+            <option value="oldest">{t('audit.oldestFirst')}</option>
+          </select>
+        </label>
+        <Button
+          variant="quiet"
+          disabled={!chosen}
+          onClick={() => {
+            // Nothing applied leaves the address as it is, so what is drawn is
+            // emptied here too.
+            setDraft(noFilters(draft.order));
+            onApply(noFilters(draft.order));
+          }}
+        >
+          {t('audit.clear')}
+        </Button>
         <Button type="submit" variant="primary">
           {t('audit.apply')}
         </Button>

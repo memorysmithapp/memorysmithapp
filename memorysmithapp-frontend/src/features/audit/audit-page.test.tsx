@@ -144,10 +144,8 @@ describe('the Audit page', () => {
   it('reads the filters from the address and asks the server for their kinds', async () => {
     await mount('/audit?kind=notes-created&who=agent:Claude');
     expect(api.timeline).toHaveBeenCalledWith('who=agent%3AClaude&kind=NoteCreated');
-    const box = [...host.querySelectorAll<HTMLInputElement>('.audit-choice input')].find((input) =>
-      input.parentElement?.textContent?.includes('Notes created'),
-    );
-    expect(box?.checked).toBe(true);
+    const chips = [...host.querySelectorAll('.chip-select-chip')].map((each) => each.textContent);
+    expect(chips).toEqual(['Notes created']);
   });
 
   it('writes a filter in the address, and a session from its line', async () => {
@@ -157,5 +155,103 @@ describe('the Audit page', () => {
     });
     expect(new URLSearchParams(where).get('session')).toBe('01J8X2K9QZ3M4N5P6R7S8T9V0S');
     expect(api.timeline).toHaveBeenLastCalledWith('session=01J8X2K9QZ3M4N5P6R7S8T9V0S');
+  });
+
+  const notebooksField = () =>
+    host.querySelectorAll<HTMLElement>('.chip-select')[0] ?? document.createElement('div');
+
+  it('chooses notebooks as chips from a list, and takes each out by its × (#629)', async () => {
+    await mount('/audit');
+    const field = notebooksField();
+    expect(field.querySelector('[role="listbox"]')).toBeNull();
+    await act(async () => {
+      field.querySelector<HTMLButtonElement>('.chip-select-toggle')?.click();
+    });
+    const option = field.querySelector<HTMLElement>('[role="option"]');
+    expect(option?.textContent).toBe('Normas');
+    await act(async () => {
+      option?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    });
+    expect(
+      [...field.querySelectorAll('.chip-select-chip')].map((each) => each.textContent),
+    ).toEqual(['Normas']);
+    expect(field.querySelector('[role="option"]')?.getAttribute('aria-selected')).toBe('true');
+    await act(async () => {
+      field.querySelector<HTMLButtonElement>('.chip-select-remove')?.click();
+    });
+    expect(field.querySelectorAll('.chip-select-chip')).toHaveLength(0);
+  });
+
+  it('narrows the list by what is typed, ignoring case and accents, and Backspace takes the last chip out', async () => {
+    await mount('/audit');
+    const kinds = host.querySelectorAll<HTMLElement>('.chip-select')[1];
+    const input = kinds?.querySelector<HTMLInputElement>('input') ?? null;
+    const type = async (value: string) =>
+      act(async () => {
+        if (!input) return;
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+        set?.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    await act(async () => input?.focus());
+    await type('SEARCH');
+    const shown = [...(kinds?.querySelectorAll('[role="option"]') ?? [])].map(
+      (each) => each.textContent,
+    );
+    expect(shown).toEqual(['Searches by agents']);
+    await act(async () => {
+      input?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(kinds?.querySelectorAll('.chip-select-chip')).toHaveLength(1);
+    await act(async () => {
+      input?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+    });
+    expect(kinds?.querySelectorAll('.chip-select-chip')).toHaveLength(0);
+  });
+
+  it('offers Clear once anything is chosen, applied or not, and it empties both (#629)', async () => {
+    await mount('/audit');
+    const clear = () =>
+      [...host.querySelectorAll<HTMLButtonElement>('.audit-filters-foot button')].find(
+        (each) => each.textContent === 'Clear',
+      );
+    expect(clear()?.disabled).toBe(true);
+    const field = notebooksField();
+    await act(async () => {
+      field.querySelector<HTMLButtonElement>('.chip-select-toggle')?.click();
+    });
+    await act(async () => {
+      field
+        .querySelector<HTMLElement>('[role="option"]')
+        ?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    });
+    expect(clear()?.disabled).toBe(false);
+    await act(async () => clear()?.click());
+    expect(notebooksField().querySelectorAll('.chip-select-chip')).toHaveLength(0);
+    expect(where).toBe('');
+  });
+
+  it('reads oldest first when asked, in the address, and pages forward (#629)', async () => {
+    api.timeline.mockResolvedValueOnce({ ...PAGE, next: '2026-12-03T12:00:00.000Z|e3' });
+    await mount('/audit');
+    const order = host.querySelector<HTMLSelectElement>('.audit-order select');
+    expect(order?.value).toBe('newest');
+    api.timeline.mockResolvedValue({ ...PAGE, next: '2026-12-03T12:00:00.000Z|e3' });
+    await act(async () => {
+      if (!order) return;
+      order.value = 'oldest';
+      order.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(new URLSearchParams(where).get('order')).toBe('oldest');
+    expect(api.timeline).toHaveBeenLastCalledWith('order=oldest');
+    for (let tries = 0; tries < 50 && !host.querySelector('.audit-more button'); tries++) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+    }
+    await act(async () => host.querySelector<HTMLButtonElement>('.audit-more button')?.click());
+    expect(api.timeline).toHaveBeenLastCalledWith(
+      `order=oldest&after=${encodeURIComponent('2026-12-03T12:00:00.000Z|e3')}`,
+    );
   });
 });

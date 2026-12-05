@@ -101,13 +101,17 @@ export class GetTimeline {
       query.notebooks.length > 0
         ? all.filter((source) => query.notebooks.includes(source.notebook.notebookId))
         : all;
-    const from = query.from
-      ? Instant.fromISO(query.from)
+    const cursorAt = query.cursor?.split('|')[0] ?? null;
+    const oldest = query.order === 'oldest';
+    // A page starts at the cursor: nothing on the side already read is read,
+    // which is the end of the period newest first and its start oldest first.
+    const fromWritten =
+      oldest && cursorAt && (!query.from || cursorAt > query.from) ? cursorAt : query.from;
+    const from = fromWritten
+      ? Instant.fromISO(fromWritten)
       : ok(this.now().plusDays(-TIMELINE_DEFAULT_DAYS));
-    const cursorAt = query.before?.split('|')[0] ?? null;
-    // The page ends at the cursor: nothing after it is read.
     const toWritten =
-      cursorAt && (!query.to || cursorAt < query.to) ? cursorAt : (query.to ?? null);
+      !oldest && cursorAt && (!query.to || cursorAt < query.to) ? cursorAt : (query.to ?? null);
     const to = toWritten ? Instant.fromISO(toWritten) : null;
     const lower = from.ok ? from.value : null;
     const upper = to && to.ok ? to.value : null;
@@ -118,8 +122,8 @@ export class GetTimeline {
       // A session that touched two notebooks is one line, under the first.
       .filter((line) => (seen.has(line.id) ? false : (seen.add(line.id), true)))
       .filter((line) => lineAnswers(line, query))
-      .filter((line) => !query.before || isPastTimelineCursor(line, query.before))
-      .sort(compareTimelineLines);
+      .filter((line) => !query.cursor || isPastTimelineCursor(line, query.cursor, query.order))
+      .sort((left, right) => compareTimelineLines(left, right, query.order));
 
     const page = lines.slice(0, query.limit);
     const last = page[page.length - 1];

@@ -4,7 +4,11 @@
  * written in the address so a view can be shared.
  */
 
-import { readTimelineWho, type TimelineLineDto } from '@memorysmithapp/contracts';
+import {
+  readTimelineWho,
+  type TimelineLineDto,
+  type TimelineOrder,
+} from '@memorysmithapp/contracts';
 import {
   attachmentsAddress,
   dashboardsAddress,
@@ -88,6 +92,13 @@ export interface AuditFilters {
   readonly who: string;
   readonly profile: string;
   readonly session: string;
+  /** Newest first, the default, or oldest first (#629): a way to read, not a filter. */
+  readonly order: TimelineOrder;
+}
+
+/** No filter, in the order given. */
+export function noFilters(order: TimelineOrder = 'newest'): AuditFilters {
+  return { from: '', to: '', notebooks: [], groups: [], who: '', profile: '', session: '', order };
 }
 
 export function filtersOf(params: URLSearchParams): AuditFilters {
@@ -99,6 +110,7 @@ export function filtersOf(params: URLSearchParams): AuditFilters {
     who: readTimelineWho(params.get('who')) ? (params.get('who') ?? '') : '',
     profile: params.get('profile') ?? '',
     session: params.get('session') ?? '',
+    order: params.get('order') === 'oldest' ? 'oldest' : 'newest',
   };
 }
 
@@ -112,6 +124,7 @@ export function paramsOf(filters: AuditFilters): URLSearchParams {
   if (filters.who) params.set('who', filters.who);
   if (filters.profile.trim()) params.set('profile', filters.profile.trim());
   if (filters.session.trim()) params.set('session', filters.session.trim());
+  if (filters.order === 'oldest') params.set('order', 'oldest');
   return params;
 }
 
@@ -125,7 +138,12 @@ export function serverQueryOf(filters: AuditFilters): string {
 }
 
 export function isFiltered(filters: AuditFilters): boolean {
-  return paramsOf(filters).toString() !== '';
+  return paramsOf({ ...filters, order: 'newest' }).toString() !== '';
+}
+
+/** The parameter that carries where the page before ended, in the order read. */
+export function cursorParamOf(filters: AuditFilters): 'before' | 'after' {
+  return filters.order === 'oldest' ? 'after' : 'before';
 }
 
 /**
