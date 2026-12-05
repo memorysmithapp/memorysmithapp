@@ -1493,6 +1493,7 @@ export class HttpAuditGateway implements AuditGateway {
         subject: string;
         subjectId: string;
         authorship: { workSession?: string };
+        payload?: Record<string, unknown> | null;
       }>;
     }>(
       this.origin,
@@ -1505,6 +1506,7 @@ export class HttpAuditGateway implements AuditGateway {
       subject: entry.subject,
       subjectId: entry.subjectId,
       workSession: entry.authorship.workSession ?? null,
+      ...profileOf(entry.payload),
     }));
   }
 
@@ -1603,4 +1605,13 @@ export class HttpWorkGateway implements WorkGateway {
 
 function sessionPath(sessionId: string): string {
   return `/knowledge/work-sessions/${encodeURIComponent(sessionId)}`;
+}
+
+/** The profile an event of an agent profile names in its payload, and whether it created it (#592). */
+function profileOf(
+  payload: Record<string, unknown> | null | undefined,
+): Pick<ActivityEntry, 'profile' | 'created'> {
+  const profile = payload?.['profile'];
+  if (typeof profile !== 'string') return {};
+  return payload?.['created'] === true ? { profile, created: true } : { profile };
 }

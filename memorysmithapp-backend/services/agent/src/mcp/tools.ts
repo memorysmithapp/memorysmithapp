@@ -1503,7 +1503,13 @@ export class McpToolAdapter {
 
       case 'delete_agent_profile': {
         const notebook = requireString(args, 'notebook', 'delete_agent_profile');
-        const name = requireString(args, 'name', 'delete_agent_profile');
+        const asked = requireString(args, 'name', 'delete_agent_profile');
+        // The answer names the profile as the notebook declared it, not as it
+        // was typed: the name is matched whatever its case (#592).
+        const declared = (await knowledge.agentProfiles(caller, notebook)).find(
+          (profile) => profile.name.toLowerCase() === asked.toLowerCase(),
+        );
+        const name = declared?.name ?? asked;
         await knowledge.deleteAgentProfile(caller, notebook, name);
         return text(
           `The notebook ${notebook} no longer declares the agent profile ${name}. Its guidance ` +

@@ -26,6 +26,7 @@ issues each entry cites.
 
 ### Fixed
 
+- **The assistant names an agent profile as the notebook declares it.** Deleting a profile by a name typed in another case (`ALFRED`) now answers with the declared name (`Alfred`), and the summary `finish_work` gives of a session says which profile each change of a profile wrote, and when it created it, instead of repeating the notebook's identifier (#592).
 - **A note printed from its own page prints as a document.** Printing with the browser (Ctrl+P) on a note's page no longer prints the header, the menus, the sidebar, the bar and the note's buttons, and runs the whole note across the sheets instead of the part the window showed. In the dark theme the text no longer comes out pale on the white paper: the note and its diagrams print in the light colours (#595).
 
 - **The button that follows a failed sign-in looks like every other.** When the provider's return fails, *Try again* is a primary button of the product, no longer the browser's grey one (#575).

@@ -747,6 +747,13 @@ export interface ActivityEntry {
   readonly subjectId: string;
   /** The Work session the write was made in, or null (RN-KNW-104). */
   readonly workSession: string | null;
+  /**
+   * The agent profile an event of a profile wrote, as the notebook declares it,
+   * and whether it created it (#592): the subject of such an event is the
+   * notebook, which names neither.
+   */
+  readonly profile?: string | undefined;
+  readonly created?: boolean | undefined;
 }
 
 export interface AuditGateway {
