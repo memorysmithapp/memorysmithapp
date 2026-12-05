@@ -761,6 +761,30 @@ test.describe('the tools', () => {
     }
   });
 
+  test('[tool:set_tags] [tool:list_notebooks] tags a notebook, and lists the notebooks that carry a tag or a key (#601)', async ({
+    agent,
+    notebook,
+  }) => {
+    const where = { notebook: notebook.notebookId };
+    try {
+      const set = parsed<{ tags: string[] }>(
+        await callTool(agent, 'set_tags', { ...where, tags: ['semester:1', 'Semester:1'] }),
+      );
+      expect(set.tags).toEqual(['semester:1']);
+      for (const tags of [['semester:1'], ['semester:']]) {
+        const listed = parsed<Array<{ notebookId: string; tags: string[] }>>(
+          await callTool(agent, 'list_notebooks', { tags }),
+        );
+        expect(listed.map((each) => each.notebookId)).toContain(notebook.notebookId);
+      }
+      const none = await callTool(agent, 'list_notebooks', { tags: ['no-such-tag-601'] });
+      expect(none.text).toContain('No notebook');
+      expect((await callTool(agent, 'set_tags', { ...where, tags: ['a,b'] })).isError).toBe(true);
+    } finally {
+      await callTool(agent, 'set_tags', { ...where, tags: [] });
+    }
+  });
+
   test('[tool:create_folder] [tool:set_note_order] [tool:list_notes] orders the notes of a folder by name, says so in the context, and refuses to move one there (#262)', async ({
     agent,
     notebook,
