@@ -162,7 +162,7 @@ export interface FolderNumbers {
 
 /**
  * Which types a notebook accepts, and whether bytes support the one they were
- * declared under (#166, RN-KNW-075).
+ * declared under (#166, RN-KNW-113).
  *
  * It is a PORT and not a table in here, for the reason the reserved vocabulary
  * is injected rather than transcribed: the list is a decision of the product,

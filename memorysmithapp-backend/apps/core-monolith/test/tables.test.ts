@@ -5,7 +5,9 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DomainError, err } from '@memorysmithapp/kernel';
+import { InMemoryTableRepository } from '@memorysmithapp/svc-knowledge/adapters/memory';
 import {
   notebookTableSchema,
   rowsWrittenSchema,
@@ -472,6 +474,115 @@ describe('rows from a file the notebook keeps', () => {
     expect(refused.status).toBe(400);
     expect(((await refused.json()) as { message: string }).message).toContain('Line 3');
     expect((await query(notebookId, 'leituras')).total).toBe(0);
+  });
+
+  const ledger = (notebookId: string) =>
+    call(`/knowledge/notebooks/${notebookId}/tables`, {
+      method: 'POST',
+      body: {
+        name: 'ledger',
+        schema: {
+          type: 'object',
+          properties: { id: { type: 'integer' }, item: { type: 'string' } },
+        },
+        key: ['id'],
+      },
+    });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('imports the records of a JSON and of an XML file, each key a column (#615)', async () => {
+    const notebookId = await seedNotebook();
+    await ledger(notebookId);
+    const json = JSON.stringify([
+      { id: 1, item: 'Mercado' },
+      { id: 2, item: 'Farmácia' },
+    ]);
+    expect(
+      (await keep(notebookId, 'ledger.json', 'application/json', Buffer.from(json))).status,
+    ).toBe(201);
+    expect((await importing(notebookId, { file: 'ledger.json', table: 'ledger' })).status).toBe(
+      201,
+    );
+    const xml =
+      '<?xml version="1.0"?><ledger><entry id="3"><item>Feira &amp; cia</item></entry></ledger>';
+    expect((await keep(notebookId, 'ledger.xml', 'text/xml', Buffer.from(xml))).status).toBe(201);
+    expect((await importing(notebookId, { file: 'ledger.xml', table: 'ledger' })).status).toBe(201);
+    const page = await query(notebookId, 'ledger', { sort: [{ column: 'id', direction: 'asc' }] });
+    expect(page.rows.map((row) => row.values)).toEqual([
+      { id: 1, item: 'Mercado' },
+      { id: 2, item: 'Farmácia' },
+      { id: 3, item: 'Feira & cia' },
+    ]);
+  });
+
+  it('says what an import would do before it writes, and refuses a key the table holds naming its line (#615)', async () => {
+    const notebookId = await seedNotebook();
+    await ledger(notebookId);
+    await keep(notebookId, 'one.csv', 'text/csv', Buffer.from('id,item\n1,Mercado\n'));
+    await importing(notebookId, { file: 'one.csv', table: 'ledger' });
+    await keep(
+      notebookId,
+      'two.csv',
+      'text/csv',
+      Buffer.from('id,item\n2,Feira\n1,Mercado novo\n'),
+    );
+
+    const checked = await importing(notebookId, {
+      file: 'two.csv',
+      table: 'ledger',
+      mode: 'upsert',
+      dryRun: true,
+    });
+    expect(checked.status).toBe(200);
+    expect(await checked.json()).toEqual({
+      checked: { sheet: 'CSV', rows: 2, inserting: 1, updating: 1 },
+    });
+    expect((await query(notebookId, 'ledger')).total).toBe(1);
+
+    const refused = await importing(notebookId, { file: 'two.csv', table: 'ledger' });
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { message: string }).message).toContain(
+      'already holds the key of line 3',
+    );
+    expect((await query(notebookId, 'ledger')).total).toBe(1);
+  });
+
+  it('takes back every row an import wrote when a write fails midway, the table as it was (#615)', async () => {
+    const notebookId = await seedNotebook();
+    await ledger(notebookId);
+    await keep(notebookId, 'old.csv', 'text/csv', Buffer.from('id,item\n1,antigo\n'));
+    await importing(notebookId, { file: 'old.csv', table: 'ledger' });
+    const lines = ['id,item', '1,novo', ...Array.from({ length: 119 }, (_, i) => `${i + 2},item`)];
+    await keep(notebookId, 'many.csv', 'text/csv', Buffer.from(lines.join('\n')));
+
+    // The third call of 50 fails, after two wrote 100 rows, one of them a change.
+    const original = InMemoryTableRepository.prototype.writeRows;
+    let calls = 0;
+    vi.spyOn(InMemoryTableRepository.prototype, 'writeRows').mockImplementation(function (
+      this: InMemoryTableRepository,
+      ...args: Parameters<typeof original>
+    ) {
+      calls += 1;
+      if (calls === 3) return Promise.resolve(err(DomainError.conflict('the store went away')));
+      return original.apply(this, args);
+    });
+
+    const failed = await importing(notebookId, {
+      file: 'many.csv',
+      table: 'ledger',
+      mode: 'upsert',
+    });
+    expect(failed.status).toBe(409);
+    expect(((await failed.json()) as { message: string }).message).toContain(
+      'the table is as it was',
+    );
+    vi.restoreAllMocks();
+    const page = await query(notebookId, 'ledger');
+    expect(page.total).toBe(1);
+    expect(page.rows[0]?.values).toEqual({ id: 1, item: 'antigo' });
   });
 
   it('reads a sheet of an Excel workbook, a date as a date and a formula by its value', async () => {

@@ -8160,6 +8160,55 @@ button.attachment-thumb:focus-visible {
   align-items: flex-start;
   gap: 12px;
 }
+/* The import of rows from a file into a table (#615). */
+.table-import {
+  flex: none;
+}
+.import-rows-dialog .ask-dialog-box {
+  width: min(40rem, calc(100vw - 2rem));
+}
+.import-rows-lead,
+.import-rows-note,
+.import-rows-status {
+  margin: 0 0 0.75rem;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.import-rows-note,
+.import-rows-status {
+  color: var(--text-soft);
+}
+.import-rows-note {
+  margin-top: 0.75rem;
+}
+.import-rows-status.is-failure {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.import-rows-verdict {
+  margin: 0 0 0.75rem;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-lg);
+  font-weight: 600;
+  font-size: var(--text-sm);
+}
+.import-rows-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  border: 0;
+  font-size: var(--text-sm);
+}
+.import-rows-mode legend {
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 0;
+  font-weight: 600;
+}
 .table-detail-name {
   font-family: var(--display);
   font-size: var(--text-2xl);

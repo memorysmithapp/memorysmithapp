@@ -24,6 +24,8 @@ import type {
   NotebookTableDto,
   TableListDto,
   TablePageDto,
+  TableImportDto,
+  ImportTableRequest,
   AccountLocaleDto,
   ChangedPassword,
   AvatarSourceDto,
@@ -452,6 +454,20 @@ export async function queryTable(
     `/knowledge/notebooks/${notebookId}/tables/${encodeURIComponent(table)}/query`,
     { method: 'POST', body: query },
   );
+}
+
+/**
+ * Rows from a file the notebook keeps, into a table (#366, #615): with
+ * `dryRun` it answers what the import would do and writes nothing.
+ */
+export async function importTableRows(
+  notebookId: string,
+  body: Partial<ImportTableRequest> & { file: string },
+): Promise<TableImportDto> {
+  return request<TableImportDto>(`/knowledge/notebooks/${notebookId}/tables/import`, {
+    method: 'POST',
+    body,
+  });
 }
 
 /** The Dashboards of a notebook, each with its definition (#368). */

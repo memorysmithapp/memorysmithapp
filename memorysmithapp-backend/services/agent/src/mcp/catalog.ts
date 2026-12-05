@@ -1350,15 +1350,18 @@ const DEFINITIONS: readonly ToolDefinition[] = [
   },
   {
     name: 'import_table',
-    title: 'Import rows from a CSV or an Excel file',
+    title: 'Import rows from a CSV, TSV, Excel, JSON or XML file',
     description:
-      'Reads the rows of a CSV or an Excel workbook (.xlsx) the notebook keeps, by its name, `fileName`, as ' +
-      'list_files prints it: the first line is the header, each line after it a row. With no ' +
-      '`table`, or with `dryRun: true`, it writes NOTHING and answers the schema the sheet ' +
+      'Reads the rows of a CSV, a TSV, an Excel workbook (.xlsx), a JSON or an XML file the notebook keeps, by its name, `fileName`, as ' +
+      'list_files prints it: the first line is the header, each line after it a row; a JSON gives an ' +
+      'array of objects, an XML a root of repeated records, each key or field a column. With no ' +
+      '`table` it writes NOTHING and answers the schema the sheet ' +
       'suggests, the column each header becomes and the first rows: show them to the person, ' +
-      'then create_table and call this again with the table. With a table, every header must be ' +
+      'then create_table and call this again with the table. With a table and `dryRun: true` it writes ' +
+      'nothing and answers how many rows would go in and how many would change. With a table, every header must be ' +
       'one of its columns, and every line is checked before the first is written: one that does ' +
-      'not fit refuses the whole file, naming its line. A CSV may be written in pt-BR: a ' +
+      'not fit, a key the table holds (in insert) or a file past the row ceiling refuses the whole file, naming its line; ' +
+      'a write that fails midway is undone, so the table is never left half imported. A CSV may be written in pt-BR: a ' +
       'semicolon between fields, 1.250,75 as a number and 29/10/2026 as a date. `sheet` picks a ' +
       'sheet of a workbook, the first one by default. `mode: "upsert"` changes the rows whose ' +
       'key the table already holds instead of refusing them. Keep the file first, as the skill ' +
@@ -1377,7 +1380,10 @@ const DEFINITIONS: readonly ToolDefinition[] = [
           enum: ['insert', 'upsert'],
           description: 'insert, the default, or upsert.',
         },
-        dryRun: { type: 'boolean', description: 'true reads and proposes, and writes nothing.' },
+        dryRun: {
+          type: 'boolean',
+          description: 'true reads and proposes, or with a table checks, and writes nothing.',
+        },
       },
       ['notebook', 'fileName'],
     ),

@@ -1542,6 +1542,63 @@ test.describe('the pages of an account', () => {
     await expect(app.getByRole('button', { name: words.deleteTable })).toHaveCount(0);
   });
 
+  test('[page:/notebooks/:notebookId/tables] imports rows from a file into a table, checked before it writes, and refuses a file with a bad line whole (#615)', async ({
+    app,
+    owner,
+    notebook,
+  }) => {
+    const path = `/knowledge/notebooks/${notebook.notebookId}`;
+    const name = `livros-${randomBytes(3).toString('hex')}`;
+    await owner.ok('POST', `${path}/tables`, {
+      name,
+      schema: {
+        type: 'object',
+        properties: { id: { type: 'integer' }, titulo: { type: 'string' } },
+      },
+      key: ['id'],
+    });
+    await app.goto(notebook.page('/tables'));
+    await app.locator('.table-row', { hasText: name }).click();
+
+    const dialog = app.locator('.import-rows-dialog');
+    await app.locator('.table-import').click();
+    await dialog.locator('input[type=file]').setInputFiles({
+      name: `${name}.json`,
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify([
+          { id: 1, titulo: 'Dom Casmurro' },
+          { id: 2, titulo: 'Vidas Secas' },
+        ]),
+      ),
+    });
+    // Checked first: two rows go in, and nothing is written yet.
+    await expect(dialog.locator('.import-rows-verdict')).toContainText('2', { timeout: 60_000 });
+    await dialog.locator('.ask-dialog-foot button.is-primary').click();
+    await expect(dialog.locator('.import-rows-verdict.is-done')).toBeVisible({ timeout: 60_000 });
+    await dialog.locator('.ask-dialog-foot button.is-primary').click();
+    const grid = app.locator('table.tables-grid');
+    await expect(grid).toContainText('Vidas Secas');
+    await expect(grid.locator('tbody tr')).toHaveCount(2);
+
+    // A file with one line that does not fit is refused naming it, and the table is as it was.
+    await app.locator('.table-import').click();
+    await dialog.locator('input[type=file]').setInputFiles({
+      name: `${name}.csv`,
+      mimeType: 'text/csv',
+      buffer: Buffer.from('id,titulo\n3,Iracema\nquatro,Memórias\n'),
+    });
+    await expect(dialog.locator('.import-rows-status.is-failure')).toContainText('Line 3', {
+      timeout: 60_000,
+    });
+    await app.keyboard.press('Escape');
+    await expect(grid.locator('tbody tr')).toHaveCount(2);
+    const kept = await owner.ok<{ files: Array<{ name: string }> }>('GET', `${path}/files`);
+    expect(kept.files.map((file) => file.name)).toEqual(
+      expect.arrayContaining([`${name}.json`, `${name}.csv`]),
+    );
+  });
+
   test('[page:/notebooks/:notebookId/tables] a row of system-notes leads to its note, from the link and the row of a table block and from the Tables page (#524, #531)', async ({
     app,
     owner,

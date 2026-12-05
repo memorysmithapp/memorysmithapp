@@ -447,7 +447,7 @@ test.describe('the tools', () => {
     agent,
     notebook,
   }) => {
-    // The smallest real PNG, kept under a name with no extension (RN-KNW-075).
+    // The smallest real PNG, kept under a name with no extension (RN-KNW-113).
     const png =
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
     const name = `picture ${Date.now()}`;

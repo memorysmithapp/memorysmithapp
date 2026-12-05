@@ -783,7 +783,38 @@
     },
     "shownBy_one": "Aparece em {{count}} nota",
     "shownBy_other": "Aparece em {{count}} notas",
-    "shownByNone": "Nenhuma nota mostra esta tabela."
+    "shownByNone": "Nenhuma nota mostra esta tabela.",
+    "import": {
+      "action": "Importar",
+      "title": "Importar linhas",
+      "lead": "Escolha um arquivo cujo cabeçalho tenha os nomes das colunas de “{{table}}”. Cada linha é conferida com a tabela antes de qualquer gravação, e você confirma antes de importar.",
+      "formats": "CSV, TSV, Excel (.xlsx), JSON (uma lista de objetos) ou XML (uma raiz com registros repetidos). O arquivo fica nos anexos do caderno.",
+      "modeLabel": "Linhas cuja chave a tabela já tem",
+      "mode": {
+        "insert": "Recusar",
+        "upsert": "Atualizar"
+      },
+      "purpose": "Linhas importadas para a tabela “{{table}}”",
+      "preparing": "Lendo o arquivo… {{percent}}",
+      "checking": "Conferindo cada linha com a tabela…",
+      "checked_one": "{{rows}} linha cabe na tabela: {{inserting}} nova, {{updating}} atualizada.",
+      "checked_other": "{{rows}} linhas cabem na tabela: {{inserting}} novas, {{updating}} atualizadas.",
+      "source": "De {{file}}, planilha {{sheet}}.",
+      "confirm_one": "Importar {{rows}} linha",
+      "confirm_other": "Importar {{rows}} linhas",
+      "importing_one": "Importando {{rows}} linha…",
+      "importing_other": "Importando {{rows}} linhas…",
+      "done": "Importado: {{inserted}} linhas novas, {{updated}} atualizadas.",
+      "failed": "Nada foi importado.",
+      "unchanged": "A tabela continua como estava.",
+      "pickAgain": "Escolher outro arquivo",
+      "checkAgain": "Conferir de novo",
+      "refusal": {
+        "OLD_EXCEL": "Um arquivo antigo do Excel (.xls) não é lido: salve como .xlsx e escolha de novo.",
+        "UNKNOWN_TYPE": "As linhas são importadas de um arquivo CSV, TSV, Excel (.xlsx), JSON ou XML.",
+        "EMPTY": "O arquivo está vazio."
+      }
+    }
   },
   "dashboards": {
     "heading": "Painéis",

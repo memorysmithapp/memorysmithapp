@@ -120,7 +120,7 @@ const HEIF_BRANDS = new Set(['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'mi
 
 /**
  * The type the bytes announce, by their signature, read by the very check the
- * API runs before it keeps a file (`bytesSupport`, RN-KNW-075), with the few
+ * API runs before it keeps a file (`bytesSupport`, RN-KNW-113), with the few
  * types a phone or a camera hands over that the product does not keep.
  */
 export function typeReadFrom(head: Uint8Array): string | null {
