@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveInterval } from '../../shared/api/live';
 import { useWriteStatus } from '../../shared/store/write-status';
-import { useOutletContext } from 'react-router-dom';
+import { useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { getNote, getTemplate } from '../../shared/api/source';
 import type { FolderNode } from '../../shared/types/api';
@@ -22,6 +22,7 @@ import { BarButton, BarLink, NotebookBar, folderCrumbs } from '../structure/Note
 import { pdfAddress } from '../../shared/api/note-address';
 import type { NotebookOutletContext } from '../structure/NotebookLayout';
 import { useNotebookId } from '../structure/route-ids';
+import { highlightOf, useSearchHighlight } from './search-highlight';
 
 export function NotePage({ noteId }: { noteId: string }) {
   const { t } = useTranslation();
@@ -113,6 +114,23 @@ export function NotePage({ noteId }: { noteId: string }) {
     ownWrite.current = false;
   }, [data]);
 
+  /**
+   * Opened from a hit of the notebook's search, the note shows where the
+   * terms were found (#610, RN-DSC-074), while it is read and until the
+   * person clears them; the terms live in this entry of the history alone.
+   */
+  const location = useLocation();
+  const navigate = useNavigate();
+  const searched = useMemo(() => highlightOf(location.state), [location.state]);
+  const pane = useRef<HTMLElement>(null);
+  const highlighting = searched.length > 0 && editing?.mode !== 'edit';
+  const found = useSearchHighlight(pane, highlighting ? searched : [], data?.revision ?? null);
+  const clearHighlight = () =>
+    navigate(`${location.pathname}${location.search}${location.hash}`, {
+      replace: true,
+      state: null,
+    });
+
   // The tab names the note, with the same unnamed label the listing shows when
   // the note states no name (RN-DSC-058, RN-KNW-036).
   useDocumentTitle(data ? (data.name ?? t('note.unnamed')) : null, structure.notebook.name);
@@ -163,6 +181,20 @@ export function NotePage({ noteId }: { noteId: string }) {
         </h1>
       ) : null}
 
+      {highlighting && (
+        <p className="note-search-highlight" role="status">
+          <span>
+            {t('note.searchHighlight', {
+              count: found,
+              terms: searched.map((term) => `“${term}”`).join(', '),
+            })}
+          </span>
+          <button type="button" className="link-button" onClick={clearHighlight}>
+            {t('note.searchHighlightClear')}
+          </button>
+        </p>
+      )}
+
       {changedElsewhere && reading && (
         <p className="note-changed" role="status">
           <span>{t('note.changedElsewhere')}</span>
@@ -204,7 +236,7 @@ export function NotePage({ noteId }: { noteId: string }) {
           to={pdfAddress(notebookId, noteId)}
         />
       </NotebookBar>
-      <article className="content-pane is-wide">
+      <article className="content-pane is-wide" ref={pane}>
         <NoteContent
           raw={data.raw}
           notebookId={notebookId}

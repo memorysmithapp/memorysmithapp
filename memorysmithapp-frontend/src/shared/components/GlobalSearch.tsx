@@ -11,6 +11,7 @@ import {
 } from '../api/source';
 import type { SearchHit } from '../types/api';
 import { ApiError } from '../api/error-mapper';
+import type { SearchHighlightState } from '../../features/note/search-highlight';
 import { queryKeys } from '../api/query-keys';
 import {
   communityModelAddress,
@@ -43,6 +44,8 @@ interface Hit {
   /** The passage a note matched in, with the words searched marked. */
   excerpt?: ReactNode;
   to: string;
+  /** What the page it opens carries: the terms a note highlights. */
+  state?: SearchHighlightState;
 }
 
 /**
@@ -130,7 +133,7 @@ export function GlobalSearch() {
     enabled: notebookId !== '' && asking && debounced !== '',
     // The previous answer stays while the next is in flight, so the list does
     // not blink empty between two keystrokes.
-    placeholderData: (previous: SearchHit[] | undefined) => previous,
+    placeholderData: (previous: { hits: SearchHit[]; terms: string[] } | undefined) => previous,
     retry: false,
     staleTime: 30_000,
   });
@@ -151,7 +154,7 @@ export function GlobalSearch() {
     const byId = new Map(
       flatten(notebookId, structure.data?.folders ?? []).map((note) => [note.id, note]),
     );
-    const inNotebook = (notebookId === '' ? [] : (notes.data ?? [])).flatMap((hit) => {
+    const inNotebook = (notebookId === '' ? [] : (notes.data?.hits ?? [])).flatMap((hit) => {
       const note = byId.get(hit.note.noteId);
       if (!note) return [];
       const passage = readable(hit.excerpt);
@@ -162,6 +165,8 @@ export function GlobalSearch() {
           detail: `${note.folderPath}${hit.section ? ` · ${hit.section}` : ''}`,
           excerpt: passage ? highlight(passage, debounced) : undefined,
           to: note.address,
+          // The note opens with what was searched highlighted (#610).
+          state: { highlight: notes.data?.terms ?? [] } satisfies SearchHighlightState,
         },
       ];
     });
@@ -265,7 +270,8 @@ export function GlobalSearch() {
           }}
           onKeyDown={(event) => {
             // Enter opens the first thing found.
-            if (event.key === 'Enter' && first) navigate(first.to);
+            if (event.key === 'Enter' && first)
+              navigate(first.to, first.state ? { state: first.state } : undefined);
           }}
         />
         {typed === '' ? (
@@ -290,7 +296,7 @@ export function GlobalSearch() {
                 <ul>
                   {group.hits.map((hit) => (
                     <li key={hit.key}>
-                      <Link to={hit.to}>
+                      <Link to={hit.to} {...(hit.state ? { state: hit.state } : {})}>
                         {group.icon}
                         <span className="global-search-name">{hit.name}</span>
                         {hit.detail ? (

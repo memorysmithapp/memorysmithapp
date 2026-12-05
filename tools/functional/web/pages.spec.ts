@@ -845,6 +845,37 @@ test.describe('the pages of an account', () => {
     await expect(box).toHaveValue('');
   });
 
+  test('opens a note from the search with where the term was found highlighted, until cleared (#610)', async ({
+    app,
+    notebook,
+  }) => {
+    await app.goto(notebook.page());
+    const box = app.locator('.app-header .global-search input[type="search"]');
+    // A word of the body, typed in another case: the search ignores it.
+    await box.fill('SECOND');
+    const hit = app
+      .locator('.global-search-results .global-search-group')
+      .first()
+      .locator('a', { hasText: 'Checklist' });
+    await expect(hit).toBeVisible();
+    await hit.click();
+
+    await expect(app.locator('h1.note-title')).toHaveText('Checklist');
+    const notice = app.locator('.note-search-highlight');
+    await expect(notice).toContainText('“second”');
+    const painted = () =>
+      app.evaluate(() => {
+        const registry = (globalThis as { CSS?: { highlights?: Map<string, { size: number }> } })
+          .CSS?.highlights;
+        return registry?.get('search-hit')?.size ?? 0;
+      });
+    await expect.poll(painted).toBe(1);
+
+    await notice.locator('button').click();
+    await expect(notice).toHaveCount(0);
+    await expect.poll(painted).toBe(0);
+  });
+
   test('[page:/notebooks/:notebookId/guidance] reads the Guidance of a notebook, rendered', async ({
     app,
     notebook,

@@ -34,6 +34,7 @@ export { tableNameKey, tableReferences } from './table-references.js';
 export {
   COMPARISONS,
   comparedFacets,
+  highlightedTerms,
   normalize,
   parseQuery,
   QuerySyntaxError,

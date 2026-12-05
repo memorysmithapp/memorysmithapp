@@ -175,6 +175,11 @@ export const searchHitSchema = z.object({
 export const searchResultSchema = z.object({
   mode: z.enum(['lexical']),
   hits: z.array(searchHitSchema),
+  /**
+   * What the query looks for in the text of a note, normalized, longest first:
+   * where a note opened from a hit is highlighted (#610, RN-DSC-074).
+   */
+  terms: z.array(z.string()),
 });
 
 /** The curation panel: one Query over the STAT# items, no note is scanned. */
