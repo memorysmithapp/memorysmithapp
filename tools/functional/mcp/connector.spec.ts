@@ -243,7 +243,7 @@ test.describe('the tools', () => {
         name: taken,
       });
       expect(refused.isError).toBe(true);
-      expect(refused.text).toContain('CONFLICT');
+      expect(refused.text).toContain('ALREADY_EXISTS');
     } finally {
       await callTool(agent, 'delete_notebook', { notebook: notebookId });
       await callTool(agent, 'delete_notebook', { notebook: other });
