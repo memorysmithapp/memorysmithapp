@@ -19,7 +19,7 @@ export const KIND_GROUPS = {
   'notes-created': ['NoteCreated'],
   'notes-changed': ['NoteUpdated', 'NoteReordered', 'NoteRestored'],
   'notes-moved': ['NoteMoved'],
-  'notes-deleted': ['NoteDeleted'],
+  'notes-deleted': ['NoteDeleted', 'NotePurged'],
   notebooks: [
     'NotebookCreated',
     'NotebookRenamed',
@@ -50,8 +50,15 @@ export const KIND_GROUPS = {
     'FolderReordered',
     'FolderRemoved',
   ],
-  guidance: ['GuidanceUpdated', 'GuidanceDeleted', 'TemplateUpdated', 'TemplateDeleted'],
-  profiles: ['AgentProfileUpdated', 'AgentProfileDeleted'],
+  guidance: [
+    'GuidanceUpdated',
+    'GuidanceDeleted',
+    'GuidancePurged',
+    'TemplateUpdated',
+    'TemplateDeleted',
+    'TemplatePurged',
+  ],
+  profiles: ['AgentProfileUpdated', 'AgentProfileDeleted', 'AgentProfilePurged'],
   tables: [
     'TableCreated',
     'TableAltered',

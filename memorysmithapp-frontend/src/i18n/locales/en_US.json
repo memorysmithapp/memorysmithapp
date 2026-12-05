@@ -85,6 +85,7 @@
     "closeMenu": "Close the menu"
   },
   "shelf": {
+    "help": "What this page is for",
     "view": "Show as",
     "cards": "Cards",
     "list": "List",
@@ -1951,6 +1952,10 @@
       "NotebookDeleted": "Notebook deleted",
       "NotebookRestored": "Notebook restored",
       "NotebookPurged": "Notebook destroyed",
+      "NotePurged": "Note destroyed",
+      "GuidancePurged": "Guidance destroyed",
+      "TemplatePurged": "Template destroyed",
+      "AgentProfilePurged": "Agent profile destroyed",
       "NotebookRoleLimitSet": "Role limit set",
       "NotebookRoleLimitCleared": "Role limit cleared",
       "NotebookShared": "Notebook shared",

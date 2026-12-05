@@ -5,7 +5,16 @@
 
 import { describe, expect, it } from 'vitest';
 import type { TimelineLineDto } from '@memorysmithapp/contracts';
-import { deletedSubjects, filtersOf, paramsOf, serverQueryOf, subjectAddress } from './audit';
+import en from '../../i18n/locales/en_US.json';
+import pt from '../../i18n/locales/pt_BR.json';
+import {
+  deletedSubjects,
+  filtersOf,
+  KIND_GROUPS,
+  paramsOf,
+  serverQueryOf,
+  subjectAddress,
+} from './audit';
 
 const line = (extra: Partial<TimelineLineDto>): TimelineLineDto => ({
   id: 'e1',
@@ -56,5 +65,29 @@ describe('the filters of the Audit page', () => {
     expect(
       subjectAddress(line({ subject: 'WORK_SESSION' }), { notebook: false, deleted: new Set() }),
     ).toBeNull();
+  });
+});
+
+describe('the kinds of the Audit page', () => {
+  it('name every kind a filter gathers, in both languages', () => {
+    const kinds = Object.values(KIND_GROUPS).flat();
+    type Labels = {
+      audit: { kind: Record<string, string | undefined> };
+      model: { change: Record<string, string | undefined> };
+    };
+    for (const locale of [en, pt] as unknown as Labels[]) {
+      const unnamed = kinds.filter(
+        (kind) => !locale.audit.kind[kind] && !locale.model.change[kind],
+      );
+      expect(unnamed).toEqual([]);
+    }
+  });
+
+  it('gather what the purge destroyed with its deletion', () => {
+    expect(KIND_GROUPS['notes-deleted']).toContain('NotePurged');
+    expect(KIND_GROUPS.guidance).toEqual(
+      expect.arrayContaining(['GuidancePurged', 'TemplatePurged']),
+    );
+    expect(KIND_GROUPS.profiles).toContain('AgentProfilePurged');
   });
 });

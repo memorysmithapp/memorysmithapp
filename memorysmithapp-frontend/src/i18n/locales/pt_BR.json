@@ -85,6 +85,7 @@
     "closeMenu": "Fechar o menu"
   },
   "shelf": {
+    "help": "Para que serve esta página",
     "view": "Mostrar como",
     "cards": "Cards",
     "list": "Lista",
@@ -1954,6 +1955,10 @@
       "NotebookDeleted": "Caderno excluído",
       "NotebookRestored": "Caderno restaurado",
       "NotebookPurged": "Caderno destruído",
+      "NotePurged": "Nota destruída",
+      "GuidancePurged": "Orientação destruída",
+      "TemplatePurged": "Modelo de nota destruído",
+      "AgentProfilePurged": "Perfil de agente destruído",
       "NotebookRoleLimitSet": "Limite de papel definido",
       "NotebookRoleLimitCleared": "Limite de papel removido",
       "NotebookShared": "Caderno compartilhado",
