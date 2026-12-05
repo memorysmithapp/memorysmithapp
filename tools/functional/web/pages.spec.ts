@@ -268,6 +268,7 @@ test.describe('the pages of an account', () => {
       '/models',
       '/community',
       '/transfers',
+      '/audit',
       '/about',
       '/profile',
     ]) {
@@ -276,7 +277,7 @@ test.describe('the pages of an account', () => {
       await expect(app.locator('aside')).toHaveCount(0);
     }
     const items = app.locator('nav.top-menu .top-menu-item');
-    await expect(items).toHaveCount(6);
+    await expect(items).toHaveCount(7);
     // Each entry carries its icon.
     for (const item of await items.all()) await expect(item.locator('svg')).toHaveCount(1);
     // The slogan left the header.
@@ -3464,7 +3465,7 @@ A note to rename.
     await expect(search).toHaveCSS('font-size', '16px');
 
     // Then the menu of the product, and the notebook in groups, its tree last.
-    await expect(menu.locator('nav.top-menu .top-menu-item')).toHaveCount(6);
+    await expect(menu.locator('nav.top-menu .top-menu-item')).toHaveCount(7);
     await expect(menu.locator('.mobile-menu-group .sidebar-notebook')).toBeVisible();
     for (const path of ['/attachments', '/tables', '/dashboards', '/graph']) {
       await expect(menu.locator(`.mobile-menu-group a[href$="${path}"]`)).toBeVisible();

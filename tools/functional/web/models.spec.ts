@@ -209,7 +209,7 @@ test.describe('notebook models', () => {
         /^\/notebooks\/[0-9a-z]{26}$/,
       );
       await mine.first().locator('button.notebook-card-more').click();
-      await expect(app.getByRole('menuitem')).toHaveCount(3);
+      await expect(app.getByRole('menuitem')).toHaveCount(4);
       await app.keyboard.press('Escape');
     }
     await testInfo.attach('models.png', {
