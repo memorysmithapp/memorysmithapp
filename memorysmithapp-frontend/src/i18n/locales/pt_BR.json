@@ -1955,7 +1955,7 @@
     "order": "Ordem",
     "newestFirst": "Mais recentes primeiro",
     "oldestFirst": "Mais antigos primeiro",
-    "help": "Tudo o que aconteceu nos cadernos que você alcança, do mais recente ao mais antigo: mudanças, as Work sessions do conector e o que os agentes leram e buscaram. Filtre por período, caderno, tipo, quem fez, perfil de agente ou sessão; o endereço guarda os filtros, então uma visão pode ser compartilhada. Sem período, mostra os últimos 90 dias; as leituras dos agentes ficam guardadas por 90 dias.",
+    "help": "Tudo o que aconteceu nos cadernos que você alcança, do mais recente ao mais antigo: mudanças, as sessões de trabalho do conector e o que os agentes leram e buscaram. Filtre por período, caderno, tipo, quem fez, perfil de agente ou sessão; o endereço guarda os filtros, então uma visão pode ser compartilhada. Sem período, mostra os últimos 90 dias; as leituras dos agentes ficam guardadas por 90 dias.",
     "failed": "Não foi possível ler a auditoria.",
     "none": "Nada aconteceu nos últimos 90 dias nos cadernos que você alcança.",
     "noMatch": "Nada corresponde a estes filtros.",
@@ -1980,7 +1980,7 @@
     "anyone": "Qualquer um",
     "connector": "Conector {{agent}}",
     "profile": "Perfil de agente",
-    "sessionField": "Work session",
+    "sessionField": "Sessão de trabalho",
     "notebooks": "Cadernos",
     "kinds": "Tipos",
     "clear": "Limpar",
@@ -1998,7 +1998,7 @@
       "tables": "Tabelas",
       "files": "Arquivos",
       "dashboards": "Painéis",
-      "sessions": "Work sessions",
+      "sessions": "Sessões de trabalho",
       "reads": "Leituras de agentes",
       "searches": "Buscas de agentes"
     },
@@ -2020,9 +2020,9 @@
       "NotebookShareProfileChanged": "Acesso do compartilhamento alterado",
       "NotebookShareIncreaseAccepted": "Mais acesso aceito",
       "NotebookShareIncreaseRejected": "Mais acesso recusado",
-      "WorkSessionStarted": "Work session iniciada",
+      "WorkSessionStarted": "Sessão de trabalho iniciada",
       "WorkIntentAdded": "Intenção declarada",
-      "WorkSessionFinished": "Work session encerrada",
+      "WorkSessionFinished": "Sessão de trabalho encerrada",
       "AgentRead": "Leitura de um agente",
       "AgentSearch": "Busca de um agente"
     }
