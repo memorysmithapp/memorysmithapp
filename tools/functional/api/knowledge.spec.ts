@@ -571,7 +571,10 @@ test.describe('the files of a notebook', () => {
     expect(fetched.headers.get('content-security-policy')).toMatch(/(^|; )sandbox($|;)/);
     const saved = await fetch(link.downloadUrl);
     expect(saved.status).toBe(200);
-    expect(saved.headers.get('content-disposition')).toBe(`attachment; filename="${name}"`);
+    // Its name, plain for an old client and whole for every browser (#625).
+    expect(saved.headers.get('content-disposition')).toBe(
+      `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+    );
 
     // S3 still checks the signature it made: an altered one is refused.
     const altered = new URL(link.url);
