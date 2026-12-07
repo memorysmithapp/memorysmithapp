@@ -268,8 +268,14 @@ export function GlobalSearch() {
     t,
   ]);
 
-  const first = groups[0]?.hits[0];
   const waiting = community.isFetching || notes.isFetching || debounced !== typed.trim();
+  // The notes found for what was typed before stay on the list while the
+  // answer for what is typed now is on its way, so it does not blink; they
+  // are drawn as such and cannot be chosen, since each would open its note
+  // with the earlier words highlighted (#610).
+  const stale = notes.isPlaceholderData || debounced !== typed.trim();
+  // Enter waits for them too, rather than opening what stands below them.
+  const first = stale && groups[0]?.key === 'notes' ? undefined : groups[0]?.hits[0];
   // A query the backend cannot read says so, in the words of the search of notes.
   const invalid = notes.error instanceof ApiError && notes.error.code === 'VALIDATION';
 
@@ -328,7 +334,12 @@ export function GlobalSearch() {
             </p>
           ) : (
             groups.map((group) => (
-              <section key={group.key} className="global-search-group" aria-label={group.title}>
+              <section
+                key={group.key}
+                className={`global-search-group${stale && group.key === 'notes' ? ' is-stale' : ''}`}
+                aria-label={group.title}
+                aria-busy={stale && group.key === 'notes' ? true : undefined}
+              >
                 <p className="global-search-title">{group.title}</p>
                 <ul>
                   {group.hits.map((hit) => (

@@ -826,6 +826,12 @@
     right: 1rem;
   }
 }
+/* The notes found for what was typed before, while the next answer comes:
+   shown, so the list does not blink, but not chosen (#610). */
+.global-search-group.is-stale ul {
+  opacity: 0.55;
+  pointer-events: none;
+}
 .global-search-group + .global-search-group {
   margin-top: 6px;
   padding-top: 6px;
