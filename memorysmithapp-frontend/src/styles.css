@@ -9494,25 +9494,30 @@ button.attachment-thumb:focus-visible {
 .tags-form-label {
   font-weight: 600;
 }
+/* The filter is the first control of the shelf's row (#640), taking the room
+   the view, the order and the direction leave it. */
 .tag-filter {
   display: flex;
+  flex: 1 1 320px;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin: -6px 0 18px;
+  min-width: 0;
   font-size: var(--text-sm);
 }
 /* A field of chips (#631): the tags offered below it, a filter written in it. */
 .tag-filter .chip-select {
-  flex: 0 1 420px;
+  flex: 1 1 220px;
+  max-width: 480px;
   min-width: 0;
 }
 @media (max-width: 40rem) {
   .tag-filter {
-    margin-top: 0;
+    flex-basis: 100%;
   }
   .tag-filter .chip-select {
     flex-basis: 100%;
+    max-width: none;
   }
 }
 /* The Audit page (#602): its filters, and one line per thing that happened. */

@@ -27,6 +27,7 @@ issues each entry cites.
 
 ### Changed
 
+- **The tag filter of the Notebooks page sits in the row of the shelf's controls**, first, before the order, the direction and the view, instead of a line of its own under them; on a phone it takes the first line and the rest keep theirs (#640).
 - **Fields and choices look like the product, in both themes**: a choice of one value — the order of a shelf, who and the order on the Audit page — opens a rounded list in the theme instead of the system's square one, every field is drawn as the product's, the lists the browser still opens follow the dark theme, and the chosen option of Cards or List is a soft tint with its edge instead of a block of white (#631).
 - **The tag filter of a shelf is a field of chips**, always on the page: it offers the tags your notebooks carry, takes a filter you write, `semester:` for every value, and with no tag yet says how to give one (#631, #632).
 - **On a phone the shelves and the Audit page take less room**: the corner of a row no longer covers its tags, the view and the direction share one row, and two short fields of the Audit page share one (#632).

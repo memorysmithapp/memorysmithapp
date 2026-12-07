@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePreferences } from '../store/preferences';
 import {
@@ -23,21 +24,26 @@ export function useShelfChoice(page: ShelfPage): [ShelfChoice, (choice: ShelfCho
 /**
  * Above a shelf (#600): cards or a list, the order, and its direction. The
  * direction says what it does in words, since an arrow alone says nothing of
- * "newest first".
+ * "newest first". A shelf that filters puts its filter first in the same row
+ * (#640), taking the room the rest leave: what narrows the list comes before
+ * how it is ordered.
  */
 export function ShelfControls({
   page,
   choice,
   onChange,
+  filter,
 }: {
   page: ShelfPage;
   choice: ShelfChoice;
   onChange: (choice: ShelfChoice) => void;
+  filter?: ReactNode;
 }) {
   const { t } = useTranslation();
   const id = `shelf-order-${page}`;
   return (
-    <div className="shelf-controls">
+    <div className={filter ? 'shelf-controls has-filter' : 'shelf-controls'}>
+      {filter}
       <Segmented<ShelfView>
         label={t('shelf.view')}
         value={choice.view}

@@ -194,11 +194,18 @@ export function NotebooksPage() {
           </Button>
         }
       />
-      <ShelfControls page="notebooks" choice={choice} onChange={setChoice} />
-      {/* Always on the page, so the filter is found before a tag is given (#631). */}
-      {entries && entries.length > 0 ? (
-        <TagFilter filters={filters} suggestions={suggestions} onChange={setFilters} />
-      ) : null}
+      <ShelfControls
+        page="notebooks"
+        choice={choice}
+        onChange={setChoice}
+        // Always on the page, so the filter is found before a tag is given
+        // (#631), and first in the row of the shelf's controls (#640).
+        filter={
+          entries && entries.length > 0 ? (
+            <TagFilter filters={filters} suggestions={suggestions} onChange={setFilters} />
+          ) : undefined
+        }
+      />
       <div className={choice.view === 'list' ? 'shelf-grid is-list' : 'shelf-grid'}>
         {shown?.map((entry, index) => {
           const strip = index % 2 === 0 ? 'blue' : 'orange';
