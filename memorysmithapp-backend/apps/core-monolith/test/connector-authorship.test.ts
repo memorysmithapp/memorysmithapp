@@ -11,6 +11,7 @@
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
+import { WORK_SESSION_HEADER } from '@memorysmithapp/contracts';
 import { UNIDENTIFIED_CONNECTOR } from '@memorysmithapp/svc-access/application/connectors';
 import { ProjectFiles } from '@memorysmithapp/svc-discovery/application/projections';
 import { dispatch } from '@memorysmithapp/svc-discovery/adapters/dispatch';
@@ -30,13 +31,14 @@ const EXPIRES = Math.floor(Date.now() / 1000) + 3600;
 
 async function call(
   path: string,
-  init: { method?: string; body?: unknown; token?: string } = {},
+  init: { method?: string; body?: unknown; token?: string; session?: string } = {},
 ): Promise<Response> {
   return harness.app.request(path, {
     method: init.method ?? 'GET',
     headers: {
       authorization: `Bearer ${init.token ?? OWNER}`,
       'content-type': 'application/json',
+      ...(init.session ? { [WORK_SESSION_HEADER]: init.session } : {}),
     },
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
@@ -121,14 +123,37 @@ async function place(): Promise<{ notebookId: string; folderId: string }> {
   return { notebookId: notebook.notebookId, folderId: folder.folderId };
 }
 
+/**
+ * A Work session of the connector that writes notes in a notebook, its read
+ * made: every write of a connector runs in one (#623, RN-KNW-101).
+ */
+async function writingSession(token: string, notebookId: string): Promise<string> {
+  const begun = await call('/knowledge/work-sessions', {
+    method: 'POST',
+    token,
+    body: { kind: 'write-notes', description: 'Escrever os achados', notebooks: [notebookId] },
+  });
+  expect(begun.status).toBe(201);
+  const { sessionId } = (await begun.json()) as { sessionId: string };
+  const read = await call(`/knowledge/work-sessions/${sessionId}/calls`, {
+    method: 'POST',
+    token,
+    body: { phase: 'read', tool: 'get_notebook_context', notebook: notebookId },
+  });
+  expect(read.status).toBe(200);
+  return sessionId;
+}
+
 function createNote(
   where: { notebookId: string; folderId: string },
   token: string,
   name = 'Achado 12',
+  session?: string,
 ): Promise<Response> {
   return call(`/knowledge/notebooks/${where.notebookId}/notes`, {
     method: 'POST',
     token,
+    ...(session ? { session } : {}),
     body: { folderId: where.folderId, content: `---\nname: ${name}\n---\n\nFundamento.` },
   });
 }
@@ -174,14 +199,18 @@ describe('a write through the connector records the person and the connector', (
       refreshTokenHash: REFRESH_HASH,
     });
     expect(bound.status).toBe(204);
+    const session = await writingSession(token, where.notebookId);
 
-    const created = (await (await createNote(where, token)).json()) as { noteId: string };
+    const created = (await (await createNote(where, token, 'Achado 12', session)).json()) as {
+      noteId: string;
+    };
     const read = (await (
       await call(`/knowledge/notebooks/${where.notebookId}/notes/${created.noteId}`, { token })
     ).json()) as { revision: { versionId: string } };
     const updated = await call(`/knowledge/notebooks/${where.notebookId}/notes/${created.noteId}`, {
       method: 'PUT',
       token,
+      session,
       body: {
         content: '---\nname: Achado 12\n---\n\nFundamento revisto.',
         baseRevision: read.revision.versionId,
@@ -192,6 +221,7 @@ describe('a write through the connector records the person and the connector', (
     const deleted = await call(`/knowledge/notebooks/${where.notebookId}/notes/${created.noteId}`, {
       method: 'DELETE',
       token,
+      session,
     });
     expect(deleted.status).toBe(204);
 
@@ -218,7 +248,7 @@ describe('a write through the connector records the person and the connector', (
       connector: CLAUDE,
       refreshTokenHash: null,
     });
-    await createNote(where, token);
+    await createNote(where, token, 'Achado 12', await writingSession(token, where.notebookId));
 
     const notes = (await (
       await call(`/knowledge/notebooks/${where.notebookId}/notes`, { token })
@@ -244,7 +274,10 @@ describe('a write through the connector records the person and the connector', (
     });
     expect(rebound.status).toBe(204);
 
-    const created = (await (await createNote(where, renewed)).json()) as { noteId: string };
+    const session = await writingSession(renewed, where.notebookId);
+    const created = (await (await createNote(where, renewed, 'Achado 12', session)).json()) as {
+      noteId: string;
+    };
     expect(await historyOf(where.notebookId, created.noteId)).toEqual([
       { userId: 'user-owner', agent: CLAUDE },
     ]);
@@ -355,7 +388,10 @@ describe('the binding route', () => {
     });
     expect(again.status).toBe(409);
 
-    const created = (await (await createNote(where, token)).json()) as { noteId: string };
+    const session = await writingSession(token, where.notebookId);
+    const created = (await (await createNote(where, token, 'Achado 12', session)).json()) as {
+      noteId: string;
+    };
     expect(await historyOf(where.notebookId, created.noteId)).toEqual([
       { userId: 'user-owner', agent: CLAUDE },
     ]);
@@ -445,6 +481,7 @@ describe("an agent's activity, for the notebook's graph (#495, RN-DSC-068)", () 
       await call(`/knowledge/notebooks/${where.notebookId}/notes`, {
         method: 'POST',
         token,
+        session: await writingSession(token, where.notebookId),
         body: { folderId: where.folderId, content: '---\nname: Achado 12\nstatus: aberta\n---\n' },
       })
     ).json()) as { noteId: string };

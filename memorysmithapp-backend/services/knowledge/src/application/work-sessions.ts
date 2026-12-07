@@ -79,7 +79,7 @@ const ATTEMPTS = 3;
 
 /** The session, when it is this person's. */
 async function owned(
-  deps: WorkDependencies,
+  deps: Pick<WorkDependencies, 'work'>,
   ctx: RequestContext,
   sessionId: string,
 ): Promise<Result<WorkSession, DomainError>> {
@@ -284,7 +284,7 @@ export class RecordWorkCall {
       notebook,
       folder:
         notebook && rules.noteWrites.includes(call.tool)
-          ? await this.folderOf(notebook, call)
+          ? await folderOf(this.deps, notebook, call)
           : null,
     };
     if (call.phase === 'check') {
@@ -300,31 +300,118 @@ export class RecordWorkCall {
     });
     return done.ok ? ok({ session: done.value.session, intent: null }) : done;
   }
+}
 
-  /**
-   * The folder a note write lands in, and whether it carries a Template: the
-   * folder it names, or the one its note is in. A notebook this subscription
-   * does not hold, as one shared from another is, answers none.
-   */
-  private async folderOf(
-    notebookId: string,
-    call: WorkCallInput,
-  ): Promise<{ folderId: string; hasTemplate: boolean } | null> {
-    const id = NotebookId.create(notebookId);
-    if (!id.ok) return null;
-    const notebook = await this.deps.notebooks.findById(id.value, { for: 'read' });
-    if (!notebook || notebook.isDeleted) return null;
-    let folder: FolderId | null = null;
-    if (call.folder) {
-      const named = FolderId.create(call.folder.trim().toUpperCase());
-      folder = named.ok ? named.value : null;
-    } else if (call.note) {
-      const noteId = NoteId.create(call.note.trim().toUpperCase());
-      const note = noteId.ok ? await this.deps.notes.findById(id.value, noteId.value) : null;
-      folder = note ? note.folderId : null;
+/**
+ * The folder a note write lands in, and whether it carries a Template: the
+ * folder it names, or the one its note is in. A notebook this subscription
+ * does not hold, as one shared from another is, answers none.
+ */
+async function folderOf(
+  deps: Pick<WorkDependencies, 'notebooks' | 'notes'>,
+  notebookId: string,
+  call: { readonly folder?: string | null | undefined; readonly note?: string | null | undefined },
+): Promise<{ folderId: string; hasTemplate: boolean } | null> {
+  const id = NotebookId.create(notebookId);
+  if (!id.ok) return null;
+  const notebook = await deps.notebooks.findById(id.value, { for: 'read' });
+  if (!notebook || notebook.isDeleted) return null;
+  let folder: FolderId | null = null;
+  if (call.folder) {
+    const named = FolderId.create(call.folder.trim().toUpperCase());
+    folder = named.ok ? named.value : null;
+  } else if (call.note) {
+    const noteId = NoteId.create(call.note.trim().toUpperCase());
+    const note = noteId.ok ? await deps.notes.findById(id.value, noteId.value) : null;
+    folder = note ? note.folderId : null;
+  }
+  if (!folder) return null;
+  return { folderId: folder.value, hasTemplate: notebook.hasTemplate(folder) };
+}
+
+/**
+ * A write that reaches the core with a connector's token (#623), as its route
+ * says it: the operations of the table of kinds the route does, any one of
+ * which may let it through, and where it lands. A route no kind releases
+ * names none.
+ */
+export interface WorkWrite {
+  readonly tools: readonly string[];
+  readonly notebook: string | null;
+  /** The folder a note write names, which it lands in. */
+  readonly folder?: string | null;
+  /** The note a note write changes, whose folder it lands in when it names none. */
+  readonly note?: string | null;
+}
+
+/**
+ * The gate the core puts before every write of a connector (#623, RN-KNW-101),
+ * whatever client sent it: the connector's own, or one that calls the API
+ * directly. It asks the session what the connector asks it with a `check`
+ * call, through the same `WorkSession.check`, so the two answer alike; and it
+ * records nothing, neither a step nor the call, because the connector records
+ * the step once the write succeeded, as it did before.
+ */
+export class CheckWorkWrite {
+  constructor(
+    private readonly deps: Pick<WorkDependencies, 'work' | 'workRules' | 'notebooks' | 'notes'>,
+  ) {}
+
+  async execute(input: {
+    ctx: RequestContext;
+    /** The session the write names, or null when it names none. */
+    sessionId: string | null;
+    write: WorkWrite;
+    now?: Instant;
+  }): Promise<Result<{ intent: number; tool: string }, DomainError>> {
+    const now = input.now ?? Instant.now();
+    const rules = this.deps.workRules;
+    const { tools } = input.write;
+    const notebook = input.write.notebook ? input.write.notebook.trim().toUpperCase() : null;
+    if (tools.length === 0) {
+      return err(
+        DomainError.preconditionFailed(
+          'No kind of work releases this write, so an agent does not make it through the connector: the person makes it in MemorySmith.',
+          { reason: 'outside-plan', tool: null, notebook },
+        ),
+      );
     }
-    if (!folder) return null;
-    return { folderId: folder.value, hasTemplate: notebook.hasTemplate(folder) };
+    if (!input.sessionId) {
+      const kinds = Object.values(rules.kinds)
+        .filter((kind) => tools.some((tool) => kind.releases.includes(tool)))
+        .map((kind) => kind.kind);
+      const named = tools.join(' or ');
+      return err(
+        DomainError.preconditionFailed(
+          `${named} writes, and every write runs in a Work session. Open one with begin_work, ` +
+            `declaring what you are about to do as an intent of the kind ${kinds.join(' or ')} ` +
+            'with the notebooks it touches, make the reads its answer lists, and send the write ' +
+            'again naming the session.',
+          { reason: 'session-required', tools, kinds },
+        ),
+      );
+    }
+    const session = await owned(this.deps, input.ctx, input.sessionId);
+    if (!session.ok) return session;
+    // The reads still missing say more than an operation outside the plan,
+    // when one of the operations of the route is in it.
+    const missing = (error: DomainError): boolean =>
+      (error.details as { reason?: unknown } | undefined)?.reason === 'reads-missing';
+    let refusal: DomainError | null = null;
+    for (const tool of tools) {
+      const call: WorkCall = {
+        tool,
+        notebook,
+        folder:
+          notebook && rules.noteWrites.includes(tool)
+            ? await folderOf(this.deps, notebook, input.write)
+            : null,
+      };
+      const checked = session.value.check(rules, call, now);
+      if (checked.ok) return ok({ intent: checked.value, tool });
+      if (!refusal || (missing(checked.error) && !missing(refusal))) refusal = checked.error;
+    }
+    return err(refusal ?? DomainError.notFound(NOT_FOUND));
   }
 }
 

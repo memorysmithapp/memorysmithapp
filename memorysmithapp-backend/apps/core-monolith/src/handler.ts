@@ -128,6 +128,7 @@ import {
 import {
   AddWorkIntent,
   BeginWorkSession,
+  CheckWorkWrite,
   FinishWorkSession,
   GetWorkSession,
   ListNotebookWorkSessions,
@@ -554,6 +555,7 @@ const knowledgeUseCases: KnowledgeUseCases = {
   beginWorkSession: (request) => new BeginWorkSession(buildKnowledge(infra, request.subscription)),
   addWorkIntent: (request) => new AddWorkIntent(buildKnowledge(infra, request.subscription)),
   recordWorkCall: (request) => new RecordWorkCall(buildKnowledge(infra, request.subscription)),
+  checkWorkWrite: (request) => new CheckWorkWrite(buildKnowledge(infra, request.subscription)),
   finishWorkSession: (request) =>
     new FinishWorkSession(buildKnowledge(infra, request.subscription)),
   getWorkSession: (request) => new GetWorkSession(buildKnowledge(infra, request.subscription)),

@@ -176,6 +176,7 @@ import {
 import {
   AddWorkIntent,
   BeginWorkSession,
+  CheckWorkWrite,
   FinishWorkSession,
   GetWorkSession,
   ListNotebookWorkSessions,
@@ -684,6 +685,7 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
     beginWorkSession: (request) => new BeginWorkSession(knowledgeRepos(request.subscription)),
     addWorkIntent: (request) => new AddWorkIntent(knowledgeRepos(request.subscription)),
     recordWorkCall: (request) => new RecordWorkCall(knowledgeRepos(request.subscription)),
+    checkWorkWrite: (request) => new CheckWorkWrite(knowledgeRepos(request.subscription)),
     finishWorkSession: (request) => new FinishWorkSession(knowledgeRepos(request.subscription)),
     getWorkSession: (request) => new GetWorkSession(knowledgeRepos(request.subscription)),
     listNotebookWorkSessions: (request) =>

@@ -25,6 +25,7 @@ import type { WorkSession, WorkStepView } from '../../../domain/work/WorkSession
 import type {
   AddWorkIntent,
   BeginWorkSession,
+  CheckWorkWrite,
   FinishWorkSession,
   GetWorkSession,
   ListNotebookWorkSessions,
@@ -42,6 +43,8 @@ export interface WorkUseCases<R extends WorkRequest = WorkRequest> {
   readonly beginWorkSession: (request: R) => BeginWorkSession;
   readonly addWorkIntent: (request: R) => AddWorkIntent;
   readonly recordWorkCall: (request: R) => RecordWorkCall;
+  /** The gate the core puts before every write of a connector, whatever client sent it (#623). */
+  readonly checkWorkWrite: (request: R) => CheckWorkWrite;
   readonly finishWorkSession: (request: R) => FinishWorkSession;
   readonly getWorkSession: (request: R) => GetWorkSession;
   readonly listNotebookWorkSessions: (request: R) => ListNotebookWorkSessions;

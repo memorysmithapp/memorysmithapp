@@ -95,12 +95,12 @@ async function json<T>(response: Promise<Response>): Promise<T> {
 }
 
 /** A notebook and a folder, made by the person through the interface. */
-async function place(): Promise<{ notebookId: string; folderId: string }> {
+async function place(name = 'Achados'): Promise<{ notebookId: string; folderId: string }> {
   const notebook = await json<{ notebookId: string }>(
     call('/knowledge/notebooks', {
       method: 'POST',
       token: OWNER,
-      body: { name: 'Achados', description: 'Achados de auditoria' },
+      body: { name, description: 'Achados de auditoria' },
     }),
   );
   const folder = await json<{ folderId: string }>(
@@ -121,8 +121,24 @@ function begin(kind: string, notebooks: string[], token = AGENT): Promise<Respon
   });
 }
 
-function record(sessionId: string, body: Record<string, unknown>): Promise<Response> {
-  return call(`/knowledge/work-sessions/${sessionId}/calls`, { method: 'POST', body });
+function record(
+  sessionId: string,
+  body: Record<string, unknown>,
+  token = AGENT,
+): Promise<Response> {
+  return call(`/knowledge/work-sessions/${sessionId}/calls`, { method: 'POST', body, token });
+}
+
+/** A session that designs a notebook, its skill and the notebook's context read. */
+async function designing(notebookId: string, token = AGENT): Promise<string> {
+  const { sessionId } = await json<WorkSessionDto>(begin('design-notebook', [notebookId], token));
+  await record(sessionId, { phase: 'read', tool: 'get_skill', skill: 'design-notebook' }, token);
+  await record(
+    sessionId,
+    { phase: 'read', tool: 'get_notebook_context', notebook: notebookId },
+    token,
+  );
+  return sessionId;
 }
 
 beforeEach(async () => {
@@ -278,6 +294,11 @@ describe('a write names its session, and the trail keeps it (RN-KNW-104)', () =>
   it('records the session in the authorship of the write', async () => {
     const where = await place();
     const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [where.notebookId]));
+    await record(sessionId, {
+      phase: 'read',
+      tool: 'get_notebook_context',
+      notebook: where.notebookId,
+    });
     const created = await call(`/knowledge/notebooks/${where.notebookId}/notes`, {
       method: 'POST',
       session: sessionId,
@@ -359,10 +380,17 @@ describe('the agent profiles of a notebook (#586)', () => {
     'Stops and asks before deleting.',
   ].join('\n');
 
-  function declare(notebookId: string, name: string, token = OWNER, baseRevision = null) {
+  function declare(
+    notebookId: string,
+    name: string,
+    token = OWNER,
+    baseRevision = null,
+    session?: string,
+  ) {
     return call(`/knowledge/notebooks/${notebookId}/agent-profiles/${name}`, {
       method: 'PUT',
       token,
+      ...(session ? { session } : {}),
       body: { description: `${name}, a role of this notebook`, content: SMITH, baseRevision },
     });
   }
@@ -488,6 +516,17 @@ describe('the agent profiles of a notebook (#586)', () => {
     const where = await place();
     await declare(where.notebookId, 'Smith');
     const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [where.notebookId]));
+    await record(sessionId, {
+      phase: 'read',
+      tool: 'get_notebook_context',
+      notebook: where.notebookId,
+    });
+    await record(sessionId, {
+      phase: 'read',
+      tool: 'get_agent_profile',
+      notebook: where.notebookId,
+      profile: 'Smith',
+    });
     for (const name of ['Smith', 'Blue']) {
       const created = await call(`/knowledge/notebooks/${where.notebookId}/notes`, {
         method: 'POST',
@@ -513,9 +552,216 @@ describe('the agent profiles of a notebook (#586)', () => {
 
   it('is declared only by whoever administers the notebook', async () => {
     const where = await place();
-    // The connector of the owner administers too, through the person.
-    expect((await declare(where.notebookId, 'Smith', AGENT)).status).toBe(200);
+    // The connector of the owner administers too, through the person, in a
+    // session that designs the notebook.
+    const owners = await designing(where.notebookId, AGENT);
+    expect((await declare(where.notebookId, 'Smith', AGENT, null, owners)).status).toBe(200);
+    // A stranger whose own session lets the write through still finds no notebook.
     const stranger = await connectorToken('proxy-other', 'user-other', 'other@example.com');
-    expect((await declare(where.notebookId, 'Alfred', stranger)).status).toBe(404);
+    const theirs = await designing(where.notebookId, stranger);
+    expect((await declare(where.notebookId, 'Alfred', stranger, null, theirs)).status).toBe(404);
+  });
+});
+
+/** A table the gate is asked about, written or not. */
+const TABLE = {
+  name: 'Gastos',
+  schema: { type: 'object', properties: { valor: { type: 'number' } } },
+};
+
+describe('the core gates every write of a connector, whatever client sent it (#623, RN-KNW-101)', () => {
+  const note = (folderId: string, name = 'Achado') => ({
+    folderId,
+    content: `---\nname: ${name}\n---\n\nFundamento.`,
+  });
+
+  async function notesOf(notebookId: string): Promise<unknown[]> {
+    return json<unknown[]>(call(`/knowledge/notebooks/${notebookId}/notes`, { token: OWNER }));
+  }
+
+  it('refuses a write that names no session, and writes nothing', async () => {
+    const where = await place();
+    const refused = await call(`/knowledge/notebooks/${where.notebookId}/notes`, {
+      method: 'POST',
+      body: note(where.folderId),
+    });
+    expect(refused.status).toBe(412);
+    const body = (await refused.json()) as { message: string; details: unknown };
+    expect(body.details).toEqual({
+      reason: 'session-required',
+      tools: ['create_note'],
+      kinds: ['write-notes', 'keep-files'],
+    });
+    expect(body.message).toContain('begin_work');
+    expect(await notesOf(where.notebookId)).toEqual([]);
+  });
+
+  it('refuses a write its plan does not release, as the check of the connector does', async () => {
+    const where = await place();
+    const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [where.notebookId]));
+    await record(sessionId, {
+      phase: 'read',
+      tool: 'get_notebook_context',
+      notebook: where.notebookId,
+    });
+
+    const table = await call(`/knowledge/notebooks/${where.notebookId}/tables`, {
+      method: 'POST',
+      session: sessionId,
+      body: TABLE,
+    });
+    expect(table.status).toBe(412);
+    const checked = await record(sessionId, {
+      phase: 'check',
+      tool: 'create_table',
+      notebook: where.notebookId,
+    });
+    // The same refusal, word for word, as the connector is answered.
+    expect(await table.json()).toEqual(await checked.json());
+
+    const deleted = await call(`/knowledge/notebooks/${where.notebookId}`, {
+      method: 'DELETE',
+      session: sessionId,
+    });
+    expect(deleted.status).toBe(412);
+    expect(await deleted.json()).toMatchObject({
+      details: { reason: 'outside-plan', tool: 'delete_notebook', notebook: where.notebookId },
+    });
+    expect((await call(`/knowledge/notebooks/${where.notebookId}`, { token: OWNER })).status).toBe(
+      200,
+    );
+
+    // A note moved to a notebook the plan does not name lands outside it.
+    const other = await place('Outros achados');
+    const created = await json<{ noteId: string }>(
+      call(`/knowledge/notebooks/${where.notebookId}/notes`, {
+        method: 'POST',
+        session: sessionId,
+        body: note(where.folderId),
+      }),
+    );
+    const moved = await call(
+      `/knowledge/notebooks/${where.notebookId}/notes/${created.noteId}/move`,
+      {
+        method: 'POST',
+        session: sessionId,
+        body: { toNotebookId: other.notebookId, toFolderId: other.folderId },
+      },
+    );
+    expect(moved.status).toBe(412);
+    expect(await moved.json()).toMatchObject({
+      details: { reason: 'outside-plan', tool: 'move_note', notebook: other.notebookId },
+    });
+  });
+
+  it('refuses a write its plan releases before the reads it waits on, the Template included', async () => {
+    const where = await place();
+    await call(`/knowledge/notebooks/${where.notebookId}/folders/${where.folderId}/template`, {
+      method: 'PUT',
+      token: OWNER,
+      body: { content: '---\nname: \n---\n\n## Fundamento\n' },
+    });
+    const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [where.notebookId]));
+
+    const early = await call(`/knowledge/notebooks/${where.notebookId}/notes`, {
+      method: 'POST',
+      session: sessionId,
+      body: note(where.folderId),
+    });
+    expect(early.status).toBe(412);
+    expect(await early.json()).toMatchObject({
+      details: {
+        reason: 'reads-missing',
+        tool: 'create_note',
+        missing: [`context:${where.notebookId}`, `template:${where.notebookId}/${where.folderId}`],
+      },
+    });
+
+    await record(sessionId, {
+      phase: 'read',
+      tool: 'get_notebook_context',
+      notebook: where.notebookId,
+    });
+    const withoutTemplate = await call(`/knowledge/notebooks/${where.notebookId}/notes`, {
+      method: 'POST',
+      session: sessionId,
+      body: note(where.folderId),
+    });
+    const checked = await record(sessionId, {
+      phase: 'check',
+      tool: 'create_note',
+      notebook: where.notebookId,
+      folder: where.folderId,
+    });
+    expect(withoutTemplate.status).toBe(412);
+    expect(await withoutTemplate.json()).toEqual(await checked.json());
+    expect(await notesOf(where.notebookId)).toEqual([]);
+  });
+
+  it('lets through the write its plan releases once the reads are made, and records no step of it', async () => {
+    const where = await place();
+    const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [where.notebookId]));
+    await record(sessionId, {
+      phase: 'read',
+      tool: 'get_notebook_context',
+      notebook: where.notebookId,
+    });
+    const created = await call(`/knowledge/notebooks/${where.notebookId}/notes`, {
+      method: 'POST',
+      session: sessionId,
+      body: note(where.folderId),
+    });
+    expect(created.status).toBe(201);
+    const { noteId } = (await created.json()) as { noteId: string };
+    const reordered = await call(
+      `/knowledge/notebooks/${where.notebookId}/notes/${noteId}/reorder`,
+      { method: 'POST', session: sessionId, body: { afterNoteId: null } },
+    );
+    expect(reordered.status).toBe(200);
+
+    // The step is the connector's to record, once the write succeeded: the
+    // gate of the core checked, and wrote nothing in the session.
+    const session = await json<WorkSessionDto>(call(`/knowledge/work-sessions/${sessionId}`));
+    expect(session.intents[0]?.ran).toEqual([]);
+    expect(session.intents[0]?.steps.find((step) => step.id === 'write')?.done).toBe(false);
+  });
+
+  it('refuses a connector a write no kind of work releases, which the person makes', async () => {
+    const where = await place();
+    const sessionId = await designing(where.notebookId);
+    const refused = await call(`/knowledge/personal-tags/${where.notebookId}`, {
+      method: 'PUT',
+      session: sessionId,
+      body: { tags: ['auditoria'] },
+    });
+    expect(refused.status).toBe(412);
+    expect(await refused.json()).toMatchObject({ details: { reason: 'outside-plan', tool: null } });
+    const byPerson = await call(`/knowledge/personal-tags/${where.notebookId}`, {
+      method: 'PUT',
+      token: OWNER,
+      body: { tags: ['auditoria'] },
+    });
+    expect(byPerson.status).toBeLessThan(300);
+  });
+
+  it('never gates a write of the interface, nor a read a connector posts', async () => {
+    const where = await place();
+    const table = await call(`/knowledge/notebooks/${where.notebookId}/tables`, {
+      method: 'POST',
+      token: OWNER,
+      body: TABLE,
+    });
+    expect(table.status).toBe(201);
+    const created = await call(`/knowledge/notebooks/${where.notebookId}/notes`, {
+      method: 'POST',
+      token: OWNER,
+      body: note(where.folderId),
+    });
+    expect(created.status).toBe(201);
+    const search = await call(`/discovery/notebooks/${where.notebookId}/search`, {
+      method: 'POST',
+      body: { query: 'Fundamento' },
+    });
+    expect(search.status).toBe(200);
   });
 });

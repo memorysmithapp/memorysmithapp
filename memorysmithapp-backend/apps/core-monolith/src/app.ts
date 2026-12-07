@@ -58,6 +58,7 @@ import {
 } from '@memorysmithapp/svc-portability/adapters/catalog-http';
 import { annotate, type Channel, webClientOf } from '@memorysmithapp/observability';
 import { operationErrorHandler, operationLog } from '@memorysmithapp/observability/hono';
+import { connectorRouteOf, targetsOf, WRITE_METHODS } from './work-gate.js';
 
 export interface AppDependencies {
   /** The environment, the version and the commit this function was deployed as (23.3). */
@@ -170,6 +171,41 @@ function annotateCaller(deps: AppDependencies, session: AccessRequest): void {
     channel,
     ...(session.context ? { subscriptionId: session.context.subscriptionId.value } : {}),
   });
+}
+
+/**
+ * Why a connector's write may not run, or null when it may (#623): its route,
+ * from the map of every route that writes, checked against the Work session
+ * the write names. A route that only reads passes; one the map does not list,
+ * or one no kind of work releases, is refused whatever the session.
+ */
+async function connectorWriteRefusal(
+  c: Context,
+  deps: AppDependencies,
+  request: KnowledgeRequest,
+  sessionId: string | null,
+): Promise<DomainError | null> {
+  const reached = connectorRouteOf(c.req.method, c.req.path);
+  if (reached?.route.gate === 'read') return null;
+  const route = reached?.route.gate === 'write' ? reached.route : null;
+  let body: Record<string, unknown> | null = null;
+  if (route?.body) {
+    // Read once here and kept by the request, so the route reads it again.
+    const parsed: unknown = await c.req.json().catch(() => null);
+    body =
+      typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null;
+  }
+  const targets = route && reached ? targetsOf(route, reached.params, body) : [{ notebook: null }];
+  const gate = deps.knowledgeUseCases.checkWorkWrite(request);
+  for (const target of targets) {
+    const checked = await gate.execute({
+      ctx: request.ctx,
+      sessionId,
+      write: { tools: route?.tools ?? [], ...target },
+    });
+    if (!checked.ok) return checked.error;
+  }
+  return null;
 }
 
 export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }> {
@@ -317,6 +353,18 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
             ),
           },
         };
+      }
+      // And the write itself is checked against that session's plan (#623,
+      // RN-KNW-101), whatever client sent it: the connector asked the same
+      // question before it called, and a client calling the API directly is
+      // held to the same answer. The interface's writes carry no agent.
+      if (
+        WRITE_METHODS.has(c.req.method) &&
+        found.value.authorship.ok &&
+        found.value.authorship.value.agent
+      ) {
+        const refused = await connectorWriteRefusal(c, deps, found.value, named || null);
+        if (refused) return fail(c, refused);
       }
       // The connector the proxy bound this token to, by the name it gave itself.
       const authorship = resolved.value.authorship;
