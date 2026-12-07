@@ -6581,14 +6581,31 @@ button.attachment-thumb:focus-visible {
   transform: translate(-50%, -50%);
   width: min(30rem, calc(100vw - 2rem));
   max-height: min(85vh, 40rem);
-  overflow-y: auto;
+  /* The box clips and only its body scrolls (#639): a box that scrolled drew
+     its bar on its rounded edge, over the corners and the head. The head and
+     the foot stay where they are. */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   padding: 1.25rem;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-2xl);
   box-shadow: var(--dialog-shadow);
 }
+.ask-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  /* Room for the focus ring of a field at its edge, which the scroll clips. */
+  margin: -4px;
+  padding: 4px;
+}
+.ask-dialog-foot {
+  flex: none;
+}
 .ask-dialog-head {
+  flex: none;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -6704,13 +6721,10 @@ button.attachment-thumb:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 /* The modal: 560 px, its head set apart by a rule, and the list scrolling
-   under a head that stays. */
+   under a head that stays, as in every modal (#639). */
 .history-dialog .ask-dialog-box {
   width: min(560px, calc(100vw - 2rem));
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
 }
 .history-dialog .ask-dialog-head {
   margin: 0;
@@ -6718,7 +6732,7 @@ button.attachment-thumb:focus-visible {
   border-bottom: 1px solid var(--border);
 }
 .history-dialog .ask-dialog-body {
-  overflow-y: auto;
+  margin: 0;
   padding: 4px 22px 10px;
 }
 .ask-dialog-titles {

@@ -37,6 +37,7 @@ issues each entry cites.
 
 ### Fixed
 
+- **A long modal scrolls inside its box.** The help of the notebook graph, the longest of them, scrolled the whole box, so its bar ran over the rounded corners and the head; now the head and its × stay, and only what is under them scrolls, inside the box, in every modal (#639).
 - **The Audit page says *Sessão de trabalho* in Portuguese.** Its help, the chip of a session narrowed from a line, the kind *Sessões de trabalho* and the lines of a session started or finished read *Work session* in English, where the rest of the Portuguese interface says *Sessão de trabalho* (#637).
 - **A file, table or dashboard can no longer be named with a control character, a character that turns the text around, or nothing visible**, which let one name pass for another or drew an empty line; a file whose name cannot be kept is refused when its upload starts, not after every byte was sent (#624).
 - **A downloaded file keeps its accented name.** Its link put the name in the header as written, which is not valid there; it now carries a plain name for old clients and the whole one for every browser, as an export already did (#625).
