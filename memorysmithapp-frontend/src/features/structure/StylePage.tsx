@@ -45,6 +45,7 @@ import {
   type Where,
 } from './style-settings';
 import { Button } from '../../shared/components/Button';
+import { SelectMenu } from '../../shared/components/SelectMenu';
 
 /**
  * The style of a notebook (#493, RN-KNW-092): how every note in it is drawn
@@ -294,33 +295,36 @@ export function StylePage() {
                 <div className="style-setting">
                   <span className="style-setting-label">{t('style.contentsLists')}</span>
                   {CONTENTS_LISTS.map((list) => (
-                    <label className="style-check" key={list}>
-                      <input
-                        type="checkbox"
-                        checked={contents.lists[list]}
-                        disabled={!maintains}
-                        onChange={(event) =>
-                          setContents({
-                            lists: { ...contents.lists, [list]: event.target.checked },
-                          })
-                        }
-                      />
-                      {t(`style.lists.${list}`)}
-                      {list === 'headings' && contents.lists.headings ? (
-                        <select
-                          aria-label={t('style.contentsDepth')}
-                          value={contents.depth}
+                    // The depth beside its box, not inside its label: a click
+                    // in the open list would tick the box (#642).
+                    <div className="style-check" key={list}>
+                      <label className="style-check-box">
+                        <input
+                          type="checkbox"
+                          checked={contents.lists[list]}
                           disabled={!maintains}
-                          onChange={(event) => setContents({ depth: Number(event.target.value) })}
-                        >
-                          {[1, 2, 3, 4, 5, 6].map((depth) => (
-                            <option key={depth} value={depth}>
-                              {t('style.depth', { count: depth })}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(event) =>
+                            setContents({
+                              lists: { ...contents.lists, [list]: event.target.checked },
+                            })
+                          }
+                        />
+                        {t(`style.lists.${list}`)}
+                      </label>
+                      {list === 'headings' && contents.lists.headings ? (
+                        <SelectMenu
+                          className="style-check-depth"
+                          label={t('style.contentsDepth')}
+                          value={String(contents.depth)}
+                          disabled={!maintains}
+                          onChange={(depth) => setContents({ depth: Number(depth) })}
+                          options={[1, 2, 3, 4, 5, 6].map((depth) => ({
+                            value: String(depth),
+                            label: t('style.depth', { count: depth }),
+                          }))}
+                        />
                       ) : null}
-                    </label>
+                    </div>
                   ))}
                   <p className="style-setting-hint">{t('style.contentsPagesHint')}</p>
                   {contents.print === 'none' ? null : (

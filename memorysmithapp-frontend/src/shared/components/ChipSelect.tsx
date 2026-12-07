@@ -200,43 +200,45 @@ export function ChipSelect({
         </button>
       </div>
       {open ? (
-        <ul
-          id={listId}
-          className="chip-select-list"
-          role="listbox"
-          aria-multiselectable="true"
-          aria-label={label}
-        >
-          {shown.length === 0 ? (
-            <li className="chip-select-empty" role="presentation">
-              {empty ?? t('chipSelect.nothing')}
-            </li>
-          ) : (
-            shown.map((option, index) => {
-              const chosen = option.value !== WRITTEN && selected.includes(option.value);
-              return (
-                <li
-                  key={option.value}
-                  id={`${id}-${option.value === WRITTEN ? 'written' : option.value}`}
-                  role="option"
-                  aria-selected={chosen}
-                  className={`chip-select-option${index === active ? ' is-active' : ''}`}
-                  onMouseEnter={() => setActive(index)}
-                  onMouseDown={(event) => {
-                    // The focus stays in the field, so the list stays open.
-                    event.preventDefault();
-                    choose(option.value);
-                  }}
-                >
-                  <span className="chip-select-check" aria-hidden="true">
-                    {chosen ? <CheckIcon width={14} height={14} /> : null}
-                  </span>
-                  {option.label}
-                </li>
-              );
-            })
-          )}
-        </ul>
+        <div className="chip-select-pop">
+          <ul
+            id={listId}
+            className="chip-select-list"
+            role="listbox"
+            aria-multiselectable="true"
+            aria-label={label}
+          >
+            {shown.length === 0 ? (
+              <li className="chip-select-empty" role="presentation">
+                {empty ?? t('chipSelect.nothing')}
+              </li>
+            ) : (
+              shown.map((option, index) => {
+                const chosen = option.value !== WRITTEN && selected.includes(option.value);
+                return (
+                  <li
+                    key={option.value}
+                    id={`${id}-${option.value === WRITTEN ? 'written' : option.value}`}
+                    role="option"
+                    aria-selected={chosen}
+                    className={`chip-select-option${index === active ? ' is-active' : ''}`}
+                    onMouseEnter={() => setActive(index)}
+                    onMouseDown={(event) => {
+                      // The focus stays in the field, so the list stays open.
+                      event.preventDefault();
+                      choose(option.value);
+                    }}
+                  >
+                    <span className="chip-select-check" aria-hidden="true">
+                      {chosen ? <CheckIcon width={14} height={14} /> : null}
+                    </span>
+                    {option.label}
+                  </li>
+                );
+              })
+            )}
+          </ul>
+        </div>
       ) : null}
     </div>
   );

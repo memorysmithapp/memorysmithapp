@@ -16,6 +16,7 @@ import { Segmented } from '../../shared/components/Segmented';
 import { profileKey, profilesFor, sharesChanged } from './shares';
 import { RowsSkeleton } from '../../shared/components/skeletons';
 import { Button } from '../../shared/components/Button';
+import { SelectMenu } from '../../shared/components/SelectMenu';
 
 /**
  * Sharing a notebook with a person who holds another subscription (#256,
@@ -190,18 +191,16 @@ export function ShareDialog({
                   {t(`sharing.state.${share.state}`)}
                 </span>
                 {share.state === 'pending' || share.state === 'accepted' ? (
-                  <select
+                  <SelectMenu<ShareProfileDto>
                     className="share-person-profile"
-                    aria-label={t('sharing.dialog.profileOf', { email: share.granteeEmail })}
+                    label={t('sharing.dialog.profileOf', { email: share.granteeEmail })}
                     value={share.pendingProfile ?? share.profile}
-                    onChange={(event) => void change(share, event.target.value as ShareProfileDto)}
-                  >
-                    {profiles.map((each) => (
-                      <option key={each} value={each}>
-                        {t(`sharing.profile.${profileKey(each)}`)}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(next) => void change(share, next)}
+                    options={profiles.map((each) => ({
+                      value: each,
+                      label: t(`sharing.profile.${profileKey(each)}`),
+                    }))}
+                  />
                 ) : null}
                 {share.pendingProfile ? (
                   <span className="share-person-pending">

@@ -56,6 +56,7 @@ import { useRefreshTransfers, useTransfers } from './transfers';
 import { queryKeys } from '../../shared/api/query-keys';
 import { ActionWord } from '../../shared/components/ActionWord';
 import { Button } from '../../shared/components/Button';
+import { SelectMenu } from '../../shared/components/SelectMenu';
 
 /**
  * What an import writes, asked in the dialog both sides share (#160).
@@ -424,21 +425,17 @@ export function ImportDialog({
           {kept.length === 0 ? (
             <p className="hint">{t('portability.source.none')}</p>
           ) : (
-            <select
+            <SelectMenu
               id="import-kept"
               value={keptId ?? ''}
               disabled={loadingKept}
-              onChange={(event) => void chooseKept(event.target.value)}
-            >
-              <option value="" disabled>
-                {t('portability.source.pick')}
-              </option>
-              {kept.map((each) => (
-                <option key={each.transferId} value={each.transferId}>
-                  {each.notebookName} · {new Date(each.requestedAt).toLocaleDateString()}
-                </option>
-              ))}
-            </select>
+              placeholder={t('portability.source.pick')}
+              onChange={(next) => void chooseKept(next)}
+              options={kept.map((each) => ({
+                value: each.transferId,
+                label: `${each.notebookName} · ${new Date(each.requestedAt).toLocaleDateString()}`,
+              }))}
+            />
           )}
           {loadingKept && <span className="field-hint">{t('portability.source.reading')}</span>}
         </div>

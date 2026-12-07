@@ -26,6 +26,7 @@ import { ActionWord } from '../../shared/components/ActionWord';
 import { CloseIcon, UploadIcon } from '../../shared/components/icons';
 import { ModelSkeleton } from '../../shared/components/skeletons';
 import { Button } from '../../shared/components/Button';
+import { SelectMenu } from '../../shared/components/SelectMenu';
 
 /**
  * The model of a notebook (#353): what a notebook declared as a model says of
@@ -257,14 +258,21 @@ function Publication({ notebookId, model }: { notebookId: string; model: Noteboo
               })}
             </p>
           ) : null}
-          <label className="field">
+          {/* A div, not a label: a click in the open list would reach the
+              button through a label and open it again (#642). */}
+          <div className="field">
             <span className="field-label">{t('community.language')}</span>
-            <select value={language} onChange={(event) => setLanguage(event.target.value)}>
-              <option value="pt-BR">{t('community.languages.pt')}</option>
-              <option value="en">{t('community.languages.en')}</option>
-              <option value="es">{t('community.languages.es')}</option>
-            </select>
-          </label>
+            <SelectMenu
+              label={t('community.language')}
+              value={language}
+              onChange={setLanguage}
+              options={[
+                { value: 'pt-BR', label: t('community.languages.pt') },
+                { value: 'en', label: t('community.languages.en') },
+                { value: 'es', label: t('community.languages.es') },
+              ]}
+            />
+          </div>
           {needsLicence ? (
             <label className="parameter-required">
               <input

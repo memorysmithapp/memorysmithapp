@@ -5480,7 +5480,10 @@ button.attachment-thumb:focus-visible {
   font-size: var(--text-xs);
   color: var(--text);
 }
-.transfer-field select,
+.transfer-field .select-menu-button {
+  min-height: 38px;
+  border-radius: var(--radius-lg);
+}
 .transfer-field input {
   min-height: 38px;
   padding: 0 12px;
@@ -5491,7 +5494,6 @@ button.attachment-thumb:focus-visible {
   font: inherit;
   font-size: var(--text-sm);
 }
-.transfer-field select:focus-visible,
 .transfer-field input:focus-visible {
   outline: none;
   border-color: var(--accent);
@@ -7298,20 +7300,10 @@ button.attachment-thumb:focus-visible {
 .share-person {
   flex-wrap: wrap;
 }
-.share-person-profile {
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
+.share-person-profile .select-menu-button {
+  min-height: 30px;
   border-radius: var(--radius-lg);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
   font-size: var(--text-xs);
-}
-.share-person-profile:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
 }
 .share-person-pending {
   flex-basis: 100%;
@@ -7490,7 +7482,12 @@ button.attachment-thumb:focus-visible {
   gap: 0.5rem;
   font-size: var(--text-sm);
 }
-.style-check select {
+.style-check-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.style-check-depth {
   margin-left: auto;
 }
 /* A setting typed rather than chosen (#530) reads as the settings around it. */
@@ -7894,8 +7891,14 @@ button.attachment-thumb:focus-visible {
    The page of a model, its versions, and a notebook created from one. The
    fields are the fields of the Controles; a textarea and a select take the
    same edge and the same focus as an input. */
-.field textarea,
-.field select {
+.field .select-menu {
+  width: 100%;
+}
+.field .select-menu-button {
+  min-height: 38px;
+  border-radius: var(--radius-lg);
+}
+.field textarea {
   width: 100%;
   min-height: 38px;
   padding: 8px 12px;
@@ -7909,8 +7912,7 @@ button.attachment-thumb:focus-visible {
 .field textarea {
   resize: vertical;
 }
-.field textarea:focus-visible,
-.field select:focus-visible {
+.field textarea:focus-visible {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
@@ -8358,14 +8360,10 @@ button.attachment-thumb:focus-visible {
   font-size: var(--text-xs);
   color: var(--text-soft);
 }
-.folder-notes-property select {
+.folder-notes-property .select-menu-button {
   min-height: 32px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
+  font-size: var(--text-xs);
 }
 .folder-notes-table td {
   vertical-align: middle;
@@ -9328,6 +9326,16 @@ button.attachment-thumb:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.select-menu-value.is-placeholder {
+  color: var(--text-soft);
+}
+.select-menu-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.select-menu-button:disabled:hover {
+  border-color: var(--border);
+}
 .select-menu-button svg {
   flex: none;
   color: var(--text-soft);
@@ -9336,22 +9344,35 @@ button.attachment-thumb:focus-visible {
 .select-menu-button.is-open svg {
   transform: rotate(180deg);
 }
-.select-menu-list {
+/* The rounded box of the list clips it, and the list scrolls inside, so the
+   bar of a long list stays within the corners (#642). In a modal the box is
+   drawn in the dialog, placed by the button (`is-layered`). */
+.select-menu-pop {
   position: absolute;
   z-index: 40;
   top: calc(100% + 4px);
   left: 0;
   min-width: 100%;
   max-height: 16rem;
-  overflow-y: auto;
-  margin: 0;
-  padding: 4px;
-  list-style: none;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--menu-shadow);
+  color: var(--text);
   font-size: var(--text-sm);
+}
+.select-menu-pop.is-layered {
+  z-index: 1;
+}
+.select-menu-list {
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
 }
 .select-menu-option {
   display: flex;
@@ -9702,21 +9723,28 @@ button.attachment-thumb:focus-visible {
 .chip-select-field.is-open .chip-select-toggle svg {
   transform: rotate(180deg);
 }
-.chip-select-list {
+/* As the list of a select (#642): the rounded box clips, the list scrolls inside. */
+.chip-select-pop {
   position: absolute;
   z-index: 40;
   top: calc(100% + 4px);
   left: 0;
   right: 0;
   max-height: 16rem;
-  overflow-y: auto;
-  margin: 0;
-  padding: 4px;
-  list-style: none;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--menu-shadow);
+}
+.chip-select-list {
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
 }
 .chip-select-option {
   display: flex;
