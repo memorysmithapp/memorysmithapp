@@ -25,6 +25,7 @@ import { ListPager } from '../../shared/components/ListPager';
 import { queryKeys } from '../../shared/api/query-keys';
 import { ganttScale } from './gantt-scale';
 import { wbsLines, wbsTree } from './wbs';
+import { PALETTE_TOKENS } from '../../shared/lib/palette';
 
 echarts.use([
   BarChart,
@@ -71,23 +72,15 @@ function Led({ to, children }: { to: string | undefined; children: React.ReactNo
 }
 
 /**
- * The colours of a chart, from the tokens of the brand (styles.css), read when
- * the chart is drawn so they follow light and dark.
+ * The colours of a chart, from the one list of the product (#641), the graph's
+ * too, in its order: the blue, the orange and the green of the logo first.
+ * Read when the chart is drawn, so they follow light and dark.
  */
 function palette(): string[] {
   const style = getComputedStyle(document.documentElement);
-  return [
-    '--chart-1',
-    '--chart-2',
-    '--chart-3',
-    '--chart-4',
-    '--chart-5',
-    '--chart-6',
-    '--chart-7',
-    '--chart-8',
-  ]
-    .map((name) => style.getPropertyValue(name).trim())
-    .filter((value) => value.length > 0);
+  return PALETTE_TOKENS.map((name) => style.getPropertyValue(name).trim()).filter(
+    (value) => value.length > 0,
+  );
 }
 
 function token(name: string): string {
