@@ -1935,6 +1935,8 @@
     "matchAll": "Todas as tags",
     "matchAny": "Qualquer tag",
     "noMatchAny": "Nenhum caderno tem alguma destas tags: {{tags}}.",
+    "noModelMatch": "Nenhum modelo tem {{tags}}.",
+    "noModelMatchAny": "Nenhum modelo tem alguma destas tags: {{tags}}.",
     "filterRefused": "Isso não é uma tag: uma palavra, chave:valor, ou chave: sozinha.",
     "noMatch": "Nenhum caderno tem {{tags}}.",
     "refusal": {

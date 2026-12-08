@@ -387,6 +387,34 @@ test.describe('notebook models', () => {
     if (model) await owner.ok('DELETE', `/knowledge/notebooks/${model.notebookId}`);
   });
 
+  test("[page:/models] shows a model's tags on its card and filters the models by them, all or any (#648)", async ({
+    app,
+    notebook,
+    owner,
+    state,
+  }, testInfo) => {
+    await owner.ok('PUT', `/portability/models/${notebook.notebookId}`, {
+      objective: 'Keep the findings of one review',
+    });
+    await owner.ok('PUT', `/knowledge/notebooks/${notebook.notebookId}/tags`, {
+      tags: ['semester:1'],
+    });
+    const card = app.locator('article.notebook-card', { hasText: notebook.name });
+    await app.goto(`${state.surfaces.site}/models?tag=semester:1`);
+    await expect(card.locator('.tag-chip', { hasText: 'semester:1' })).toBeVisible({
+      timeout: 30_000,
+    });
+    await testInfo.attach('models-tags.png', {
+      body: await app.screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    });
+    await app.goto(`${state.surfaces.site}/models?tag=semester:1&tag=no-such-tag-648`);
+    await expect(card).toHaveCount(0);
+    await expect(app.locator('.shelf-page .home-empty')).toBeVisible();
+    await app.goto(`${state.surfaces.site}/models?tag=semester:1&tag=no-such-tag-648&match=any`);
+    await expect(card).toBeVisible();
+  });
+
   test('[page:/notebooks/:notebookId/model/versions/:version] draws a yes-or-no parameter as a box beside its name in New notebook from a model, with Cancel and Create in its footer before and after choosing, and the old address of a version opens the model (#411, #431, #435)', async ({
     app,
     notebook,

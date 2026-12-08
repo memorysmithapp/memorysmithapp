@@ -1932,6 +1932,8 @@
     "matchAll": "All tags",
     "matchAny": "Any tag",
     "noMatchAny": "No notebook carries any of these tags: {{tags}}.",
+    "noModelMatch": "No model carries {{tags}}.",
+    "noModelMatchAny": "No model carries any of these tags: {{tags}}.",
     "filterRefused": "That is no tag: a word, key:value, or key: alone.",
     "noMatch": "No notebook carries {{tags}}.",
     "refusal": {

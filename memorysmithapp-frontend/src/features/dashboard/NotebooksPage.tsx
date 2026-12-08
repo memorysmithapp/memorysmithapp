@@ -22,15 +22,9 @@ import { AcceptedShareCard, PendingShareCard } from '../sharing/SharedNotebookCa
 import type { IncomingShareDto } from '@memorysmithapp/contracts';
 import type { NotebookSummary } from '../../shared/types/api';
 import { Button } from '../../shared/components/Button';
-import { useSearchParams } from 'react-router-dom';
 import { TagFilter } from '../tags/TagFilter';
-import {
-  answersFilters,
-  filterSuggestions,
-  usePersonalTags,
-  tagMatchOf,
-  type TagMatch,
-} from '../tags/tags';
+import { answersFilters, filterSuggestions, usePersonalTags } from '../tags/tags';
+import { useTagFilter } from '../tags/use-tag-filter';
 
 /** One card of the row: a notebook of mine, or one shared with me (#256). */
 type Entry =
@@ -59,27 +53,8 @@ export function NotebooksPage() {
   useDocumentTitle(t('nav.notebooks'));
   // Cards or a list, in the order the person chose, as the browser keeps it (#600).
   const [choice, setChoice] = useShelfChoice('notebooks');
-  /**
-   * The tags the shelf is filtered by (#601), in the address, so a filtered
-   * shelf is a link: `?tag=semester:1&tag=college`.
-   */
-  const [search, setSearch] = useSearchParams();
-  const filters = search.getAll('tag');
-  // All the tags chosen, or any of them (#645), kept in the address with them;
-  // taking the filters out takes it back to All.
-  const match = tagMatchOf(search.get('match'));
-  const setFilters = (next: string[], nextMatch: TagMatch = match) =>
-    setSearch(
-      (current) => {
-        const params = new URLSearchParams(current);
-        params.delete('tag');
-        params.delete('match');
-        for (const filter of next) params.append('tag', filter);
-        if (next.length > 1 && nextMatch === 'any') params.set('match', 'any');
-        return params;
-      },
-      { replace: true },
-    );
+  // The tags the shelf is filtered by, all or any, in the address (#601, #645).
+  const { filters, match, effective, setFilters } = useTagFilter();
   const personal = usePersonalTags();
   const notebooks = query.data;
   /**
@@ -176,7 +151,7 @@ export function NotebooksPage() {
           // A share still waiting carries nothing to filter by.
           if (entry.kind === 'shared' && entry.share.state === 'pending') return false;
           const { own, mine } = tagsOf(entry);
-          return answersFilters(filters, own, mine, filters.length > 1 ? match : 'all');
+          return answersFilters(filters, own, mine, effective);
         });
   const suggestions = filterSuggestions(
     (entries ?? []).flatMap((entry) => {
