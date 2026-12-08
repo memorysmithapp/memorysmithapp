@@ -739,6 +739,10 @@ test.describe('notebook models', () => {
     const words = COMMUNITY_WORDS[appLocale];
     const model = `/portability/models/${notebook.notebookId}`;
     await owner.ok('PUT', model, { objective: `Keep the findings of ${notebook.name}` });
+    // Its own tag goes with it to the Community (#651).
+    await owner.ok('PUT', `/knowledge/notebooks/${notebook.notebookId}/tags`, {
+      tags: ['case:651'],
+    });
     const profile = await owner.ok<{ name: string; email: string }>('GET', '/access/profile');
     if (!profile.name.trim() || profile.name === profile.email) {
       await owner.ok('PUT', '/access/profile', { name: 'Functional Owner', avatar: 'initials' });
@@ -791,6 +795,16 @@ test.describe('notebook models', () => {
       });
       // A notebook is created from it in New notebook, so its card has no ⋯ (#435).
       await expect(card.locator('button.notebook-card-more')).toHaveCount(0);
+      // Its tag shows on its card, and the page filters by it (#651).
+      await expect(card.locator('.tag-chip', { hasText: 'case:651' })).toBeVisible();
+      await app.goto(`${state.surfaces.site}/community?tag=case:651&tag=no-such-tag-651`);
+      await expect(card).toHaveCount(0);
+      await app.goto(`${state.surfaces.site}/community?tag=case:651`);
+      await expect(card).toBeVisible({ timeout: 90_000 });
+      await testInfo.attach('community-tags.png', {
+        body: await app.screenshot({ animations: 'disabled' }),
+        contentType: 'image/png',
+      });
       // And the search of the header finds it among the community models.
       const field = app.locator('.app-header .global-search input[type="search"]');
       await field.fill(notebook.name);

@@ -19,6 +19,10 @@ import { useLiveInterval } from '../../shared/api/live';
 import { PageSkeleton, RowsSkeleton, ShelfSkeleton } from '../../shared/components/skeletons';
 import { Tabs } from '../../shared/components/Tabs';
 import { ShelfCard } from '../dashboard/NotebookCard';
+import { TagChips } from '../tags/TagChips';
+import { TagFilter } from '../tags/TagFilter';
+import { answersFilters, filterSuggestions } from '../tags/tags';
+import { useTagFilter } from '../tags/use-tag-filter';
 import { ShelfCorner } from '../dashboard/ShelfCorner';
 import { PageHeading } from '../../shared/components/PageHeading';
 import { OwnershipMark } from '../sharing/OwnershipMark';
@@ -84,13 +88,26 @@ export function CommunityPage() {
       model.publication && !listed.has(model.publication.publicId) ? [model.publication] : [],
     );
     return orderShelf(
-      [...found.data, ...missing],
+      // A list the edge kept from before #651 carries no tags: none, then.
+      [...found.data, ...missing].map((model) => ({ ...model, tags: model.tags ?? [] })),
       (model) => ({ name: model.name, updatedAt: model.updatedAt, createdAt: model.publishedAt }),
       choice.order,
       choice.reversed,
       intlLocale(i18n.language),
     );
   }, [found.data, mine.data, choice.order, choice.reversed, i18n.language]);
+  // A published model carries the tags of its notebook, its own only (#651):
+  // its card shows them and the page filters by them as Notebooks does.
+  const { filters, match, effective, setFilters } = useTagFilter();
+  const shown =
+    filters.length === 0
+      ? models
+      : models?.filter((model) => answersFilters(filters, model.tags, [], effective));
+  const suggestions = filterSuggestions(
+    (models ?? []).flatMap((model) => model.tags),
+    filters,
+    intlLocale(i18n.language),
+  );
 
   return (
     <>
@@ -108,9 +125,29 @@ export function CommunityPage() {
           <p className="hint">{t('community.nothing')}</p>
         ) : (
           <>
-            <ShelfControls page="community" choice={choice} onChange={setChoice} />
+            <ShelfControls
+              page="community"
+              choice={choice}
+              onChange={setChoice}
+              filter={
+                <TagFilter
+                  filters={filters}
+                  suggestions={suggestions}
+                  onChange={(next) => setFilters(next)}
+                  match={match}
+                  onMatch={(next) => setFilters(filters, next)}
+                />
+              }
+            />
+            {shown?.length === 0 ? (
+              <p className="hint home-empty">
+                {t(effective === 'any' ? 'tags.noModelMatchAny' : 'tags.noModelMatch', {
+                  tags: filters.join(', '),
+                })}
+              </p>
+            ) : null}
             <div className={choice.view === 'list' ? 'shelf-grid is-list' : 'shelf-grid'}>
-              {models.map((model, index) => {
+              {(shown ?? []).map((model, index) => {
                 const own = published.has(model.publicId);
                 const to = communityModelAddress(model.publicId);
                 return (
@@ -127,6 +164,7 @@ export function CommunityPage() {
                     })}
                     to={to}
                     openLabel={t('models.open')}
+                    tags={<TagChips own={model.tags} />}
                     corner={
                       <ShelfCorner
                         title={model.name}
@@ -323,6 +361,14 @@ function ModelFacts({ model, publicId }: { model: PublicModelDto; publicId: stri
         <dd>{language}</dd>
         <dt>{t('community.licenceName')}</dt>
         <dd>CC0 1.0</dd>
+        {(model.tags ?? []).length > 0 ? (
+          <>
+            <dt>{t('tags.label')}</dt>
+            <dd>
+              <TagChips own={model.tags} />
+            </dd>
+          </>
+        ) : null}
         {model.basedOn ? (
           <>
             <dt>{t('model.basedOn')}</dt>
