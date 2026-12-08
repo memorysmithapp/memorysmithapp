@@ -11,6 +11,8 @@ issues each entry cites.
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-08
+
 ### Changed
 
 - **A new agent profile starts from the bar of the page.** *New profile* is no longer a blue button after the last profile: it sits at the right of the breadcrumb line, white with a border like *History* and *Generate PDF* on a note, with its label on a computer and its icon alone on a phone, and the form of the new profile opens at the top of the page (#657).
@@ -1331,7 +1333,8 @@ Search by meaning left the version, with the whole vector index: the explanation
 
 - The HMAC key signing the `state` of the CIMD proxy moved from a Lambda environment variable to Secrets Manager, read at runtime. As an environment variable the value sat in clear text.
 
-[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.26.1...HEAD
+[0.26.1]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.23.0...v0.24.0
