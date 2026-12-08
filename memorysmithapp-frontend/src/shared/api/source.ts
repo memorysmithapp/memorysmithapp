@@ -15,6 +15,7 @@ import type {
   FileLinkDto,
   NotebookFileDto,
   PersonalTagsDto,
+  CommunityPersonalTagsDto,
   TimelinePageDto,
   SubscriptionUsageDto,
   TransferSelection,
@@ -188,6 +189,14 @@ export function listPersonalTags(): Promise<PersonalTagsDto[]> {
 
 export function setPersonalTags(notebookId: string, tags: string[]): Promise<string[]> {
   return backend.setPersonalTags(notebookId, tags);
+}
+
+export function listCommunityTags(): Promise<CommunityPersonalTagsDto[]> {
+  return backend.listCommunityTags();
+}
+
+export function setCommunityTags(publicId: string, tags: string[]): Promise<string[]> {
+  return backend.setCommunityTags(publicId, tags);
 }
 
 export function deleteNotebook(notebookId: string): Promise<void> {

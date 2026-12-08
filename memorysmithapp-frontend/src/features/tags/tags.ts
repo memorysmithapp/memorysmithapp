@@ -5,13 +5,19 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { tagKey, tagMatches, tagsMatchAll } from '@memorysmithapp/contracts';
-import { listPersonalTags } from '../../shared/api/source';
+import { listCommunityTags, listPersonalTags } from '../../shared/api/source';
 import { queryKeys } from '../../shared/api/query-keys';
 
 /** The person's own tags, by notebook. */
 export function usePersonalTags(): ReadonlyMap<string, string[]> {
   const query = useQuery({ queryKey: queryKeys.personalTags(), queryFn: listPersonalTags });
   return new Map((query.data ?? []).map((entry) => [entry.notebookId, entry.tags]));
+}
+
+/** The person's own tags, by community model (#653). */
+export function useCommunityTags(): ReadonlyMap<string, string[]> {
+  const query = useQuery({ queryKey: queryKeys.communityTags(), queryFn: listCommunityTags });
+  return new Map((query.data ?? []).map((entry) => [entry.publicId, entry.tags]));
 }
 
 /** Whether a notebook must carry every tag chosen, or one of them is enough (#645). */

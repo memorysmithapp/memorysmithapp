@@ -1,10 +1,14 @@
 import { useState, type FormEvent, type RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import type { IncomingShareDto, PersonalTagsDto } from '@memorysmithapp/contracts';
+import type {
+  CommunityPersonalTagsDto,
+  IncomingShareDto,
+  PersonalTagsDto,
+} from '@memorysmithapp/contracts';
 import { messageKeyOf } from '../../shared/api/error-mapper';
 import { queryKeys } from '../../shared/api/query-keys';
-import { setNotebookTags, setPersonalTags } from '../../shared/api/source';
+import { setCommunityTags, setNotebookTags, setPersonalTags } from '../../shared/api/source';
 import { Button } from '../../shared/components/Button';
 import { useSheetLayout } from '../../shared/components/Menu';
 import { Modal } from '../../shared/components/Modal';
@@ -21,24 +25,34 @@ const same = (a: readonly string[], b: readonly string[]) =>
  * and everybody who reaches it sees, and the person's, which they write on any
  * notebook they reach and nobody else sees. Saving writes only the kind that
  * changed, and the shelf shows it at once.
+ *
+ * A community model of somebody else (#653) is read the same way: its own
+ * tags are its author's, shown, and the person's are kept by the public
+ * identifier of the model, the `id` given.
  */
 export function TagsForm({
   notebook,
   administers,
   onDone,
+  community = false,
 }: {
   notebook: { id: string; name: string; tags: readonly string[] };
   /** Whether this person writes the notebook's own tags. */
   administers: boolean;
   onDone: () => void;
+  /** A community model of somebody else, whose `id` is its public identifier. */
+  community?: boolean;
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const [storedPersonal] = useState<readonly string[]>(
-    () =>
-      client
-        .getQueryData<PersonalTagsDto[]>(queryKeys.personalTags())
-        ?.find((entry) => entry.notebookId === notebook.id)?.tags ?? [],
+  const [storedPersonal] = useState<readonly string[]>(() =>
+    community
+      ? (client
+          .getQueryData<CommunityPersonalTagsDto[]>(queryKeys.communityTags())
+          ?.find((entry) => entry.publicId === notebook.id)?.tags ?? [])
+      : (client
+          .getQueryData<PersonalTagsDto[]>(queryKeys.personalTags())
+          ?.find((entry) => entry.notebookId === notebook.id)?.tags ?? []),
   );
   const [own, setOwn] = useState<string[]>([...notebook.tags]);
   const [personal, setPersonal] = useState<string[]>([...storedPersonal]);
@@ -58,7 +72,14 @@ export function TagsForm({
         );
         void client.invalidateQueries({ queryKey: queryKeys.notebooks() });
       }
-      if (!same(personal, storedPersonal)) {
+      if (community && !same(personal, storedPersonal)) {
+        const kept = await setCommunityTags(notebook.id, personal);
+        client.setQueryData<CommunityPersonalTagsDto[]>(queryKeys.communityTags(), (current) => [
+          ...(current ?? []).filter((entry) => entry.publicId !== notebook.id),
+          ...(kept.length > 0 ? [{ publicId: notebook.id, tags: kept }] : []),
+        ]);
+        void client.invalidateQueries({ queryKey: queryKeys.communityTags() });
+      } else if (!same(personal, storedPersonal)) {
         const kept = await setPersonalTags(notebook.id, personal);
         client.setQueryData<PersonalTagsDto[]>(queryKeys.personalTags(), (current) => [
           ...(current ?? []).filter((entry) => entry.notebookId !== notebook.id),
@@ -86,19 +107,19 @@ export function TagsForm({
         />
       ) : (
         <div className="transfer-field">
-          <span className="tags-form-label">{t('tags.notebook')}</span>
+          <span className="tags-form-label">{t(community ? 'tags.model' : 'tags.notebook')}</span>
           {notebook.tags.length > 0 ? (
             <TagChips own={notebook.tags} />
           ) : (
             <p className="hint">{t('tags.noneOfItsOwn')}</p>
           )}
-          <p className="hint">{t('tags.notebookReadOnly')}</p>
+          <p className="hint">{t(community ? 'tags.modelReadOnly' : 'tags.notebookReadOnly')}</p>
         </div>
       )}
       <TagEditor
         id={`personal-tags-${notebook.id}`}
         label={t('tags.personal')}
-        hint={t('tags.personalHint')}
+        hint={t(community ? 'tags.personalModelHint' : 'tags.personalHint')}
         tags={personal}
         onChange={setPersonal}
       />
@@ -126,17 +147,27 @@ export function TagsDialog({
   notebook,
   administers,
   returnFocus,
+  community = false,
 }: {
   open: boolean;
   onClose: () => void;
   notebook: { id: string; name: string; tags: readonly string[] };
   administers: boolean;
   returnFocus: RefObject<HTMLElement | null>;
+  /** A community model of somebody else (#653). */
+  community?: boolean;
 }) {
   const { t } = useTranslation();
   const sheet = useSheetLayout();
   if (!open) return null;
-  const form = <TagsForm notebook={notebook} administers={administers} onDone={onClose} />;
+  const form = (
+    <TagsForm
+      notebook={notebook}
+      administers={administers}
+      onDone={onClose}
+      community={community}
+    />
+  );
   return sheet ? (
     <Sheet
       open

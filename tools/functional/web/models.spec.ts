@@ -793,8 +793,15 @@ test.describe('notebook models', () => {
       await expect(card.locator('.ownership-mark[data-ownership="own"]')).toBeVisible({
         timeout: 90_000,
       });
-      // A notebook is created from it in New notebook, so its card has no ⋯ (#435).
-      await expect(card.locator('button.notebook-card-more')).toHaveCount(0);
+      // A notebook is created from it in New notebook (#435); its ⋯ writes
+      // its tags, which on a model of mine are its notebook's (#653).
+      await card.locator('button.notebook-card-more').click();
+      await app.locator('.notebook-card-menu [role="menuitem"]').first().click();
+      const form = app.locator('form.tags-form');
+      await expect(form.locator(`#notebook-tags-${notebook.notebookId}`)).toBeVisible();
+      await expect(form.locator(`#personal-tags-${notebook.notebookId}`)).toBeVisible();
+      await app.keyboard.press('Escape');
+      await expect(form).toHaveCount(0);
       // Its tag shows on its card, and the page filters by it (#651).
       await expect(card.locator('.tag-chip', { hasText: 'case:651' })).toBeVisible();
       await app.goto(`${state.surfaces.site}/community?tag=case:651&tag=no-such-tag-651`);

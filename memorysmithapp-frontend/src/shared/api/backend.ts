@@ -64,6 +64,7 @@ import type {
   NoteRefDto,
   NotebookSummaryDto,
   PersonalTagsDto,
+  CommunityPersonalTagsDto,
   TimelinePageDto,
   SubscriptionUsageDto,
   DeclareModelRequest,
@@ -206,6 +207,21 @@ export async function getAuditTimeline(query: string): Promise<TimelinePageDto> 
 export async function setPersonalTags(notebookId: string, tags: string[]): Promise<string[]> {
   return (
     await request<{ tags: string[] }>(`/knowledge/personal-tags/${notebookId}`, {
+      method: 'PUT',
+      body: { tags },
+    })
+  ).tags;
+}
+
+/** The person's own tags on the community models they tagged (#653). */
+export async function listCommunityTags(): Promise<CommunityPersonalTagsDto[]> {
+  return request<CommunityPersonalTagsDto[]>('/knowledge/community-tags');
+}
+
+/** The person's own tags on one community model, set whole; none forgets it (#653). */
+export async function setCommunityTags(publicId: string, tags: string[]): Promise<string[]> {
+  return (
+    await request<{ tags: string[] }>(`/knowledge/community-tags/${publicId}`, {
       method: 'PUT',
       body: { tags },
     })

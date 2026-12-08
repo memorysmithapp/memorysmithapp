@@ -13,11 +13,12 @@ import type { TagsForm as TagsFormType } from './TagsDialog';
 
 const NOTEBOOK = { id: '01J8X2K9QZ3M4N5P6R7S8T9V0A', name: 'Cálculo I', tags: ['semester:1'] };
 
-const api = vi.hoisted(() => ({ own: vi.fn(), personal: vi.fn() }));
+const api = vi.hoisted(() => ({ own: vi.fn(), personal: vi.fn(), community: vi.fn() }));
 
 vi.mock('../../shared/api/source', () => ({
   setNotebookTags: api.own,
   setPersonalTags: api.personal,
+  setCommunityTags: api.community,
   listPersonalTags: vi.fn(async () => []),
 }));
 
@@ -37,6 +38,7 @@ beforeAll(async () => {
 beforeEach(() => {
   api.own.mockReset().mockImplementation(async (_id: string, tags: string[]) => tags);
   api.personal.mockReset().mockImplementation(async (_id: string, tags: string[]) => tags);
+  api.community.mockReset().mockImplementation(async (_id: string, tags: string[]) => tags);
   done = vi.fn();
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   host = document.createElement('div');
@@ -49,11 +51,16 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-async function mount(administers: boolean): Promise<void> {
+async function mount(administers: boolean, community = false): Promise<void> {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <TagsForm notebook={NOTEBOOK} administers={administers} onDone={done} />
+        <TagsForm
+          notebook={NOTEBOOK}
+          administers={administers}
+          onDone={done}
+          community={community}
+        />
       </QueryClientProvider>,
     );
   });
@@ -102,6 +109,20 @@ describe('the tags of a notebook', () => {
     expect(api.own).not.toHaveBeenCalled();
     expect(client.getQueryData(['personal-tags'])).toEqual([
       { notebookId: NOTEBOOK.id, tags: ['college'] },
+    ]);
+  });
+
+  it("keeps the person's own tags on somebody else's community model by its public identifier (#653)", async () => {
+    await mount(false, true);
+    expect(host.querySelector(`#notebook-tags-${NOTEBOOK.id}`)).toBeNull();
+    expect(host.textContent).toContain('semester:1');
+    await type(`personal-tags-${NOTEBOOK.id}`, 'to-read');
+    await save();
+    expect(api.community).toHaveBeenCalledWith(NOTEBOOK.id, ['to-read']);
+    expect(api.personal).not.toHaveBeenCalled();
+    expect(api.own).not.toHaveBeenCalled();
+    expect(client.getQueryData(['community-tags'])).toEqual([
+      { publicId: NOTEBOOK.id, tags: ['to-read'] },
     ]);
   });
 });

@@ -22,6 +22,8 @@ export const queryKeys = {
   notebooks: () => ['notebooks'] as const,
   /** The person's own tags on the notebooks they reach (#601). */
   personalTags: () => ['personal-tags'] as const,
+  /** The person's own tags on the community models of others (#653). */
+  communityTags: () => ['community-tags'] as const,
   auditTimeline: (query: string) => ['audit-timeline', query] as const,
 
   /**
