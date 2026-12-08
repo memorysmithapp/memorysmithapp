@@ -42,10 +42,42 @@ export interface NotebookContextInput {
   /** The guidance Markdown, already read from the ContentStore by the use case. */
   readonly guidance: string | null;
   /**
+   * The agent profiles the notebook declares (#586), by name and description,
+   * served after the Guidance; absent or empty when it declares none.
+   */
+  readonly profiles?: readonly { readonly name: string; readonly description: string }[];
+  /**
    * The attribute names the specification reserves, in the order it declares
    * them, read from the specification by whoever wired this up.
    */
   readonly reservedVocabulary: readonly string[];
+}
+
+/**
+ * The agent profiles, after the Guidance (#586, RN-AGT-082): the roles this
+ * notebook declares for its assistant. The Guidance holds for every one of
+ * them; a profile's body is read whole with get_agent_profile, and an intent
+ * of a Work session names the one it works as.
+ */
+function profilesSection(
+  profiles: readonly { readonly name: string; readonly description: string }[],
+): string[] {
+  if (profiles.length === 0) return [];
+  const lines = [
+    '',
+    '## Agent profiles',
+    '',
+    'The roles this notebook declares for the assistant that works in it. The Guidance above ' +
+      'holds for every one of them. An intent of a Work session names the profile it works as ' +
+      '(`profile` in begin_work and add_intent)' +
+      (profiles.length === 1
+        ? ', and takes the only one when it names none.'
+        : ', and must name one, since there are several.') +
+      ' Read its whole definition with get_agent_profile before working as it.',
+    '',
+  ];
+  for (const profile of profiles) lines.push(`- **${profile.name}**: ${profile.description}`);
+  return lines;
 }
 
 export function composeNotebookContext(input: NotebookContextInput): string {
@@ -62,6 +94,7 @@ export function composeNotebookContext(input: NotebookContextInput): string {
     );
   }
 
+  lines.push(...profilesSection(input.profiles ?? []));
   lines.push(...reservedSection(reservedVocabulary));
   lines.push('', '## Structure');
 

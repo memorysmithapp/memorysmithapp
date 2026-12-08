@@ -55,6 +55,7 @@ export interface NotebookReader {
     readonly description: { readonly value: string };
     readonly noteCount: number;
     readonly updatedAt: { toISOString(): string };
+    readonly tags?: readonly string[];
   } | null>;
 }
 
@@ -151,6 +152,7 @@ export class KnowledgeSharedNotebooks implements SharedNotebooks {
       description: notebook.description.value,
       noteCount: notebook.noteCount,
       updatedAt: notebook.updatedAt.toISOString(),
+      tags: [...(notebook.tags ?? [])],
       model: licence ? { licenceAccepted: licence.accepted } : null,
     };
   }

@@ -23,6 +23,9 @@ const AuthCallbackPage = lazyPage(() =>
 const GuidancePanel = lazyPage(() =>
   import('../features/guidance/GuidancePanel').then((module) => module.GuidancePanel),
 );
+const AgentProfilesPage = lazyPage(() =>
+  import('../features/agent-profiles/AgentProfilesPage').then((module) => module.AgentProfilesPage),
+);
 const StylePage = lazyPage(() =>
   import('../features/structure/StylePage').then((module) => module.StylePage),
 );
@@ -43,6 +46,9 @@ const TemplatesPage = lazyPage(() =>
 );
 const DashboardPage = lazyPage(() =>
   import('../features/dashboard/DashboardPage').then((module) => module.DashboardPage),
+);
+const AuditPage = lazyPage(() =>
+  import('../features/audit/AuditPage').then((module) => module.AuditPage),
 );
 const AboutPage = lazyPage(() =>
   import('../features/about/AboutPage').then((module) => module.AboutPage),
@@ -185,6 +191,8 @@ export const router = createBrowserRouter([
               { path: '/notebooks', element: <NotebooksPage /> },
               // What the product is, opened once by itself and from the menu
               // of the header from then on (#167, #418).
+              // Everything that happened across the notebooks a person reaches (#602).
+              { path: '/audit', element: <AuditPage /> },
               { path: '/about', element: <AboutPage /> },
               // The community catalog, read by a person signed in, inside the
               // frame and its menu (#360, #418, RN-PRT-079).
@@ -215,6 +223,8 @@ export const router = createBrowserRouter([
                   { index: true, element: <NotebookOverview /> },
                   { path: 'context', element: <NotebookContextPage /> },
                   { path: 'guidance', element: <GuidancePanel /> },
+                  // The roles an assistant works as in it (#586).
+                  { path: 'agent-profiles', element: <AgentProfilesPage /> },
                   { path: 'style', element: <StylePage /> },
                   { path: 'templates', element: <TemplatesPage /> },
                   { path: 'attachments', element: <AttachmentsPage /> },

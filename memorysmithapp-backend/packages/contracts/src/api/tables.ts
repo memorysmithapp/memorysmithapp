@@ -185,6 +185,15 @@ export const tableImportSchema = z.union([
     }),
   }),
   z.object({
+    // What an import into a table would do, with dryRun (#615).
+    checked: z.object({
+      sheet: z.string(),
+      rows: z.number().int().nonnegative(),
+      inserting: z.number().int().nonnegative(),
+      updating: z.number().int().nonnegative(),
+    }),
+  }),
+  z.object({
     imported: z.object({
       operationId: z.string(),
       sheet: z.string(),

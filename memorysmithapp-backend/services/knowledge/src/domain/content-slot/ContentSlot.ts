@@ -35,7 +35,8 @@ import {
 } from '@memorysmithapp/kernel';
 
 /** Which role the slot plays, which is what decides the item that holds it. */
-export type ContentSlotRole = 'GUIDANCE' | 'TEMPLATE';
+/** An agent profile of the notebook is the third (#586). */
+export type ContentSlotRole = 'GUIDANCE' | 'TEMPLATE' | 'PROFILE';
 
 export abstract class ContentSlot {
   protected readonly events: DomainEvent[] = [];
@@ -163,6 +164,7 @@ export abstract class ContentSlot {
 
 /** The one refusal both slots share: a write of content that is not there. */
 export function slotNotFound(role: ContentSlotRole): DomainError {
+  if (role === 'PROFILE') return DomainError.notFound('This notebook has no such agent profile');
   return role === 'GUIDANCE'
     ? DomainError.notFound('This notebook has no guidance')
     : DomainError.notFound('This folder has no template');

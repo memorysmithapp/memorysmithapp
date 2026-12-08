@@ -507,3 +507,25 @@ describe('the purge of the bytes of a file nothing names (#377)', () => {
     expect(purged).toEqual([]);
   });
 });
+
+describe('the purge of a deleted notebook and its Work sessions (#577)', () => {
+  it('takes the sessions that worked in it alone, and only its pointer from the others', async () => {
+    const other = NotebookId.generate().value;
+    const work = `S#${SUBSCRIPTION}#WORK`;
+    const { purge, rows } = tableOf([
+      { PK: PARTITION, SK: 'META', entity: 'NOTEBOOK', notebookId: NOTEBOOK },
+      { PK: work, SK: 'SESSION#ALONE', sessionId: 'ALONE', pointed: [NOTEBOOK] },
+      { PK: work, SK: 'SESSION#SHARED', sessionId: 'SHARED', pointed: [NOTEBOOK, other] },
+      { PK: work, SK: `NOTEBOOK#${NOTEBOOK}#SESSION#ALONE`, sessionId: 'ALONE' },
+      { PK: work, SK: `NOTEBOOK#${NOTEBOOK}#SESSION#SHARED`, sessionId: 'SHARED' },
+      { PK: work, SK: `NOTEBOOK#${other}#SESSION#SHARED`, sessionId: 'SHARED' },
+    ]);
+
+    await purge.run(envelope('NotebookDeleted', { notebookId: NOTEBOOK }));
+
+    // The purge's own event stays in the outbox, as every purge's does.
+    expect([...rows.keys()].filter((key) => !key.startsWith('EVENT#')).sort()).toEqual(
+      [`NOTEBOOK#${other}#SESSION#SHARED`, 'SESSION#SHARED'].sort(),
+    );
+  });
+});

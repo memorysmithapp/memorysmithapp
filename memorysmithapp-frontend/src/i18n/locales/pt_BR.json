@@ -78,13 +78,42 @@
     "models": "Modelos",
     "community": "Comunidade",
     "transfers": "Transferências",
+    "audit": "Auditoria",
     "about": "Sobre",
     "search": "Pesquisar",
     "openMenu": "Abrir o menu",
     "closeMenu": "Fechar o menu"
   },
   "shelf": {
-    "help": "Para que serve esta página"
+    "help": "Para que serve esta página",
+    "view": "Mostrar como",
+    "cards": "Cards",
+    "list": "Lista",
+    "orderBy": "Ordenar por",
+    "order": {
+      "name": "Nome",
+      "updated": "Última alteração",
+      "notes": "Quantidade de notas",
+      "created": "Data de criação"
+    },
+    "direction": {
+      "name": {
+        "natural": "A–Z",
+        "reversed": "Z–A"
+      },
+      "updated": {
+        "natural": "Mais recentes primeiro",
+        "reversed": "Mais antigos primeiro"
+      },
+      "notes": {
+        "natural": "Mais notas primeiro",
+        "reversed": "Menos notas primeiro"
+      },
+      "created": {
+        "natural": "Mais recentes primeiro",
+        "reversed": "Mais antigos primeiro"
+      }
+    }
   },
   "ownership": {
     "notebook": {
@@ -155,7 +184,7 @@
     "noteCount_other": "{{count}} notas",
     "updatedAt": "atualizado em {{date}}",
     "open": "Abrir caderno",
-    "help": "Seus cadernos e os compartilhados com você, em ordem alfabética. O ícone no canto diz de quem é cada um; o ⋯ exporta, compartilha ou apaga. Um caderno novo começa em branco ou a partir de um modelo."
+    "help": "Seus cadernos e os compartilhados com você, em cards ou em lista, na ordem que você escolher, filtrados pelas tags. O ícone no canto diz de quem é cada um; o ⋯ exporta, compartilha ou apaga. Um caderno novo começa em branco ou a partir de um modelo."
   },
   "structure": {
     "morePages": "Tabelas, painéis e mais",
@@ -178,6 +207,8 @@
     "templatesHint_other": "{{count}} pastas com leiaute sugerido",
     "style": "Estilo",
     "styleHint": "A fonte e o alinhamento das notas, e como elas são impressas",
+    "agentProfiles": "Perfis de agente",
+    "agentProfilesHint": "Os papéis que o assistente assume neste caderno",
     "templatesPageHint_one": "Cada pasta pode declarar um leiaute sugerido para as notas dela. {{count}} pasta deste caderno declara um, mostrado abaixo; o servidor nunca valida uma nota contra ele.",
     "templatesPageHint_other": "Cada pasta pode declarar um leiaute sugerido para as notas dela. {{count}} pastas deste caderno declaram um, cada um mostrado abaixo; o servidor nunca valida uma nota contra eles.",
     "noTemplates": "Nenhuma pasta deste caderno declara um Modelo de nota.",
@@ -217,6 +248,16 @@
     "saving": "Salvando…",
     "nameTaken": "Já existe uma pasta chamada “{{name}}” neste nível. Nada foi alterado."
   },
+  "notebookRename": {
+    "short": "Renomear",
+    "open": "Renomear este caderno",
+    "title": "Renomear o caderno",
+    "name": "Nome",
+    "explain": "O caderno mantém a Orientação, as pastas, os Modelos de nota e todas as notas, e todo link continua funcionando.",
+    "save": "Salvar",
+    "saving": "Salvando…",
+    "nameTaken": "Você já tem um caderno chamado “{{name}}”. Nada foi alterado."
+  },
   "note": {
     "propertyTrue": "Sim",
     "propertyFalse": "Não",
@@ -247,6 +288,10 @@
     "attachmentDownload": "Baixar",
     "changedElsewhere": "Esta nota mudou desde que você a abriu, e o que está na tela é a versão atual.",
     "changedElsewhereDismiss": "Entendi",
+    "searchHighlight_zero": "A pesquisa achou {{terms}} no que esta nota guarda, fora do texto desenhado aqui.",
+    "searchHighlight_one": "Destacando {{count}} ocorrência de {{terms}} da pesquisa.",
+    "searchHighlight_other": "Destacando {{count}} ocorrências de {{terms}} da pesquisa.",
+    "searchHighlightClear": "Limpar",
     "tableRows_one": "{{count}} linha",
     "tableRows_other": "{{count}} linhas",
     "tableTotal": "Total",
@@ -268,9 +313,13 @@
     "contentsHeadings": "Sumário",
     "contentsFigures": "Figuras",
     "contentsTables": "Tabelas",
+    "contentsListings": "Códigos",
+    "contentsEquations": "Equações",
     "contentsAttachments": "Anexos",
     "figureNumber": "Figura {{number}}",
-    "tableNumber": "Tabela {{number}}"
+    "tableNumber": "Tabela {{number}}",
+    "listingNumber": "Código {{number}}",
+    "equationNumber": "Equação {{number}}"
   },
   "print": {
     "short": "Gerar PDF",
@@ -371,6 +420,8 @@
       "headings": "Títulos",
       "figures": "Figuras",
       "tables": "Tabelas",
+      "listings": "Códigos",
+      "equations": "Equações",
       "attachments": "Anexos"
     },
     "contentsDepth": "Níveis de títulos",
@@ -704,6 +755,7 @@
     "empty": "Esta tabela ainda não tem linhas.",
     "pages": "Páginas da tabela",
     "showing": "{{first}}–{{last}} de {{total}}",
+    "showingOpen": "{{first}}–{{last}}",
     "previous": "Anterior",
     "next": "Próxima",
     "true": "Sim",
@@ -732,7 +784,38 @@
     },
     "shownBy_one": "Aparece em {{count}} nota",
     "shownBy_other": "Aparece em {{count}} notas",
-    "shownByNone": "Nenhuma nota mostra esta tabela."
+    "shownByNone": "Nenhuma nota mostra esta tabela.",
+    "import": {
+      "action": "Importar",
+      "title": "Importar linhas",
+      "lead": "Escolha um arquivo cujo cabeçalho tenha os nomes das colunas de “{{table}}”. Cada linha é conferida com a tabela antes de qualquer gravação, e você confirma antes de importar.",
+      "formats": "CSV, TSV, Excel (.xlsx), JSON (uma lista de objetos) ou XML (uma raiz com registros repetidos). O arquivo fica nos anexos do caderno.",
+      "modeLabel": "Linhas cuja chave a tabela já tem",
+      "mode": {
+        "insert": "Recusar",
+        "upsert": "Atualizar"
+      },
+      "purpose": "Linhas importadas para a tabela “{{table}}”",
+      "preparing": "Lendo o arquivo… {{percent}}",
+      "checking": "Conferindo cada linha com a tabela…",
+      "checked_one": "{{rows}} linha cabe na tabela: {{inserting}} nova, {{updating}} atualizada.",
+      "checked_other": "{{rows}} linhas cabem na tabela: {{inserting}} novas, {{updating}} atualizadas.",
+      "source": "De {{file}}, planilha {{sheet}}.",
+      "confirm_one": "Importar {{rows}} linha",
+      "confirm_other": "Importar {{rows}} linhas",
+      "importing_one": "Importando {{rows}} linha…",
+      "importing_other": "Importando {{rows}} linhas…",
+      "done": "Importado: {{inserted}} linhas novas, {{updated}} atualizadas.",
+      "failed": "Nada foi importado.",
+      "unchanged": "A tabela continua como estava.",
+      "pickAgain": "Escolher outro arquivo",
+      "checkAgain": "Conferir de novo",
+      "refusal": {
+        "OLD_EXCEL": "Um arquivo antigo do Excel (.xls) não é lido: salve como .xlsx e escolha de novo.",
+        "UNKNOWN_TYPE": "As linhas são importadas de um arquivo CSV, TSV, Excel (.xlsx), JSON ou XML.",
+        "EMPTY": "O arquivo está vazio."
+      }
+    }
   },
   "dashboards": {
     "heading": "Painéis",
@@ -779,6 +862,7 @@
     "summary": "Grafo do caderno: {{notes}} notas, {{folders}} pastas, {{files}} anexos, {{tables}} tabelas, {{dashboards}} painéis",
     "activity": {
       "reading": "está lendo {{target}}",
+      "as": "{{client}} como {{profile}}",
       "writing": "está gravando {{target}}",
       "aNote": "uma nota",
       "newNote": "uma nova nota",
@@ -967,7 +1051,15 @@
     "what": {
       "heading": "O que é isto",
       "body": "O MemorySmith é onde você e seus agentes de IA constroem conhecimento juntos. Um caderno tem pastas, uma pasta tem notas em Markdown, e as mesmas notas são lidas e escritas pelos dois lados: por você, nesta interface, e pelo agente, pelo conector. Nada fica preso aqui dentro: cada nota continua sendo texto puro e guarda todo o seu histórico, e cada caderno pode ser exportado por inteiro a qualquer momento.",
-      "guidance": "O que torna um caderno daqui diferente é que ele diz como quer ser escrito. A Orientação declara para que o caderno serve e como escrever nele; cada pasta carrega uma descrição e um Modelo de nota. Um agente lê os dois antes de escrever a primeira linha, e é isso que mantém um caderno coerente depois de cem notas, em vez de virar uma pasta de arquivos soltos."
+      "guidance": "O que torna um caderno daqui diferente é que ele diz como quer ser escrito. A Orientação declara para que o caderno serve e como escrever nele; cada pasta carrega uma descrição e um Modelo de nota. Um assistente lê os dois antes de escrever a primeira linha, e o MemorySmith recusa a escrita feita sem eles, e é isso que mantém um caderno coerente depois de cem notas, em vez de virar uma pasta de arquivos soltos."
+    },
+    "levers": {
+      "heading": "Como um assistente trabalha num caderno",
+      "body": "Um assistente escreve nos seus cadernos sob duas alavancas: uma que o MemorySmith segura e outra que você escreve.",
+      "sessions": "As <b>sessões de trabalho</b> são a alavanca que o MemorySmith segura. Um assistente só escreve dentro de uma sessão, que ele abre com a sua intenção: o tipo de trabalho que vai fazer, e em quais cadernos. Cada tipo de trabalho libera as suas operações, e uma operação só roda depois que o assistente leu aquilo de que ela depende: o método da tarefa, o contexto do caderno, o Modelo de nota da pasta em que escreve. Uma escrita fora do plano, ou antes das suas leituras, é recusada, e nada é gravado. Ler não precisa de sessão.",
+      "closing": "Uma sessão termina com o seu resultado e os passos que ficaram pendentes; a que fica aberta duas horas sem nenhuma chamada é registrada como abandonada. A aba <b>Sessões de trabalho</b> da visão geral do caderno mostra cada uma: as intenções, os passos feitos e pendentes, o que executou e como terminou.",
+      "profiles": "Os <b>perfis de agente</b> são a alavanca que você escreve. Um caderno pode declarar os papéis que um assistente assume nele, como Smith, um auditor financeiro, ou Alfred, que mantém as pastas em ordem, cada um com o seu papel, o que conhece, como se comporta e onde para. A Orientação vale para todos os perfis, e um perfil acrescenta o que é do seu papel. Uma sessão trabalha como um perfil: o único é assumido sozinho e, havendo vários, o assistente escolhe um. O que ele escreve diz isso, ao lado da pessoa que o conectou: Claude como Smith.",
+      "taught": "Um perfil é ensinado, não imposto: o assistente recebe a definição quando a sessão abre, e o que a sessão permite continua sendo o seu plano."
     },
     "interface": {
       "heading": "O que você encontra aqui",
@@ -984,6 +1076,10 @@
         "term": "Orientação e Modelos de nota",
         "definition": "Podem ser lidos em telas próprias, então você vê as regras que um agente está seguindo antes de ler o que ele escreveu."
       },
+      "profiles": {
+        "term": "Perfis de agente",
+        "definition": "No contexto do caderno, os papéis que um assistente assume nele: cada um com o nome, uma descrição e a definição, declarados e alterados por quem administra o caderno."
+      },
       "files": {
         "term": "Arquivos",
         "definition": "Cada caderno guarda fotos, PDFs, gravações e planilhas, que uma nota mostra pelo nome. A tela de arquivos do caderno lista todos, com o tamanho e onde cada um aparece."
@@ -999,6 +1095,10 @@
       "model": {
         "term": "Modelo de caderno",
         "definition": "Um caderno declarado como modelo cria outros a partir dele, como está, com os parâmetros preenchidos. O histórico lista cada mudança, e ele pode ser publicado na comunidade; para guardar um estado dele, exporte o caderno. Os Modelos, no menu do topo, listam todos e criam um novo."
+      },
+      "sessions": {
+        "term": "Sessões de trabalho",
+        "definition": "A aba Sessões de trabalho da visão geral do caderno lista as sessões em que assistentes trabalharam nele, as mais recentes primeiro: quem, como qual perfil, o que cada uma declarou, os passos feitos e pendentes, e como terminou."
       },
       "graph": {
         "term": "Grafo",
@@ -1018,7 +1118,7 @@
       },
       "transfers": {
         "term": "Transferências",
-        "definition": "Exportar um caderno, ou importar um, pelas Transferências no menu; o sino no topo avisa quando uma está em andamento. O que sai é um arquivo .notebook com o caderno — as notas em Markdown, as pastas, a Orientação, os Modelos de nota, as tabelas, os painéis e o Modelo de caderno, e o histórico e os arquivos quando você escolhe — e é esse arquivo que a importação lê."
+        "definition": "Exportar um caderno, ou importar um, pelas Transferências no menu; o sino no topo avisa quando uma está em andamento. O que sai é um arquivo .notebook com o caderno — as notas em Markdown, as pastas, a Orientação, os perfis de agente, os Modelos de nota, as tabelas, os painéis e o Modelo de caderno, e o histórico e os arquivos quando você escolhe — e é esse arquivo que a importação lê."
       }
     },
     "connector": {
@@ -1056,6 +1156,7 @@
       "one": "“Crie um caderno no MemorySmith para minhas notas de leitura, com as pastas que fizerem sentido, e escreva a Orientação dele.”",
       "two": "“Leia meu caderno e me diga o que está faltando nele.”",
       "three": "“Escreva uma nota sobre o que acabamos de conversar, na pasta certa.”",
+      "four": "“No meu caderno de finanças, crie o perfil de agente Smith, um auditor financeiro que lê os lançamentos do mês e escreve um parecer sobre cada mês.”",
       "skills": "O conector carrega métodos escritos para as tarefas que mais dão errado — desenhar um caderno do zero, escrever uma nota que este produto consegue ler — e um bom assistente os lê antes de começar. Você vai vê-lo fazer isso."
     },
     "files": {
@@ -1176,6 +1277,7 @@
     "short": "Histórico",
     "failed": "Não foi possível ler o histórico.",
     "aPerson": "Pela interface",
+    "agentAs": "{{agent}} como {{profile}}",
     "noMessage": "Nenhuma linha foi deixada sobre esta mudança.",
     "kind": {
       "NoteCreated": "Criada",
@@ -1561,8 +1663,11 @@
       "NotebookCreated": "Caderno criado",
       "NotebookRenamed": "Caderno renomeado",
       "NotebookStyled": "Estilo do caderno definido",
+      "NotebookTagged": "Tags do caderno definidas",
       "GuidanceUpdated": "Orientação escrita",
       "GuidanceDeleted": "Orientação excluída",
+      "AgentProfileUpdated": "Perfil de agente escrito",
+      "AgentProfileDeleted": "Perfil de agente excluído",
       "FolderAdded": "Pasta adicionada",
       "FolderRenamed": "Pasta renomeada",
       "FolderDescribed": "Pasta descrita",
@@ -1594,7 +1699,8 @@
     "folderNotes_other": "{{count}} notas",
     "untitledNote": "Uma nota sem nome",
     "kindFolder": "Pasta",
-    "kindNote": "Nota"
+    "kindNote": "Nota",
+    "kindAgentProfile": "Perfil de agente"
   },
   "newNotebook": {
     "open": "Novo caderno",
@@ -1644,6 +1750,7 @@
     "historyHint": "Cada mudança deste modelo, da mais recente para a mais antiga, e a linha que o autor deixou."
   },
   "globalSearch": {
+    "clear": "Limpar a pesquisa",
     "placeholder": "Encontre cadernos, modelos e modelos da comunidade…",
     "groups": {
       "notes": "Em {{notebook}}",
@@ -1697,12 +1804,16 @@
     "orphansShort": "Órfãs",
     "historyShort": "Histórico",
     "historyTitle": "Histórico",
-    "orphansHint": "Notas para as quais nenhuma outra nota aponta."
+    "orphansHint": "Notas para as quais nenhuma outra nota aponta.",
+    "sessionsTitle": "Sessões de trabalho",
+    "sessionsShort": "Sessões",
+    "sessionsHint": "O que cada agente declarou antes de escrever aqui, os passos que fez e os que deixou, e como terminou."
   },
   "noteAuthor": {
     "you": "você",
     "person": "uma pessoa",
-    "agent": "agente {{name}}"
+    "agent": "agente {{name}}",
+    "agentAs": "agente {{name}} como {{profile}}"
   },
   "folderTable": {
     "property": "Propriedade",
@@ -1723,5 +1834,211 @@
       "by": "De quem é"
     },
     "yours": "Seu"
+  },
+  "workSessions": {
+    "label": "Sessão de trabalho",
+    "failed": "Não foi possível ler as sessões de trabalho.",
+    "none": "Nenhum agente trabalhou neste caderno em uma sessão de trabalho ainda.",
+    "who": "{{agent}} por {{person}}",
+    "whoAs": "{{agent}} como {{profile}} por {{person}}",
+    "asProfile": "como {{profile}}",
+    "steps_one": "{{done}} de {{count}} passo feito",
+    "steps_other": "{{done}} de {{count}} passos feitos",
+    "stepDone": "Feito: ",
+    "stepPending": "Pendente: ",
+    "ran": "Executou: {{operations}}",
+    "ranNothing": "Não executou nada",
+    "state": {
+      "open": "Aberta",
+      "done": "Concluída",
+      "partial": "Parcial",
+      "given-up": "Desistida",
+      "abandoned": "Abandonada"
+    },
+    "kind": {
+      "design-notebook": "Desenhar o caderno",
+      "write-notes": "Escrever notas",
+      "keep-files": "Guardar arquivos",
+      "keep-tables": "Manter tabelas",
+      "build-dashboards": "Montar painéis",
+      "derive-model": "Derivar um modelo de caderno"
+    },
+    "step": {
+      "read-skill": "Ler a skill {{skill}}",
+      "read-context": "Ler o contexto do caderno",
+      "read-profile": "Ler o perfil de agente {{profile}}",
+      "upload": "Enviar o arquivo",
+      "finish": "Concluir o envio",
+      "reference": "Escrever a nota que mostra o arquivo"
+    },
+    "write": {
+      "design-notebook": "Dar forma ao caderno",
+      "write-notes": "Escrever as notas",
+      "keep-files": "Guardar o arquivo",
+      "keep-tables": "Escrever as tabelas",
+      "build-dashboards": "Escrever o painel",
+      "derive-model": "Declarar, publicar ou retirar o modelo de caderno"
+    }
+  },
+  "agentProfiles": {
+    "title": "Perfis de agente",
+    "intro": "Os papéis que um assistente assume neste caderno. A Orientação vale para todos eles; cada perfil acrescenta o seu papel, o que conhece, como se comporta e onde para. Uma sessão de trabalho diz o perfil em que trabalha: o único é assumido sozinho e, havendo vários, o assistente escolhe.",
+    "empty": "Este caderno ainda não declara nenhum perfil de agente.",
+    "new": "Novo perfil de agente",
+    "name": "Nome",
+    "nameHint": "Uma palavra: uma letra, depois letras, dígitos ou hífens. O nome não muda depois.",
+    "description": "Descrição",
+    "definition": "Definição",
+    "save": "Salvar",
+    "cancel": "Cancelar",
+    "edit": "Editar",
+    "delete": "Excluir",
+    "deleteAsk": "Excluir o perfil de agente {{name}}?",
+    "deleteConsequence": "O que foi escrito com ele guarda o seu nome no histórico.",
+    "keep": "Manter",
+    "deleteForGood": "Excluir de vez",
+    "invalidName": "O nome é uma palavra: uma letra, depois letras, dígitos ou hífens.",
+    "taken": "Este caderno já declara um perfil chamado {{name}}.",
+    "limit": "Um caderno declara no máximo {{count}} perfis de agente.",
+    "conflictTitle": "Este perfil mudou enquanto você o editava.",
+    "conflictMessage": "Sua edição não foi salva e continua no formulário. Abaixo está o perfil como está salvo agora: salve o seu por cima dele, ou fique com o salvo e descarte o seu. O que foi escrito como ele mantém o histórico.",
+    "storedNow": "Salvo agora",
+    "saveOver": "Salvar o meu por cima",
+    "takeStored": "Ficar com o salvo",
+    "parts": {
+      "role": "Papel",
+      "knowledge": "Contexto de conhecimento",
+      "behavior": "Restrições de comportamento",
+      "limits": "Limites"
+    }
+  },
+  "tags": {
+    "menu": "Tags",
+    "title": "Tags",
+    "label": "Tags",
+    "notebook": "Tags do caderno",
+    "notebookHint": "Todos que acessam este caderno veem. Uma palavra, ou chave:valor como semestre:1.",
+    "notebookReadOnly": "Quem administra este caderno escreve as tags dele.",
+    "noneOfItsOwn": "Ele não tem nenhuma.",
+    "personal": "Minhas tags",
+    "personalHint": "Só você vê estas, neste caderno.",
+    "model": "Tags do modelo",
+    "modelReadOnly": "Quem publicou este modelo escreve as tags dele.",
+    "personalModelHint": "Só você vê estas, neste modelo.",
+    "placeholder": "Digite uma tag e tecle Enter",
+    "remove": "Remover {{tag}}",
+    "save": "Salvar",
+    "saving": "Salvando…",
+    "filter": "Tags",
+    "filterPlaceholder": "Filtrar por tag…",
+    "filterWritten": "Filtrar por “{{tag}}”",
+    "noneYet": "Nenhum caderno tem tag ainda. Dê uma pelo ⋯ do card, em Tags.",
+    "clearFilters": "Limpar",
+    "match": "Quais tags",
+    "matchAll": "Todas as tags",
+    "matchAny": "Qualquer tag",
+    "noMatchAny": "Nenhum caderno tem alguma destas tags: {{tags}}.",
+    "noModelMatch": "Nenhum modelo tem {{tags}}.",
+    "noModelMatchAny": "Nenhum modelo tem alguma destas tags: {{tags}}.",
+    "filterRefused": "Isso não é uma tag: uma palavra, chave:valor, ou chave: sozinha.",
+    "noMatch": "Nenhum caderno tem {{tags}}.",
+    "refusal": {
+      "empty": "Digite uma tag.",
+      "too-long": "Uma tag tem no máximo {{max}} caracteres.",
+      "colons": "Uma tag tem no máximo um dois-pontos: chave:valor.",
+      "no-key": "Escreva a chave antes dos dois-pontos.",
+      "no-value": "Escreva o valor depois dos dois-pontos.",
+      "character": "Uma tag não leva vírgula.",
+      "too-many": "Um caderno tem no máximo {{max}} tags de cada tipo."
+    }
+  },
+  "chipSelect": {
+    "chosen": "{{label}} escolhidos",
+    "remove": "Tirar {{value}}",
+    "open": "Mostrar as opções de {{label}}",
+    "close": "Esconder as opções de {{label}}",
+    "nothing": "Nada com esse nome."
+  },
+  "audit": {
+    "allNotebooks": "Todos os cadernos",
+    "allKinds": "Todos os tipos",
+    "order": "Ordem",
+    "newestFirst": "Mais recentes primeiro",
+    "oldestFirst": "Mais antigos primeiro",
+    "help": "Tudo o que aconteceu nos cadernos que você alcança, do mais recente ao mais antigo: mudanças, as sessões de trabalho do conector e o que os agentes leram e buscaram. Filtre por período, caderno, tipo, quem fez, perfil de agente ou sessão; o endereço guarda os filtros, então uma visão pode ser compartilhada. Sem período, mostra os últimos 90 dias; as leituras dos agentes ficam guardadas por 90 dias.",
+    "failed": "Não foi possível ler a auditoria.",
+    "none": "Nada aconteceu nos últimos 90 dias nos cadernos que você alcança.",
+    "noMatch": "Nada corresponde a estes filtros.",
+    "lines": "Auditoria",
+    "open": "abrir",
+    "deletedNotebook": "(excluído)",
+    "sharedNotebook": "(compartilhado com você)",
+    "byPerson": "por {{person}}",
+    "byAgent": "por {{agent}} para {{person}}",
+    "byAgentAs": "por {{agent}} como <profile>{{profile}}</profile> para {{person}}",
+    "session": "sessão …{{session}}",
+    "onlySession": "Mostrar só esta sessão",
+    "columns": {
+      "what": "O que aconteceu",
+      "notebook": "Caderno",
+      "when": "Quando",
+      "who": "Quem"
+    },
+    "onlyProfile": "Mostrar só este perfil",
+    "narrowed": "Filtrado a partir de uma linha",
+    "otherPerson": "Outra pessoa (…{{id}})",
+    "filters": "Filtros da auditoria",
+    "from": "De",
+    "to": "Até",
+    "who": "Quem",
+    "anyone": "Qualquer um",
+    "connector": "Conector {{agent}}",
+    "profile": "Perfil de agente",
+    "sessionField": "Sessão de trabalho",
+    "notebooks": "Cadernos",
+    "kinds": "Tipos",
+    "clear": "Limpar",
+    "apply": "Filtrar",
+    "group": {
+      "notes-created": "Notas criadas",
+      "notes-changed": "Notas alteradas",
+      "notes-moved": "Notas movidas",
+      "notes-deleted": "Notas excluídas",
+      "notebooks": "Cadernos",
+      "shares": "Compartilhamentos",
+      "folders": "Pastas",
+      "guidance": "Orientação e Modelos de nota",
+      "profiles": "Perfis de agente",
+      "tables": "Tabelas",
+      "files": "Arquivos",
+      "dashboards": "Painéis",
+      "sessions": "Sessões de trabalho",
+      "reads": "Leituras de agentes",
+      "searches": "Buscas de agentes"
+    },
+    "kind": {
+      "NotebookDeleted": "Caderno excluído",
+      "NotebookRestored": "Caderno restaurado",
+      "NotebookPurged": "Caderno destruído",
+      "NotePurged": "Nota destruída",
+      "GuidancePurged": "Orientação destruída",
+      "TemplatePurged": "Modelo de nota destruído",
+      "AgentProfilePurged": "Perfil de agente destruído",
+      "NotebookRoleLimitSet": "Limite de papel definido",
+      "NotebookRoleLimitCleared": "Limite de papel removido",
+      "NotebookShared": "Caderno compartilhado",
+      "NotebookShareAccepted": "Compartilhamento aceito",
+      "NotebookShareRejected": "Compartilhamento recusado",
+      "NotebookShareRevoked": "Compartilhamento revogado",
+      "NotebookShareLeft": "Compartilhamento abandonado",
+      "NotebookShareProfileChanged": "Acesso do compartilhamento alterado",
+      "NotebookShareIncreaseAccepted": "Mais acesso aceito",
+      "NotebookShareIncreaseRejected": "Mais acesso recusado",
+      "WorkSessionStarted": "Sessão de trabalho iniciada",
+      "WorkIntentAdded": "Intenção declarada",
+      "WorkSessionFinished": "Sessão de trabalho encerrada",
+      "AgentRead": "Leitura de um agente",
+      "AgentSearch": "Busca de um agente"
+    }
   }
 }

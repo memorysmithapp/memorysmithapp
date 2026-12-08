@@ -38,6 +38,7 @@ import {
   survivesTheNotebook,
   type AuditTrail,
   type ClosedTrails,
+  type NotebookRegistry,
 } from '../../domain/index.js';
 
 type Item = Record<string, unknown>;
@@ -68,13 +69,22 @@ export const closedKeyOf = (
   SK: 'CLOSED',
 });
 
+/** Where the notebooks a subscription ever had are listed (#602). */
+export const notebookRegistryKeyOf = (
+  subscriptionId: string,
+  notebookId: string,
+): { PK: string; SK: string } => ({
+  PK: `S#${subscriptionId}#NOTEBOOKLIFE`,
+  SK: `NOTEBOOK#${notebookId}`,
+});
+
 /** How many times a batch is offered again what the table handed back unwritten. */
 const UNPROCESSED_ATTEMPTS = 5;
 
 const wait = (milliseconds: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-export class DynamoAuditTrail implements AuditTrail {
+export class DynamoAuditTrail implements AuditTrail, NotebookRegistry {
   constructor(
     private readonly db: DynamoDBDocumentClient,
     private readonly tableName: string,
@@ -111,7 +121,44 @@ export class DynamoAuditTrail implements AuditTrail {
   }
 
   private putRequestsOf(chunk: AuditEvent[]) {
-    return chunk.map((event) => ({
+    return [...chunk.map((event) => this.entryOf(event)), ...this.registryOf(chunk)];
+  }
+
+  /**
+   * Every notebook the subscription ever had, one item each, written with each
+   * entry of its life (#602): the Audit page finds a deleted notebook here, its
+   * life kept by RN-AUD-011, as no listing of Knowledge holds it any more. The
+   * item is written again whole by every such entry, its last name in it.
+   */
+  private registryOf(chunk: AuditEvent[]) {
+    const latest = new Map<string, AuditEvent>();
+    for (const event of chunk) {
+      const notebookId = notebookOf(event);
+      // Only an entry that names the notebook writes it, so its name is never lost.
+      if (
+        !notebookId ||
+        event.subject !== 'NOTEBOOK' ||
+        typeof event.payload['name'] !== 'string'
+      ) {
+        continue;
+      }
+      latest.set(`${event.subscriptionId.value}#${notebookId}`, event);
+    }
+    return [...latest.values()].map((event) => ({
+      PutRequest: {
+        Item: {
+          ...notebookRegistryKeyOf(event.subscriptionId.value, notebookOf(event) ?? ''),
+          entity: 'AUDIT_NOTEBOOK',
+          notebookId: notebookOf(event),
+          name: event.payload['name'],
+          at: event.occurredAt.toISOString(),
+        },
+      },
+    }));
+  }
+
+  private entryOf(event: AuditEvent) {
+    return {
       PutRequest: {
         Item: {
           PK: partitionOf(event),
@@ -137,7 +184,34 @@ export class DynamoAuditTrail implements AuditTrail {
             : {}),
         },
       },
-    }));
+    };
+  }
+
+  /** The notebooks the subscription ever had, with the name each had last (#602). */
+  async notebooksEver(): Promise<Array<{ notebookId: string; name: string | null }>> {
+    if (!this.subscriptionId) throw new Error('Reading the trail requires a subscription');
+    const found: Array<{ notebookId: string; name: string | null }> = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const page = await this.db.send(
+        new QueryCommand({
+          TableName: this.tableName,
+          KeyConditionExpression: 'PK = :pk',
+          ExpressionAttributeValues: {
+            ':pk': notebookRegistryKeyOf(this.subscriptionId.value, '').PK,
+          },
+          ...(start ? { ExclusiveStartKey: start } : {}),
+        }),
+      );
+      for (const item of (page.Items ?? []) as Item[]) {
+        found.push({
+          notebookId: String(item['notebookId']),
+          name: typeof item['name'] === 'string' ? item['name'] : null,
+        });
+      }
+      start = page.LastEvaluatedKey;
+    } while (start);
+    return found;
   }
 
   async timelineOf(subject: EventSubject, subjectId: string): Promise<AuditEvent[]> {
@@ -203,6 +277,8 @@ function parse(item: Item): AuditEvent {
     userId: string;
     agent: { clientId: string; clientName: string } | null;
     at: string;
+    workSession?: string;
+    agentProfile?: string;
   };
   const at = need(Instant.fromISO(authorshipRaw.at));
   const user = need(UserId.create(authorshipRaw.userId));
@@ -211,7 +287,7 @@ function parse(item: Item): AuditEvent {
         user,
         need(AgentIdentity.create(authorshipRaw.agent.clientId, authorshipRaw.agent.clientName)),
         at,
-      )
+      ).inWorkSession(authorshipRaw.workSession ?? null, authorshipRaw.agentProfile ?? null)
     : Authorship.byHuman(user, at);
 
   const refRaw = item['contentRef'] as {
@@ -252,7 +328,7 @@ function parse(item: Item): AuditEvent {
  * answers whether a trail was closed, and closing it erases everything of a
  * notebook but its life (RN-AUD-011).
  */
-export class InMemoryAuditTrail implements AuditTrail, ClosedTrails {
+export class InMemoryAuditTrail implements AuditTrail, ClosedTrails, NotebookRegistry {
   private readonly events: AuditEvent[] = [];
   private readonly closed = new Set<string>();
 
@@ -293,6 +369,20 @@ export class InMemoryAuditTrail implements AuditTrail, ClosedTrails {
       .filter((event) => !from || !event.occurredAt.isBefore(from))
       .filter((event) => !to || event.occurredAt.isAtOrBefore(to))
       .sort((left, right) => right.occurredAt.epochMillis - left.occurredAt.epochMillis);
+  }
+
+  async notebooksEver(
+    subscriptionId?: SubscriptionId,
+  ): Promise<Array<{ notebookId: string; name: string | null }>> {
+    const names = new Map<string, string | null>();
+    for (const event of this.events) {
+      if (subscriptionId && event.subscriptionId.value !== subscriptionId.value) continue;
+      const notebookId = notebookOf(event);
+      if (!notebookId || event.subject !== 'NOTEBOOK' || !survivesTheNotebook(event.type)) continue;
+      const name = event.payload['name'];
+      names.set(notebookId, typeof name === 'string' ? name : (names.get(notebookId) ?? null));
+    }
+    return [...names].map(([notebookId, name]) => ({ notebookId, name }));
   }
 
   get all(): AuditEvent[] {

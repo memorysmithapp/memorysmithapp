@@ -30,6 +30,8 @@ export const META = 'META';
 export const AGGREGATE_RANGE_START = 'FOLDER#';
 /** Upper bound: META itself, inclusive. */
 export const AGGREGATE_RANGE_END = META;
+/** The sort key prefix of the agent profiles of a notebook (#586). */
+export const AGENT_PROFILE_PREFIX = 'PROFILE#';
 /** The sort key prefix of the counters of one notebook, in `S#{s}#NOTEBOOKS`. */
 export const NOTEBOOK_USAGE_PREFIX = 'NBUSAGE#';
 
@@ -100,6 +102,42 @@ export class KnowledgeKeys {
    * A Dashboard of the notebook (#368) and the guard of its name, after `META`
    * like a table, so the tree never reads them.
    */
+  /**
+   * The Work sessions of the subscription (#577), in a partition of their own:
+   * each session under `SESSION#`, and under `NOTEBOOK#{v}#SESSION#` a pointer
+   * from every notebook it touches, so a notebook lists its sessions with one
+   * Query and a session of a notebook another subscription holds stays here.
+   */
+  /**
+   * The personal tags of one person (#601), in a partition of their own in
+   * the person's subscription: one item per notebook they tagged, under
+   * `NOTEBOOK#{v}`, and one per model of the community they tagged, under
+   * `MODEL#{publicId}` (#653), so each listing is one Query on its prefix.
+   */
+  personalTags(userId: string): string {
+    return `S#${this.subscriptionId.value}#PTAGS#${userId}`;
+  }
+
+  personalTagsOf(notebookId: string): string {
+    return `NOTEBOOK#${notebookId}`;
+  }
+
+  personalTagsOfModel(publicId: string): string {
+    return `MODEL#${publicId}`;
+  }
+
+  work(): string {
+    return `S#${this.subscriptionId.value}#WORK`;
+  }
+
+  workSession(sessionId: string): string {
+    return `SESSION#${sessionId}`;
+  }
+
+  workPointer(notebookId: string, sessionId: string): string {
+    return `NOTEBOOK#${notebookId}#SESSION#${sessionId}`;
+  }
+
   dashboard(dashboardId: { value: string } | string): string {
     return `DASH#${typeof dashboardId === 'string' ? dashboardId : dashboardId.value}`;
   }
@@ -141,6 +179,16 @@ export class KnowledgeKeys {
   /** The Guidance of the notebook: one notebook, one key, at most one item. */
   guidance(): string {
     return 'GUIDANCE';
+  }
+
+  /**
+   * An agent profile of the notebook (#586, RN-KNW-105), keyed by its name in
+   * lower case, so two profiles never share one whatever their case. It sorts
+   * after `META`, outside the range that loads the aggregate: the tree never
+   * reads the profiles, and a Query on the prefix lists them.
+   */
+  agentProfile(name: string): string {
+    return `${AGENT_PROFILE_PREFIX}${name.trim().toLowerCase()}`;
   }
 
   limit(userId: string): string {

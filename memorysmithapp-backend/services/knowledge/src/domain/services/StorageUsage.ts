@@ -275,10 +275,12 @@ export function usageChangeOf(event: UsageEvent): UsageChange {
 
     case 'GuidanceUpdated':
     case 'TemplateUpdated':
+    case 'AgentProfileUpdated':
       return {
         subscription: {
           otherBytes: bytes,
-          revisions: 1,
+          // A profile that took only a new description wrote no revision (#586).
+          revisions: event.payload['revised'] === false ? 0 : 1,
           ...(event.payload['created'] === true ? { otherCount: 1 } : {}),
         },
         notebooks: one(notebookId, { bytes }),
@@ -287,6 +289,7 @@ export function usageChangeOf(event: UsageEvent): UsageChange {
 
     case 'GuidanceDeleted':
     case 'TemplateDeleted':
+    case 'AgentProfileDeleted':
       return {
         subscription: { otherCount: -1, otherBytes: bytes },
         notebooks: one(notebookId, { bytes }),
@@ -294,7 +297,8 @@ export function usageChangeOf(event: UsageEvent): UsageChange {
       };
 
     case 'GuidancePurged':
-    case 'TemplatePurged': {
+    case 'TemplatePurged':
+    case 'AgentProfilePurged': {
       const revisions = -count(event.payload['revisions']);
       if (!wasLive(event)) {
         return { subscription: { revisions }, notebooks: [], forget: null };

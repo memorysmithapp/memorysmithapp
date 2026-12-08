@@ -128,7 +128,9 @@ export function registerTableRoutes<R extends TableRequest>(
 ): void {
   const notebookOf = (c: Context): Result<NotebookId, DomainError> =>
     NotebookId.create(c.req.param('v') ?? '');
-  const tableOf = (c: Context): string => decodeURIComponent(c.req.param('t') ?? '');
+  // The router already decoded the path: decoding it again reads a name holding
+  // % as another one, or throws (#617).
+  const tableOf = (c: Context): string => c.req.param('t') ?? '';
 
   app.get('/notebooks/:v/tables', async (c) => {
     const request = c.get('knowledge');

@@ -48,6 +48,7 @@ import { RowsSkeleton } from '../../shared/components/skeletons';
 import { PageHeading } from '../../shared/components/PageHeading';
 import { ListPager, useListPage } from '../../shared/components/ListPager';
 import { Button, ButtonLink } from '../../shared/components/Button';
+import { SelectMenu } from '../../shared/components/SelectMenu';
 
 type Filter = 'all' | 'export' | 'import' | 'agent';
 
@@ -378,17 +379,12 @@ function TransferRow({
           ) : (
             <div className="transfer-field">
               <label htmlFor={`link-${transfer.transferId}`}>{t('transfers.linkLabel')}</label>
-              <select
+              <SelectMenu
                 id={`link-${transfer.transferId}`}
                 value={target}
-                onChange={(event) => setTarget(event.target.value)}
-              >
-                {writable.map((notebook) => (
-                  <option key={notebook.id} value={notebook.id}>
-                    {notebook.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setTarget}
+                options={writable.map((notebook) => ({ value: notebook.id, label: notebook.name }))}
+              />
             </div>
           )}
           <div className="transfers-confirm-actions">

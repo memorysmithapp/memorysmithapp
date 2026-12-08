@@ -46,6 +46,7 @@ export function notebookToSummary(notebook: Notebook, role: Role): NotebookSumma
     // "updated" includes the notes the relay saw change (#546).
     updatedAt: notebook.lastChangedAt.toISOString(),
     effectiveRole: role.name,
+    tags: [...notebook.tags],
   };
 }
 

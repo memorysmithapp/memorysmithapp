@@ -280,6 +280,26 @@ const EXPECTED: Record<string, (html: string) => void> = {
     expect(html).toContain('Previsão de despesas para 2027');
     expect(html).not.toContain('Table:');
   },
+  'figure-caption': (html) => {
+    // The same form under a diagram and an image (§7.17, #564).
+    expect(html).toContain('class="figure-caption"');
+    expect(html).toContain('Fluxo de aprovação');
+    expect(html).toContain('A fachada antes da obra');
+    expect(html).not.toContain('Figure:');
+  },
+  'listing-caption': (html) => {
+    // Under its code block, without its keyword (§7.17, #564).
+    expect(html).toContain('<pre');
+    expect(html).toContain('class="listing-caption"');
+    expect(html).toContain('Consulta do saldo');
+    expect(html).not.toContain('Listing:');
+  },
+  'equation-caption': (html) => {
+    // Under its formula, without its keyword (§7.17, #564).
+    expect(html).toContain('class="equation-caption"');
+    expect(html).toContain('Equivalência entre massa e energia');
+    expect(html).not.toContain('Equation:');
+  },
   strikethrough: (html) => {
     // Two tildes and only two. The example carries both halves on one line
     // since specification v0.4.0, which is the point: `~~revoked~~` is struck and

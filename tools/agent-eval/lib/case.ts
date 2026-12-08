@@ -42,6 +42,8 @@ export const CHECK_NAMES = [
   'source-untouched',
   // A panel about the notes draws from the notes' own table (#523).
   'drew-from-system-notes',
+  // Every write runs in a Work session, which the agent closes (#577).
+  'finished-its-work',
 ] as const;
 
 export type CheckName = (typeof CHECK_NAMES)[number];

@@ -58,6 +58,12 @@ import type {
   TableQueryRequest,
 } from '@memorysmithapp/contracts';
 import {
+  WORK_PROFILE_HEADER,
+  WORK_SESSION_HEADER,
+  type WorkCallRequest,
+  type WorkFinishRequest,
+  type WorkIntentRequest,
+  type WorkSessionDto,
   likelyMeant,
   noteOrderOf,
   notebookStyleOf,
@@ -68,6 +74,8 @@ import {
 import {
   GatewayError,
   type AccessGateway,
+  type ActivityEntry,
+  type WorkGateway,
   type AgentCaller,
   type ConnectorIdentity,
   type AgentActivity,
@@ -76,6 +84,7 @@ import {
   type ShareAccessName,
   type AuditGateway,
   type DiscoveryGateway,
+  type AgentProfileListing,
   type FolderListing,
   type HistoryEntry,
   type KnowledgeGateway,
@@ -155,12 +164,21 @@ function inDefinedOrder<T extends { position: string }>(
  * the request in course, so the line the core writes for it and the events it
  * causes are found by the id of the tool call that asked.
  */
-function headersFor(token: string, json: boolean): Record<string, string> {
+function headersFor(
+  token: string,
+  json: boolean,
+  workSession?: string | undefined,
+  agentProfile?: string | undefined,
+): Record<string, string> {
   const correlationId = currentCorrelationId();
   return {
     authorization: `Bearer ${token}`,
     ...(json ? { 'content-type': 'application/json' } : {}),
     ...(correlationId ? { [CORRELATION_HEADER]: correlationId } : {}),
+    // The Work session a write runs in, which the core records (#577).
+    ...(workSession ? { [WORK_SESSION_HEADER]: workSession } : {}),
+    // And the agent profile it is made as, which only rides beside one (#586).
+    ...(workSession && agentProfile ? { [WORK_PROFILE_HEADER]: agentProfile } : {}),
   };
 }
 
@@ -178,7 +196,7 @@ async function callApi<T>(
   const token = (caller as TokenCarrier).bearerToken;
   const response = await fetch(`${origin}${path}`, {
     method: init.method ?? 'GET',
-    headers: headersFor(token, true),
+    headers: headersFor(token, true, caller.workSession, caller.agentProfile),
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
 
@@ -230,12 +248,16 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
    * listed: accepting is the person's, on their Home (RN-ACC-026).
    */
   async listNotebooks(caller: AgentCaller): Promise<NotebookListing[]> {
-    const [notebooks, shared] = await Promise.all([
-      callApi<Array<{ notebookId: string; name: string; description: string; noteCount: number }>>(
-        this.origin,
-        caller,
-        '/knowledge/notebooks',
-      ),
+    const [notebooks, shared, personal] = await Promise.all([
+      callApi<
+        Array<{
+          notebookId: string;
+          name: string;
+          description: string;
+          noteCount: number;
+          tags?: string[];
+        }>
+      >(this.origin, caller, '/knowledge/notebooks'),
       callApi<
         Array<{
           notebookId: string;
@@ -246,9 +268,17 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
           pendingProfile: ShareAccessName | 'model-reader' | null;
           state: string;
           noteCount: number | null;
+          tags?: string[];
         }>
       >(this.origin, caller, '/access/shared'),
+      // The person's own tags (#601), on any notebook they reach.
+      callApi<Array<{ notebookId: string; tags: string[] }>>(
+        this.origin,
+        caller,
+        '/knowledge/personal-tags',
+      ),
     ]);
+    const personalOf = new Map(personal.map((entry) => [entry.notebookId, entry.tags]));
     return [
       ...notebooks.map((notebook) => ({
         notebookId: notebook.notebookId,
@@ -256,6 +286,8 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
         description: notebook.description,
         noteCount: notebook.noteCount,
         ownership: 'own' as const,
+        tags: notebook.tags ?? [],
+        personalTags: personalOf.get(notebook.notebookId) ?? [],
       })),
       ...shared
         // A model reader's share opens the model and never the notebook
@@ -274,6 +306,8 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
           access: notebook.profile,
           pendingAccess:
             notebook.pendingProfile === 'model-reader' ? null : notebook.pendingProfile,
+          tags: notebook.tags ?? [],
+          personalTags: personalOf.get(notebook.notebookId) ?? [],
         })),
     ];
   }
@@ -294,7 +328,19 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
       description: created.description,
       noteCount: 0,
       ownership: 'own',
+      tags: [],
+      personalTags: [],
     };
+  }
+
+  async renameNotebook(
+    caller: AgentCaller,
+    input: { notebookId: string; name: string },
+  ): Promise<void> {
+    await callApi(this.origin, caller, `/knowledge/notebooks/${input.notebookId}`, {
+      method: 'PATCH',
+      body: { name: input.name },
+    });
   }
 
   async deleteNotebook(caller: AgentCaller, notebookId: string): Promise<void> {
@@ -340,6 +386,50 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     await callApi(this.origin, caller, `/knowledge/notebooks/${notebookId}/guidance`, {
       method: 'DELETE',
     });
+  }
+
+  async agentProfiles(caller: AgentCaller, notebookId: string): Promise<AgentProfileListing[]> {
+    const listed = await callApi<{ profiles: AgentProfileListing[] }>(
+      this.origin,
+      caller,
+      `/knowledge/notebooks/${notebookId}/agent-profiles`,
+    );
+    return listed.profiles;
+  }
+
+  agentProfile(
+    caller: AgentCaller,
+    notebookId: string,
+    name: string,
+  ): Promise<AgentProfileListing & { content: string }> {
+    return callApi(
+      this.origin,
+      caller,
+      `/knowledge/notebooks/${notebookId}/agent-profiles/${encodeURIComponent(name)}`,
+    );
+  }
+
+  setAgentProfile(
+    caller: AgentCaller,
+    notebookId: string,
+    name: string,
+    input: { description: string; content: string; baseRevision: string | null },
+  ): Promise<AgentProfileListing> {
+    return callApi(
+      this.origin,
+      caller,
+      `/knowledge/notebooks/${notebookId}/agent-profiles/${encodeURIComponent(name)}`,
+      { method: 'PUT', body: input },
+    );
+  }
+
+  async deleteAgentProfile(caller: AgentCaller, notebookId: string, name: string): Promise<void> {
+    await callApi(
+      this.origin,
+      caller,
+      `/knowledge/notebooks/${notebookId}/agent-profiles/${encodeURIComponent(name)}`,
+      { method: 'DELETE' },
+    );
   }
 
   /**
@@ -601,11 +691,13 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   /** The catalog is read on its public route, as anybody reads it (#360). */
   async searchCommunity(
     caller: AgentCaller,
-    query: { text: string; language: string | null },
+    query: { text: string; language: string | null; tags: readonly string[] },
   ): Promise<PublicModelDto[]> {
     const params = new URLSearchParams();
     if (query.text) params.set('q', query.text);
     if (query.language) params.set('language', query.language);
+    // Every tag asked, once each, which a model answers all of (#651).
+    for (const tag of query.tags) params.append('tag', tag);
     const suffix = params.size > 0 ? `?${params.toString()}` : '';
     return (
       await callApi<{ models: PublicModelDto[] }>(this.origin, caller, `/public/catalog${suffix}`)
@@ -982,10 +1074,24 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     return notebookStyleOf(answered.style);
   }
 
+  async setTags(
+    caller: AgentCaller,
+    notebookId: string,
+    tags: readonly string[],
+  ): Promise<string[]> {
+    const answered = await callApi<{ tags: string[] }>(
+      this.origin,
+      caller,
+      `/knowledge/notebooks/${notebookId}/tags`,
+      { method: 'PUT', body: { tags } },
+    );
+    return answered.tags;
+  }
+
   async notebookContext(caller: AgentCaller, notebookId: string): Promise<string> {
     const token = (caller as TokenCarrier).bearerToken;
     const response = await fetch(`${this.origin}/knowledge/notebooks/${notebookId}/context`, {
-      headers: headersFor(token, false),
+      headers: headersFor(token, false, caller.workSession, caller.agentProfile),
     });
     if (!response.ok) {
       const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
@@ -1389,7 +1495,11 @@ export class HttpAuditGateway implements AuditGateway {
       entries: Array<{
         occurredAt: string;
         type: string;
-        authorship: { userId: string; agent: { clientId: string; clientName: string } | null };
+        authorship: {
+          userId: string;
+          agent: { clientId: string; clientName: string } | null;
+          agentProfile?: string;
+        };
         contentRef: { versionId: string } | null;
         message: string | null;
         session?: string | null;
@@ -1402,9 +1512,35 @@ export class HttpAuditGateway implements AuditGateway {
       userId: entry.authorship.userId,
       agentName: entry.authorship.agent?.clientName ?? null,
       agentClientId: entry.authorship.agent?.clientId ?? null,
+      agentProfile: entry.authorship.agentProfile ?? null,
       revision: entry.contentRef?.versionId ?? null,
       message: entry.message ?? null,
       session: entry.session ?? null,
+    }));
+  }
+
+  async activity(caller: AgentCaller, notebookId: string, from: string): Promise<ActivityEntry[]> {
+    const activity = await callApi<{
+      entries: Array<{
+        occurredAt: string;
+        type: string;
+        subject: string;
+        subjectId: string;
+        authorship: { workSession?: string };
+        payload?: Record<string, unknown> | null;
+      }>;
+    }>(
+      this.origin,
+      caller,
+      `/audit/notebooks/${notebookId}/activity?from=${encodeURIComponent(from)}`,
+    );
+    return activity.entries.map((entry) => ({
+      occurredAt: entry.occurredAt,
+      type: entry.type,
+      subject: entry.subject,
+      subjectId: entry.subjectId,
+      workSession: entry.authorship.workSession ?? null,
+      ...profileOf(entry.payload),
     }));
   }
 
@@ -1446,4 +1582,70 @@ function fileRefOf(file: NotebookFileDto): NotebookFileRef {
     bytes: file.bytes,
     sha256: file.sha256,
   };
+}
+
+/**
+ * The Work sessions (#577). None of these calls runs in a session: the
+ * session is the path, and the core refuses its own routes the header.
+ */
+export class HttpWorkGateway implements WorkGateway {
+  constructor(private readonly origin: string) {}
+
+  private outside(caller: AgentCaller): AgentCaller {
+    return {
+      userId: caller.userId,
+      email: caller.email,
+      subscriptionId: caller.subscriptionId,
+      bearerToken: (caller as TokenCarrier).bearerToken,
+    } as TokenCarrier;
+  }
+
+  begin(caller: AgentCaller, intent: WorkIntentRequest): Promise<WorkSessionDto> {
+    return callApi(this.origin, this.outside(caller), '/knowledge/work-sessions', {
+      method: 'POST',
+      body: intent,
+    });
+  }
+
+  addIntent(
+    caller: AgentCaller,
+    sessionId: string,
+    intent: WorkIntentRequest,
+  ): Promise<WorkSessionDto> {
+    return callApi(this.origin, this.outside(caller), `${sessionPath(sessionId)}/intents`, {
+      method: 'POST',
+      body: intent,
+    });
+  }
+
+  record(
+    caller: AgentCaller,
+    sessionId: string,
+    call: WorkCallRequest,
+  ): Promise<{ sessionId: string; intent: number | null; profile?: string | null }> {
+    return callApi(this.origin, this.outside(caller), `${sessionPath(sessionId)}/calls`, {
+      method: 'POST',
+      body: call,
+    });
+  }
+
+  finish(caller: AgentCaller, sessionId: string, body: WorkFinishRequest): Promise<WorkSessionDto> {
+    return callApi(this.origin, this.outside(caller), `${sessionPath(sessionId)}/finish`, {
+      method: 'POST',
+      body,
+    });
+  }
+}
+
+function sessionPath(sessionId: string): string {
+  return `/knowledge/work-sessions/${encodeURIComponent(sessionId)}`;
+}
+
+/** The profile an event of an agent profile names in its payload, and whether it created it (#592). */
+function profileOf(
+  payload: Record<string, unknown> | null | undefined,
+): Pick<ActivityEntry, 'profile' | 'created'> {
+  const profile = payload?.['profile'];
+  if (typeof profile !== 'string') return {};
+  return payload?.['created'] === true ? { profile, created: true } : { profile };
 }

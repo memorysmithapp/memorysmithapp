@@ -94,6 +94,14 @@ describe('the history of a model (#431, #435)', () => {
     );
   });
 
+  it('says the agent profile a connector wrote as, after it (#586)', async () => {
+    const asSmith = { ...CHANGES[1]!, agentProfile: 'Smith' };
+    await i18n.changeLanguage('en_US');
+    expect(draw([asSmith])).toContain('class="model-history-who is-agent">Claude as Smith</td>');
+    await i18n.changeLanguage('pt_BR');
+    expect(draw([asSmith])).toContain('class="model-history-who is-agent">Claude como Smith</td>');
+  });
+
   it('says what changed by its name, its kind as the tooltip, and the line its author left (#437)', async () => {
     await i18n.changeLanguage('en_US');
     const html = draw(CHANGES);

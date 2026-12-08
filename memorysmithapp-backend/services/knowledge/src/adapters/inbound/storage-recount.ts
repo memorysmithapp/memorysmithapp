@@ -258,12 +258,14 @@ export class StorageRecount {
           }
           // A Guidance and a Template are items of their own since
           // RN-KNW-044, each pointing at its content with the same attribute.
+          // An agent profile is a third (#586), counted with the Guidance.
           case 'GUIDANCE':
-          case 'TEMPLATE': {
+          case 'TEMPLATE':
+          case 'PROFILE': {
             const bytes = bytesOf(item['contentRef']);
             current.otherBytes += bytes;
-            if (item['entity'] === 'GUIDANCE') current.guidances += 1;
-            else current.templates += 1;
+            if (item['entity'] === 'TEMPLATE') current.templates += 1;
+            else current.guidances += 1;
             if (notebookId) line().bytes += bytes;
             break;
           }

@@ -203,7 +203,14 @@ export class GetNotebook {
 }
 
 export class RenameNotebook {
-  constructor(private readonly deps: NotebookDependencies) {}
+  constructor(
+    private readonly deps: NotebookDependencies,
+    /**
+     * What else says the notebook again once it is renamed: the entry of a
+     * published model, which the community reads (#651).
+     */
+    private readonly renamed: (notebookId: NotebookId) => Promise<void> = async () => undefined,
+  ) {}
 
   async execute(input: {
     ctx: RequestContext;
@@ -237,7 +244,9 @@ export class RenameNotebook {
     if (!renamed.ok) return renamed;
 
     const saved = await this.deps.notebooks.save(notebook.value);
-    return saved.ok ? ok() : err(saved.error);
+    if (!saved.ok) return err(saved.error);
+    await this.renamed(input.notebookId);
+    return ok();
   }
 }
 
@@ -267,6 +276,54 @@ export class StyleNotebook {
 
     const saved = await this.deps.notebooks.save(notebook.value);
     return saved.ok ? ok(notebook.value.style) : err(saved.error);
+  }
+}
+
+/**
+ * Sets the notebook's own tags, whole (#601, RN-KNW-111): whoever administers
+ * it, as renaming it, because its tags are how everybody who reaches it finds
+ * it. The tags arrive read by `readTags`; the answer is the tags as they now
+ * are.
+ */
+export class TagNotebook {
+  constructor(
+    private readonly deps: NotebookDependencies,
+    /**
+     * What else says the notebook again once its tags change: the entry of a
+     * published model, which carries them (#651).
+     */
+    private readonly tagged: (notebookId: NotebookId) => Promise<void> = async () => undefined,
+  ) {}
+
+  async execute(input: {
+    ctx: RequestContext;
+    notebookId: NotebookId;
+    tags: readonly string[];
+    by: Authorship;
+    /**
+     * The notebook an import or a model is creating: whoever creates it
+     * writes the tags its document carries, as its agent profiles (#586).
+     */
+    creating?: boolean;
+  }): Promise<Result<readonly string[], DomainError>> {
+    const notebook = await loadAuthorized(
+      this.deps,
+      input.ctx,
+      input.notebookId,
+      input.creating ? 'maintain' : 'administer',
+    );
+    if (!notebook.ok) return notebook;
+
+    const before = notebook.value.tags;
+    const tagged = notebook.value.retag(input.tags, input.by);
+    if (!tagged.ok) return tagged;
+    // The same tags record nothing, and write nothing.
+    if (notebook.value.tags === before) return ok(before);
+
+    const saved = await this.deps.notebooks.save(notebook.value);
+    if (!saved.ok) return err(saved.error);
+    await this.tagged(input.notebookId);
+    return ok(notebook.value.tags);
   }
 }
 
@@ -426,12 +483,16 @@ export class GetNotebookContext {
     const notebook = await loadAuthorized(this.deps, input.ctx, input.notebookId, 'read');
     if (!notebook.ok) return notebook;
 
-    const slot = await this.deps.slots.findGuidance(input.notebookId);
+    const [slot, profiles] = await Promise.all([
+      this.deps.slots.findGuidance(input.notebookId),
+      this.deps.slots.listAgentProfiles(input.notebookId),
+    ]);
     const guidance = slot ? await this.deps.content.read(slot.ref) : null;
     return ok(
       composeNotebookContext({
         notebook: notebook.value,
         guidance,
+        profiles: profiles.map((each) => ({ name: each.name, description: each.description })),
         reservedVocabulary: this.deps.reservedVocabulary,
       }),
     );

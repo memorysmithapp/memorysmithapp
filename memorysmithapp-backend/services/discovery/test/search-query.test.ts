@@ -12,7 +12,7 @@ import {
   RESERVED_FRONTMATTER_KEYS,
   NAME_KEY as SPECIFIED_NAME_KEY,
 } from '@memorysmithapp/contracts';
-import { NAME_KEY } from '@memorysmithapp/kernel';
+import { highlightedTerms, NAME_KEY } from '@memorysmithapp/kernel';
 import { extractFacets } from '../src/domain/FacetExtractor.js';
 
 function note(overrides: Partial<Candidate> = {}): Candidate {
@@ -454,5 +454,25 @@ describe('A date is searchable over an interval, not only at a point (RN-DSC-034
   it('scores an interval as a filter, the way a facet is scored', () => {
     // A filter says WHICH notes, never which one is most relevant.
     expect(score(parseQuery('created:>=2026-01-01'), on('2026-02-15'))).toBe(2);
+  });
+});
+
+describe('what a query highlights in a note (#610, RN-DSC-074)', () => {
+  it('takes the terms over the text and the values of the facets, normalized, longest first', () => {
+    expect(highlightedTerms('Vigência "lei 14.133" tags:Auditoria')).toEqual([
+      'lei 14.133',
+      'auditoria',
+      'vigencia',
+    ]);
+    expect(highlightedTerms('name:férias OR section:prazo content:prazo')).toEqual([
+      'ferias',
+      'prazo',
+    ]);
+  });
+
+  it('leaves out what was excluded, a folder, an interval, and a query that does not parse', () => {
+    expect(highlightedTerms('prazo -rascunho folder:normas')).toEqual(['prazo']);
+    expect(highlightedTerms('data:2026-01-01..2026-12-31 prazo')).toEqual(['prazo']);
+    expect(highlightedTerms('(prazo')).toEqual([]);
   });
 });

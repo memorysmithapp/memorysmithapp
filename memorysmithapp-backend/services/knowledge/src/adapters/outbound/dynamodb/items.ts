@@ -26,6 +26,7 @@ import { Folder } from '../../../domain/notebook/Folder.js';
 import type { ContentSlot } from '../../../domain/content-slot/ContentSlot.js';
 import { Guidance } from '../../../domain/content-slot/Guidance.js';
 import { Template } from '../../../domain/content-slot/Template.js';
+import { AgentProfile } from '../../../domain/content-slot/AgentProfile.js';
 import { Note } from '../../../domain/note/Note.js';
 import type { ContextPart, NoteContextRecord } from '../../../domain/note/NoteContext.js';
 import { Notebook } from '../../../domain/notebook/Notebook.js';
@@ -64,12 +65,17 @@ export function parseAuthorship(raw: unknown): Authorship {
     userId?: string;
     agent?: { clientId: string; clientName: string } | null;
     at?: string;
+    workSession?: string;
+    agentProfile?: string;
   };
   const user = unwrapOrThrow(UserId.create(String(record.userId)));
   const at = unwrapOrThrow(Instant.fromISO(String(record.at)));
   if (!record.agent) return Authorship.byHuman(user, at);
   const agent = unwrapOrThrow(AgentIdentity.create(record.agent.clientId, record.agent.clientName));
-  return Authorship.byAgent(user, agent, at);
+  return Authorship.byAgent(user, agent, at).inWorkSession(
+    record.workSession ?? null,
+    record.agentProfile ?? null,
+  );
 }
 
 // ---- Notebook ------------------------------------------------------------------
@@ -84,6 +90,7 @@ export function notebookMetaItem(notebook: Notebook, pk: string): Item {
     slug: notebook.slug.value,
     description: notebook.description.value,
     style: { ...notebook.style },
+    tags: [...notebook.tags],
     version: notebook.version + 1,
     createdBy: serializeAuthorship(notebook.createdBy),
     createdAt: notebook.createdBy.at.toISOString(),
@@ -186,6 +193,8 @@ export function parseNotebook(items: Item[], subscriptionId: SubscriptionId): No
     deletedAt: meta['deletedAt'] ? unwrapOrThrow(Instant.fromISO(String(meta['deletedAt']))) : null,
     // A notebook written before it had a style carries the default (#493).
     style: notebookStyleOf(meta['style']),
+    // A notebook written before it had tags carries none (#601).
+    tags: Array.isArray(meta['tags']) ? meta['tags'].map(String) : [],
     contentChangedAt,
   });
 }
@@ -216,6 +225,28 @@ export function parseGuidance(item: Item, subscriptionId: SubscriptionId): Guida
   return Guidance.rehydrate({
     subscriptionId,
     notebookId: unwrapOrThrow(NotebookId.create(String(item['notebookId']))),
+    ref: parseContentRef(item['contentRef']) as ContentRef,
+    createdBy: parseAuthorship(item['createdBy']),
+    updatedBy: parseAuthorship(item['updatedBy']),
+    version: Number(item['version'] ?? 0),
+  });
+}
+
+/** An agent profile (#586): the slot, plus the name and description a list shows. */
+export function agentProfileItem(profile: AgentProfile, pk: string, sk: string): Item {
+  return {
+    ...contentSlotItem(profile, pk, sk),
+    name: profile.name,
+    description: profile.description,
+  };
+}
+
+export function parseAgentProfile(item: Item, subscriptionId: SubscriptionId): AgentProfile {
+  return AgentProfile.rehydrate({
+    subscriptionId,
+    notebookId: unwrapOrThrow(NotebookId.create(String(item['notebookId']))),
+    name: String(item['name']),
+    description: String(item['description'] ?? ''),
     ref: parseContentRef(item['contentRef']) as ContentRef,
     createdBy: parseAuthorship(item['createdBy']),
     updatedBy: parseAuthorship(item['updatedBy']),

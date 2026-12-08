@@ -248,9 +248,20 @@ export function planOf(entry: GraphActivityDto, graph: GraphContext): Plan | nul
   return plan([], entry.noteId ? one(entry.noteId).target : { kind: 'notebook' });
 }
 
-/** Who an entry is, as the notice names it: "Claude · Heitor". */
-export function assistantOf(entry: GraphActivityDto): { key: string; name: string } | null {
+/**
+ * Who an entry is, as the notice names it: "Claude · Heitor", and "Claude as
+ * Smith · Heitor" when the agent worked as an agent profile (#586), which is
+ * then an assistant of its own beside the same client working as another.
+ */
+export function assistantOf(
+  entry: GraphActivityDto,
+  as: (client: string, profile: string) => string,
+): { key: string; name: string } | null {
   if (!entry.who) return null;
-  const { userId, client, person } = entry.who;
-  return { key: `${userId}|${client}`, name: person ? `${client} · ${person}` : client };
+  const { userId, client, person, profile } = entry.who;
+  const agent = profile ? as(client, profile) : client;
+  return {
+    key: profile ? `${userId}|${client}|${profile.toLowerCase()}` : `${userId}|${client}`,
+    name: person ? `${agent} · ${person}` : agent,
+  };
 }

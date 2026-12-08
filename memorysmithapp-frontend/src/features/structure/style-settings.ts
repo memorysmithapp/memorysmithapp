@@ -90,7 +90,15 @@ export function propertiesOfForm(
   return withMedia(root, form.screen, form.print) as NotebookProperties;
 }
 
-export const CONTENTS_LISTS = ['headings', 'figures', 'tables', 'attachments'] as const;
+/** The lists of a contents, in the renderer's order: listings and equations since #564. */
+export const CONTENTS_LISTS = [
+  'headings',
+  'figures',
+  'tables',
+  'listings',
+  'equations',
+  'attachments',
+] as const;
 export type ContentsList = (typeof CONTENTS_LISTS)[number];
 
 export interface ContentsForm {
@@ -106,7 +114,14 @@ export function contentsForm(settings: NotebookContents | null): ContentsForm {
     return {
       screen: 'none',
       print: 'none',
-      lists: { headings: true, figures: false, tables: false, attachments: false },
+      lists: {
+        headings: true,
+        figures: false,
+        tables: false,
+        listings: false,
+        equations: false,
+        attachments: false,
+      },
       depth: 3,
     };
   }
@@ -121,6 +136,8 @@ export function contentsForm(settings: NotebookContents | null): ContentsForm {
       headings: !listed || headings !== null,
       figures: root['figures'] !== undefined,
       tables: root['tables'] !== undefined,
+      listings: root['listings'] !== undefined,
+      equations: root['equations'] !== undefined,
       attachments: root['attachments'] !== undefined,
     },
     depth: typeof headings?.['depth'] === 'number' ? headings['depth'] : 3,

@@ -571,7 +571,10 @@ test.describe('the files of a notebook', () => {
     expect(fetched.headers.get('content-security-policy')).toMatch(/(^|; )sandbox($|;)/);
     const saved = await fetch(link.downloadUrl);
     expect(saved.status).toBe(200);
-    expect(saved.headers.get('content-disposition')).toBe(`attachment; filename="${name}"`);
+    // Its name, plain for an old client and whole for every browser (#625).
+    expect(saved.headers.get('content-disposition')).toBe(
+      `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+    );
 
     // S3 still checks the signature it made: an altered one is refused.
     const altered = new URL(link.url);
@@ -597,6 +600,28 @@ test.describe('the files of a notebook', () => {
   });
 });
 
+/**
+ * A read of `path` and the poll that follows it with the read's tag, once a
+ * poll answered unchanged (#582). The note the fixture wrote reaches the
+ * notebook's counts and its updatedAt through projections, a moment after it
+ * was answered (INV-10), and one can land between any two reads: until the
+ * projections are done a poll rightly answers the new body. So the pair is
+ * asked again until nothing changed between its two reads, for as long as a
+ * projection is promised to take.
+ */
+async function polledUnchanged(api: Api, path: string) {
+  return eventually(
+    `${path} to answer its poll unchanged`,
+    async () => {
+      const first = await api.call('GET', path);
+      const tag = first.headers.get('etag');
+      const again = tag ? await api.call('GET', path, undefined, { 'if-none-match': tag }) : null;
+      return { first, tag, again };
+    },
+    ({ first, again }) => first.status === 200 && again?.status === 304,
+  );
+}
+
 test.describe('a notebook nobody changed (#547)', () => {
   test('[route:GET /knowledge/notebooks/:v] [route:GET /knowledge/notebooks/:v/notes] [route:GET /knowledge/notebooks/:v/files] [route:GET /discovery/notebooks/:v/names] answers its poll with a 304 and no body, and the next change with the whole', async ({
     owner,
@@ -610,15 +635,12 @@ test.describe('a notebook nobody changed (#547)', () => {
       `/discovery/notebooks/${notebook.notebookId}/names`,
     ];
     for (const path of reads) {
-      const first = await owner.call('GET', path);
+      const { first, tag, again } = await polledUnchanged(owner, path);
       expect(first.status, path).toBe(200);
-      const tag = first.headers.get('etag');
       expect(tag, `${path} carries the tag of its body`).toBeTruthy();
       expect(first.headers.get('cache-control')).toBe('private, no-cache');
-
-      const again = await owner.call('GET', path, undefined, { 'if-none-match': tag! });
-      expect(again.status, `${path} unchanged`).toBe(304);
-      expect(again.body, `${path} sends no body`).toBe('');
+      expect(again?.status, `${path} unchanged`).toBe(304);
+      expect(again?.body, `${path} sends no body`).toBe('');
 
       // Another subscription never learns the notebook is there, unchanged (INV-09).
       const stranger = await other.call('GET', path, undefined, { 'if-none-match': tag! });

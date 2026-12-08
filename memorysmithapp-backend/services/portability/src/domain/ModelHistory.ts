@@ -17,6 +17,8 @@ export interface ModelChange {
   /** The name of what changed, when the change says it. */
   readonly name: string | null;
   readonly agent: string | null;
+  /** The agent profile the connector wrote as; absent when it worked as none (#586). */
+  readonly agentProfile?: string | undefined;
   readonly message: string | null;
   /** The model the notebook was created from, by its name then; only on its creation (#446). */
   readonly fromModel: string | null;

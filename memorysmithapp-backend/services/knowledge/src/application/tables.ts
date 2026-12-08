@@ -388,15 +388,17 @@ function completeRow(
 /**
  * Every row of a file checked against the table before any is written, and the
  * key of each told apart from the others (#366): the first rows that do not
- * fit, by their line in the file, refuse the import whole.
+ * fit, by their line in the file, refuse the import whole. Answers the key of
+ * each row in its order, for a table that has one (#615), and none otherwise.
  */
 export function rowsChecked(
   table: Table,
   rows: ReadonlyArray<Readonly<Record<string, unknown>>>,
   strict: boolean,
-): Result<void, DomainError> {
+): Result<string[], DomainError> {
   const refused: string[] = [];
   const seen = new Map<string, number>();
+  const keys: string[] = [];
   for (const [index, given] of rows.entries()) {
     // The header is line 1, so a row is the line after its place.
     const where = `Line ${index + 2}`;
@@ -412,11 +414,12 @@ export function rowsChecked(
         const earlier = seen.get(rowId);
         if (earlier !== undefined) refused.push(`${where} repeats the key of line ${earlier}`);
         else seen.set(rowId, index + 2);
+        keys.push(rowId);
       }
     }
     if (refused.length >= 20) break;
   }
-  if (refused.length === 0) return ok(undefined);
+  if (refused.length === 0) return ok(keys);
   return err(
     DomainError.validation(
       `The file does not fit the table "${table.name}": ${refused.join('; ')}`,

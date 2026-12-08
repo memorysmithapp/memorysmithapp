@@ -25,6 +25,26 @@ describe('what the About page says you will find', () => {
     }
   });
 
+  it('names the agent profiles and the Work sessions, and says what each lever holds (#587)', () => {
+    expect(INTERFACE).toEqual(expect.arrayContaining(['profiles', 'sessions']));
+    for (const locale of [en, pt]) {
+      const levers = locale.about.levers;
+      for (const part of [
+        'heading',
+        'body',
+        'sessions',
+        'closing',
+        'profiles',
+        'taught',
+      ] as const) {
+        expect(levers[part], part).toBeTruthy();
+      }
+    }
+    expect(en.about.levers.profiles).toContain('Claude as Smith');
+    expect(pt.about.levers.profiles).toContain('Claude como Smith');
+    expect(pt.about.interface.transfers.definition).toContain('perfis de agente');
+  });
+
   it('says that an archive carries the tables, the dashboards and the model', () => {
     expect(en.about.interface.transfers.definition).toContain('dashboards');
     expect(pt.about.interface.transfers.definition).toContain('Modelo de caderno');

@@ -24,6 +24,8 @@ export interface Command {
   readonly runner: Runner;
   /** Subcommands named in the help, for a command that takes one. */
   readonly subcommands?: Readonly<Record<string, string>>;
+  /** What the help calls its subcommands; jobs unless said. */
+  readonly subcommandsHeading?: string;
 }
 
 export interface Group {
@@ -68,6 +70,28 @@ export const GROUPS: readonly Group[] = [
             'deletes' in job ? `deletes ${job.deletes}` : `rebuilds ${job.rebuilds}`,
           ]),
         ),
+      },
+    ],
+  },
+  {
+    name: 'Reports',
+    summary: 'Read what the account costs and who uses an environment; they write nothing',
+    commands: [
+      {
+        name: 'report',
+        summary: 'What the account costs, or the accounts of an environment and what each one uses',
+        usage: [
+          'pnpm tools report costs [--month 2026-11] [--months 3] [--environment production] [--json]',
+          'pnpm tools report subscriptions [--environment production] [--json]',
+        ],
+        runner: { kind: 'tsx', entry: join(TOOLS, 'commands/report.ts') },
+        subcommandsHeading: 'Reports',
+        subcommands: {
+          costs:
+            'Cost Explorer by app:environment, app:project and service, and per person of the environment',
+          subscriptions:
+            'Per account: password, last activity, writes, clients, subscription, notebook counts',
+        },
       },
     ],
   },
@@ -123,7 +147,7 @@ export function overview(): string {
 export function helpOf(command: Command): string {
   const lines = [command.summary, '', ...command.usage.map((line) => `  ${line}`)];
   if (command.subcommands) {
-    lines.push('', 'Jobs:');
+    lines.push('', `${command.subcommandsHeading ?? 'Jobs'}:`);
     for (const [name, summary] of Object.entries(command.subcommands)) {
       lines.push(`  ${name.padEnd(16)} ${summary}`);
     }

@@ -41,6 +41,8 @@ const notebooks: readonly NotebookListing[] = [
     description: 'What we decided and why',
     noteCount: 12,
     ownership: 'own',
+    tags: [],
+    personalTags: [],
   },
   {
     notebookId: 'v-2',
@@ -50,6 +52,8 @@ const notebooks: readonly NotebookListing[] = [
     ownership: 'shared',
     owner: 'owner@example.test',
     access: 'reader',
+    tags: [],
+    personalTags: [],
   },
 ];
 

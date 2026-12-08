@@ -28,7 +28,7 @@ import type { ParameterDeclaration } from './NotebookModel.js';
  * through that schema, so what reaches the archive is what the specification
  * of the format describes and nothing else (RN-PRT-011).
  */
-export const NOTEBOOK_DOCUMENT_VERSION = '1.8';
+export const NOTEBOOK_DOCUMENT_VERSION = '1.10';
 
 /**
  * One version of a model, as a `1.4` document carried it (#397): its meta and
@@ -230,6 +230,10 @@ export interface NotebookDocument {
     readonly guidance: string | null;
     /** How its notes are drawn and printed (#493), validated at the edge; absent before `1.7`. */
     readonly style?: DocumentStyle | undefined;
+    /** Its agent profiles (#586); absent before `1.9`, and when it declares none. */
+    readonly agentProfiles?: readonly DocumentAgentProfile[] | undefined;
+    /** Its own tags (#601); absent before `1.10`, and when it carries none. */
+    readonly tags?: readonly string[] | undefined;
   };
   readonly folders: ReadonlyArray<{
     readonly folderId: string;
@@ -293,12 +297,26 @@ export interface ExportNote {
  */
 export type DocumentStyle = Readonly<Record<string, unknown>>;
 
+/** An agent profile as a document carries it (#586): the whole of it, by name. */
+export interface DocumentAgentProfile {
+  readonly name: string;
+  readonly description: string;
+  readonly content: string;
+}
+
 export interface ExportInput {
   readonly notebookName: string;
   readonly notebookDescription: string;
   readonly guidance: string | null;
+  /**
+   * The agent profiles of the notebook (#586). They are the notebook's
+   * context beside its Guidance, and a selection carries them with it.
+   */
+  readonly agentProfiles?: readonly DocumentAgentProfile[] | undefined;
   /** How its notes are drawn and printed (#493). */
   readonly style?: DocumentStyle | undefined;
+  /** Its own tags (#601); a person's tags never travel. */
+  readonly tags?: readonly string[] | undefined;
   readonly folders: ExportFolder[];
   readonly notes: ExportNote[];
   /** What the trail says about this notebook, when it was asked for. */
@@ -373,6 +391,7 @@ export function carried(
   return {
     ...input,
     guidance: selection.guidance ? input.guidance : null,
+    agentProfiles: selection.guidance ? input.agentProfiles : [],
     folders: input.folders
       .filter((folder) => carriedFolders.has(folder.folderId))
       .map((folder) =>
@@ -458,11 +477,17 @@ export function subjectsOf(input: ExportInput): CarriedSubjects {
   };
 }
 
-/** The entries about the Guidance, which is content of the notebook. */
+/**
+ * The entries about the Guidance, which is content of the notebook, and about
+ * its agent profiles, which travel with it (#586).
+ */
 const GUIDANCE_EVENTS: ReadonlySet<string> = new Set([
   'GuidanceUpdated',
   'GuidanceDeleted',
   'GuidancePurged',
+  'AgentProfileUpdated',
+  'AgentProfileDeleted',
+  'AgentProfilePurged',
 ]);
 
 /** The entries about a Template, which is content of its folder. */
@@ -517,6 +542,10 @@ export function buildNotebookDocument(
       description: input.notebookDescription,
       guidance: input.guidance,
       ...(input.style ? { style: input.style } : {}),
+      ...(input.tags && input.tags.length > 0 ? { tags: [...input.tags] } : {}),
+      ...(input.agentProfiles && input.agentProfiles.length > 0
+        ? { agentProfiles: input.agentProfiles.map((profile) => ({ ...profile })) }
+        : {}),
     },
     folders: input.folders.map((folder) => ({
       folderId: folder.folderId,

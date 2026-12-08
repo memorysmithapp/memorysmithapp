@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CATALOG_VERSION,
   READING_PATH,
+  SESSION_WRITES,
   TOOL_CATALOG,
   argumentsOf,
   catalogIsWellFormed,
@@ -29,8 +30,12 @@ import {
   MARKDOWN_SPEC_SOURCES,
   RECOGNISED_NOTATION,
   type Deployment,
+  type WorkSessionDto,
+  WORK_KIND_SPECS,
+  WORK_KINDS,
 } from '@memorysmithapp/contracts';
 import { whoAmI } from '../src/mcp/whoami.js';
+import { serverInstructions } from '../src/mcp/instructions.js';
 import { PRODUCTION_DEFAULT } from '../src/mcp/environment.js';
 import { DEFAULT_NOTEBOOK_STYLE, UPLOAD_PROBE } from '@memorysmithapp/contracts';
 import type { VerifiedAgentToken } from '../src/auth.js';
@@ -212,7 +217,77 @@ function gateways(overrides: Record<string, unknown> = {}) {
     }),
     ...((overrides['audit'] as object) ?? {}),
   };
-  return new McpToolAdapter({ access, knowledge, discovery, audit } as never);
+  // The Work sessions (#577): a session that lets every write through and
+  // records nothing, unless a case brings its own.
+  const work = {
+    begin: async () => planned(),
+    addIntent: async () => planned(),
+    record: async () => ({ sessionId: SESSION, intent: 0 }),
+    finish: async () => planned(),
+    ...((overrides['work'] as object) ?? {}),
+  };
+  const adapter = new McpToolAdapter({ access, knowledge, discovery, audit, work } as never);
+  return overrides['inSession'] === false ? adapter : inASession(adapter);
+}
+
+/**
+ * The session every write of these cases runs in (#577). What a write does is
+ * what most cases assert, and every write takes a session, so the adapter of
+ * a case names this one on every write that names none; the cases of the gate
+ * build theirs with `inSession: false` and name their own.
+ */
+const SESSION = '01JBQ2X0000000000000000WS1';
+
+function inASession(adapter: McpToolAdapter): McpToolAdapter {
+  const call = adapter.call.bind(adapter);
+  adapter.call = (name, args, who) =>
+    call(
+      name,
+      SESSION_WRITES.has(name) && args['session'] === undefined
+        ? { ...args, session: SESSION }
+        : args,
+      who,
+    );
+  return adapter;
+}
+
+/** A Work session as the core answers it, open with one intent. */
+function planned(overrides: Partial<WorkSessionDto> = {}): WorkSessionDto {
+  return {
+    sessionId: SESSION,
+    status: 'open',
+    userId: 'user-1',
+    agent: { clientId: 'https://claude.ai/mcp', clientName: 'Claude' },
+    intents: [
+      {
+        kind: 'write-notes',
+        description: 'Write the findings',
+        notebooks: ['01JBQ2X00000000000000000V1'],
+        profile: null,
+        releases: ['create_note', 'update_note'],
+        steps: [
+          {
+            id: 'read-context',
+            does: 'Read the context of each notebook',
+            done: false,
+            missing: ['context:01JBQ2X00000000000000000V1'],
+          },
+          { id: 'write', does: 'Write the notes', done: false, tools: ['create_note'] },
+        ],
+        ran: [],
+        addedAt: '2026-12-03T10:00:00.000Z',
+      },
+    ],
+    reads: [],
+    startedAt: '2026-12-03T10:00:00.000Z',
+    lastCallAt: '2026-12-03T10:00:00.000Z',
+    expiresAt: '2026-12-03T12:00:00.000Z',
+    finishedAt: null,
+    result: null,
+    summary: null,
+    pending: [],
+    ...overrides,
+  };
 }
 
 describe('The tool catalog is the public contract', () => {
@@ -222,17 +297,29 @@ describe('The tool catalog is the public contract', () => {
     expect(TOOL_CATALOG.map((tool) => tool.name)).toEqual([
       'whoami',
       'get_skill',
+      'begin_work',
+      'add_intent',
+      'finish_work',
       'list_notebooks',
       'create_notebook',
+      // A notebook renamed after it exists (#578).
+      'update_notebook',
       'delete_notebook',
       'get_notebook_context',
       'get_guidance',
       'set_guidance',
       'delete_guidance',
+      // The roles a notebook declares for its assistant (#586).
+      'list_agent_profiles',
+      'get_agent_profile',
+      'set_agent_profile',
+      'delete_agent_profile',
       'create_folder',
       'reorder_folder',
       // How a folder orders its notes, by hand or by name (#262).
       'set_note_order',
+      // The notebook's own tags (#601).
+      'set_tags',
       // How the notebook's notes are drawn and printed (#493).
       'set_style',
       // A folder renamed, redescribed or moved after it exists (#278).
@@ -326,13 +413,21 @@ describe('The tool catalog is the public contract', () => {
     // RN-AGT-010: there is no generic tool parameterized by operation.
     const writers = TOOL_CATALOG.filter((tool) => tool.annotations.readOnlyHint === false);
     expect(writers.map((tool) => tool.name)).toEqual([
+      // The Work session every other write runs in (#577).
+      'begin_work',
+      'add_intent',
+      'finish_work',
       'create_notebook',
+      'update_notebook',
       'delete_notebook',
       'set_guidance',
       'delete_guidance',
+      'set_agent_profile',
+      'delete_agent_profile',
       'create_folder',
       'reorder_folder',
       'set_note_order',
+      'set_tags',
       'set_style',
       'update_folder',
       'delete_folder',
@@ -389,7 +484,8 @@ describe('The tool catalog is the public contract', () => {
     // writes no `name:` gets a note no link can reach (RN-KNW-036).
     const create = TOOL_CATALOG.find((tool) => tool.name === 'create_note');
     const update = TOOL_CATALOG.find((tool) => tool.name === 'update_note');
-    expect(create?.inputSchema.required).toEqual(['notebook', 'folder', 'content']);
+    // And the Work session it runs in (#577).
+    expect(create?.inputSchema.required).toEqual(['notebook', 'folder', 'content', 'session']);
     expect(create?.description).toContain('`name:`');
     expect(create?.description).toContain('the title the page shows');
     expect(create?.description).toContain('`write-notes`');
@@ -399,8 +495,8 @@ describe('The tool catalog is the public contract', () => {
   });
 
   it('tells the agent to read the template before writing', () => {
-    // RN-AGT-002: the server does not validate against the template, so the
-    // description is what carries the instruction.
+    // RN-AGT-077: the server does not validate against the template; the
+    // description says to read it, and the Work session waits on the read.
     const create = TOOL_CATALOG.find((tool) => tool.name === 'create_note');
     expect(create?.description).toContain('get_template');
   });
@@ -555,7 +651,7 @@ describe('an agent working from a stale list of tools is told so (#261, RN-AGT-0
     expect(answer).toContain('## Your list of tools');
     expect(answer).toContain(`\`${CATALOG_VERSION}\``);
     expect(answer).toContain(
-      '`update_note(notebook, note, content, baseRevision, message?, context?)`',
+      '`update_note(notebook, note, content, baseRevision, message?, context?, session)`',
     );
     expect(CATALOG_VERSION).toMatch(/^[0-9a-f]{8}$/);
   });
@@ -1346,6 +1442,20 @@ describe('skills: the method, indexed by whoami', () => {
     expect(design).toContain('with no number of yours: numbering them is the style');
   });
 
+  it('teaches the captions of figures, listings and equations, written with their keyword and no number (#564)', () => {
+    const notes = skillNamed('write-notes')?.body ?? '';
+    for (const keyword of ['`Table:`', '`Figure:`', '`Listing:`', '`Equation:`']) {
+      expect(notes).toContain(keyword);
+    }
+    expect(notes).toContain('never `Figure 3 —` or any number');
+    expect(notes).toContain('lists `listings` and `equations`');
+    for (const id of ['figure-caption', 'listing-caption', 'equation-caption']) {
+      expect(FORMATTING_USES[id]).toContain('write the keyword, never a number');
+    }
+    const design = skillNamed('design-notebook')?.body ?? '';
+    expect(design).toContain('headings, figures, tables, listings, equations and\n  attachments');
+  });
+
   it('builds the notation skill from the declaration, never beside it', async () => {
     const body = skillNamed('write-notes')?.body ?? '';
 
@@ -1728,8 +1838,9 @@ describe('the path an agent takes passes through the method of its task', () => 
     ].join('\n');
     // A skill is the one thing served in backticks with a hyphen in its name.
     // The access names of a share are values an answer carries, not skills,
-    // and so is the name of the system table (#517).
-    const values = new Set(['content-editor', 'notebook-editor', 'system-notes']);
+    // and so is the name of the system table (#517), and the result of a Work
+    // session given up (#577).
+    const values = new Set(['content-editor', 'notebook-editor', 'system-notes', 'given-up']);
     const cited = [...served.matchAll(/`([a-z0-9]+(?:-[a-z0-9]+)+)`/g)]
       .map((match) => match[1])
       .filter((name) => !values.has(name ?? ''));
@@ -2082,7 +2193,9 @@ describe('a note moves to another folder, keeping its history (#265, RN-AGT-049)
   it('declares a write that destroys nothing, signed with its optional anchor', () => {
     const tool = TOOL_CATALOG.find((each) => each.name === 'move_note');
     expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
-    expect(tool && toolSignature(tool)).toBe('move_note(notebook, note, folder, after?, context?)');
+    expect(tool && toolSignature(tool)).toBe(
+      'move_note(notebook, note, folder, after?, context?, session)',
+    );
     // What it keeps, and the one way it must never be done.
     expect(tool?.description).toContain('whole history');
     expect(tool?.description).toContain('a link finds a note by its name');
@@ -2620,7 +2733,7 @@ describe('a folder changes after it exists (#278, RN-AGT-051)', () => {
     const tool = TOOL_CATALOG.find((each) => each.name === 'update_folder');
     expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     expect(tool && toolSignature(tool)).toBe(
-      'update_folder(notebook, folder, name?, description?, parent?)',
+      'update_folder(notebook, folder, name?, description?, parent?, session)',
     );
     expect(tool?.description).toContain('every link keeps working');
     expect(tool?.description).toContain('A name a sibling folder holds is refused');
@@ -2693,6 +2806,163 @@ describe('a folder changes after it exists (#278, RN-AGT-051)', () => {
     const body = skillNamed('design-notebook')?.body ?? '';
     expect(body).toContain('`update_folder`');
     expect(body).toContain('never recreate a\n  folder to change it');
+  });
+});
+
+describe('a notebook is renamed from the connector (#578, RN-AGT-074)', () => {
+  const notebook = '01jbq2x00000000000000000v1';
+  const listing = {
+    notebookId: '01JBQ2X00000000000000000V1',
+    name: 'Achados de auditoria',
+    description: 'Um achado por nota.',
+    noteCount: 3,
+    ownership: 'own',
+  };
+
+  it('declares a write that destroys nothing, taking the notebook and its new name', () => {
+    const tool = TOOL_CATALOG.find((each) => each.name === 'update_notebook');
+    expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+    expect(tool && toolSignature(tool)).toBe('update_notebook(notebook, name, session)');
+    expect(tool?.description).toContain('every link keeps working');
+    expect(tool?.description).toContain('Only the owner of the subscription');
+    expect(tool?.description).toContain('ALREADY_EXISTS');
+  });
+
+  it('renames through the core and answers the notebook as it now is', async () => {
+    const seen: Array<Record<string, unknown>> = [];
+    const adapter = gateways({
+      knowledge: {
+        renameNotebook: async (_caller: unknown, input: Record<string, unknown>) => {
+          seen.push(input);
+        },
+        listNotebooks: async () => [listing],
+      },
+    });
+
+    const answer = await adapter.call(
+      'update_notebook',
+      { notebook, name: 'Achados de auditoria' },
+      caller,
+    );
+
+    expect(answer.isError).toBe(false);
+    expect(JSON.parse(answer.content[0]?.text ?? '')).toEqual(listing);
+    expect(seen).toEqual([
+      { notebookId: '01JBQ2X00000000000000000V1', name: 'Achados de auditoria' },
+    ]);
+  });
+
+  it('refuses a missing or empty name before anything is written', async () => {
+    let written = false;
+    const adapter = gateways({
+      knowledge: {
+        renameNotebook: async () => {
+          written = true;
+        },
+      },
+    });
+
+    const missing = await adapter.call('update_notebook', { notebook }, caller);
+    const empty = await adapter.call('update_notebook', { notebook, name: '  ' }, caller);
+
+    expect(missing.isError).toBe(true);
+    expect(missing.content[0]?.text).toContain('requires the argument "name"');
+    expect(empty.isError).toBe(true);
+    expect(empty.content[0]?.text).toContain('"name" as text that is not empty');
+    expect(written).toBe(false);
+  });
+
+  it('names the notebook that holds a taken name, as ALREADY_EXISTS, and says nothing was renamed (#589)', async () => {
+    const adapter = gateways({
+      knowledge: {
+        renameNotebook: async () => {
+          throw new GatewayError(
+            'CONFLICT',
+            'A notebook with this slug already exists in this subscription',
+            { code: 'ALREADY_EXISTS', notebookId: '01JBQ2X0000000000000000HLD', slug: 'outro' },
+          );
+        },
+      },
+    });
+
+    const answer = await adapter.call('update_notebook', { notebook, name: 'Outro' }, caller);
+    const said = answer.content[0]?.text ?? '';
+
+    expect(answer.isError).toBe(true);
+    expect(said.startsWith('ALREADY_EXISTS:')).toBe(true);
+    expect(said).not.toContain('CONFLICT');
+    expect(said).toContain('01JBQ2X0000000000000000HLD');
+    expect(said).toContain('"outro"');
+    expect(said).toContain('Nothing was renamed');
+    expect(said).not.toContain('retried');
+  });
+
+  it('names the notebook that holds a taken name on create_notebook, which a retry recognises (#589)', async () => {
+    const adapter = gateways({
+      knowledge: {
+        createNotebook: async () => {
+          throw new GatewayError(
+            'CONFLICT',
+            'A notebook with this slug already exists in this subscription',
+            { code: 'ALREADY_EXISTS', notebookId: '01JBQ2X0000000000000000HLD', slug: 'achados' },
+          );
+        },
+      },
+    });
+
+    const answer = await adapter.call(
+      'create_notebook',
+      { name: 'Achados', description: 'Os achados da auditoria.' },
+      caller,
+    );
+    const said = answer.content[0]?.text ?? '';
+
+    expect(answer.isError).toBe(true);
+    expect(said.startsWith('ALREADY_EXISTS:')).toBe(true);
+    expect(said).toContain('01JBQ2X0000000000000000HLD');
+    expect(said).toContain('No notebook was created');
+    expect(said).toContain('retried');
+  });
+
+  it('says no notebook was created when a model would create one under a taken name (#589)', async () => {
+    const adapter = gateways({
+      knowledge: {
+        createFromModel: async () => {
+          throw new GatewayError(
+            'CONFLICT',
+            'A notebook with this slug already exists in this subscription',
+            { code: 'ALREADY_EXISTS', notebookId: '01JBQ2X0000000000000000HLD', slug: 'aurora' },
+          );
+        },
+      },
+    });
+
+    const answer = await adapter.call(
+      'create_notebook_from_model',
+      { notebook: '01JBQ2X00000000000000000V1', name: 'Aurora', values: {} },
+      caller,
+    );
+    const said = answer.content[0]?.text ?? '';
+
+    expect(answer.isError).toBe(true);
+    expect(said.startsWith('ALREADY_EXISTS:')).toBe(true);
+    expect(said).toContain('No notebook was created');
+    expect(said).not.toContain('renamed');
+  });
+
+  it('passes on the refusal of the core, for someone who may not administer the notebook', async () => {
+    const adapter = gateways({
+      knowledge: {
+        renameNotebook: async () => {
+          throw new GatewayError('FORBIDDEN', 'Only the owner renames a notebook.');
+        },
+      },
+    });
+
+    const answer = await adapter.call('update_notebook', { notebook, name: 'Outro' }, caller);
+
+    expect(answer.isError).toBe(true);
+    expect(answer.content[0]?.text).toContain('FORBIDDEN');
   });
 });
 
@@ -3225,7 +3495,7 @@ describe('notebook models through the connector (#353, #354, #359, #431)', () =>
     expect(published).toEqual([
       ['01JBQ2X00000000000000000V1', { language: 'pt-BR', acceptLicence: false }],
     ]);
-    expect(searched).toEqual([{ text: 'condomínio', language: 'pt' }]);
+    expect(searched).toEqual([{ text: 'condomínio', language: 'pt', tags: [] }]);
   });
 
   it('creates a notebook from a community model and waits for it, as from a model of its own', async () => {
@@ -3567,6 +3837,119 @@ describe('a JSON answer is also structuredContent (#458)', () => {
   });
 });
 
+describe('tags (#601)', () => {
+  const listed = [
+    {
+      notebookId: '01JBQ2X00000000000000000V1',
+      name: 'Normas',
+      description: '',
+      noteCount: 1,
+      ownership: 'own',
+      tags: ['Environment:Production'],
+      personalTags: [],
+    },
+    {
+      notebookId: '01JBQ2X00000000000000000V2',
+      name: 'Rascunhos',
+      description: '',
+      noteCount: 1,
+      ownership: 'own',
+      tags: ['environment:staging'],
+      personalTags: ['college'],
+    },
+    {
+      notebookId: '01JBQ2X00000000000000000V3',
+      name: 'Receitas',
+      description: '',
+      noteCount: 1,
+      ownership: 'shared',
+      owner: 'o@example.com',
+      access: 'reader',
+      tags: [],
+      personalTags: ['College'],
+    },
+  ];
+  const names = (result: { content: Array<{ text?: string }> }) =>
+    (JSON.parse(result.content[0]?.text ?? '[]') as Array<{ name: string }>).map(
+      (each) => each.name,
+    );
+
+  it('lists only the notebooks that carry the tags, their own or personal, whatever their case', async () => {
+    const adapter = gateways({ knowledge: { listNotebooks: async () => listed } });
+    expect(
+      names(await adapter.call('list_notebooks', { tags: ['environment:production'] }, caller)),
+    ).toEqual(['Normas']);
+    expect(names(await adapter.call('list_notebooks', { tags: ['environment:'] }, caller))).toEqual(
+      ['Normas', 'Rascunhos'],
+    );
+    expect(names(await adapter.call('list_notebooks', { tags: ['college'] }, caller))).toEqual([
+      'Rascunhos',
+      'Receitas',
+    ]);
+    expect(
+      names(await adapter.call('list_notebooks', { tags: ['environment:', 'college'] }, caller)),
+    ).toEqual(['Rascunhos']);
+    const none = await adapter.call('list_notebooks', { tags: ['school'] }, caller);
+    expect(none.content[0]?.text).toContain('No notebook');
+    expect((await adapter.call('list_notebooks', { tags: ['a:b:c'] }, caller)).isError).toBe(true);
+  });
+
+  it("sets the notebook's tags as they are kept, and refuses what is no tag", async () => {
+    const asked: unknown[] = [];
+    const adapter = gateways({
+      knowledge: {
+        setTags: async (_caller: unknown, _notebook: string, tags: string[]) => {
+          asked.push(tags);
+          return tags;
+        },
+      },
+    });
+    const set = await adapter.call(
+      'set_tags',
+      { notebook: '01JBQ2X00000000000000000V1', tags: [' semester : 1 ', 'Semester:1'] },
+      caller,
+    );
+    expect(set.isError).toBe(false);
+    expect(asked).toEqual([['semester:1']]);
+    expect(JSON.parse(set.content[0]?.text ?? '{}')).toEqual({ tags: ['semester:1'] });
+    const refused = await adapter.call(
+      'set_tags',
+      { notebook: '01JBQ2X00000000000000000V1', tags: ['a,b'] },
+      caller,
+    );
+    expect(refused.isError).toBe(true);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('searches the community by tags, every one answering, and shows the tags of each model (#651)', async () => {
+    const searched: unknown[] = [];
+    const adapter = gateways({
+      knowledge: {
+        searchCommunity: async (_caller: unknown, query: unknown) => {
+          searched.push(query);
+          return [{ publicId: '01JBQ2X00000000000000000P1', tags: ['area:procurement'] }];
+        },
+      },
+    });
+    const found = await adapter.call(
+      'search_community_models',
+      { tags: [' Area : ', 'school'] },
+      caller,
+    );
+    expect(found.isError).toBe(false);
+    expect(searched).toEqual([{ text: '', language: null, tags: ['Area:', 'school'] }]);
+    expect(JSON.parse(found.content[0]?.text ?? '{}')).toEqual({
+      models: [{ publicId: '01JBQ2X00000000000000000P1', tags: ['area:procurement'] }],
+    });
+    const refused = await adapter.call('search_community_models', { tags: ['a:b:c'] }, caller);
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]?.text).toContain('is no tag');
+    const notAList = await adapter.call('search_community_models', { tags: [1] }, caller);
+    expect(notAList.content[0]?.text).toContain('search_community_models takes tags');
+    expect(searched).toHaveLength(1);
+  });
+});
+
 describe("the notebook's style through the connector (#493, RN-AGT-071)", () => {
   it('says the style in get_notebook_context, and how to change it', async () => {
     const answer =
@@ -3652,6 +4035,38 @@ describe("the notebook's style through the connector (#493, RN-AGT-071)", () => 
     expect(
       styleSection({ ...DEFAULT_NOTEBOOK_STYLE, contents: contents as never, contentsPages: true }),
     ).toContain('printed, each list of a contents opens a page, and so does the text after it');
+  });
+
+  it('sets a contents that lists the listings and the equations of every note (#564)', async () => {
+    const asked: unknown[] = [];
+    const adapter = gateways({
+      knowledge: {
+        setStyle: async (_caller: unknown, _notebook: string, style: Record<string, unknown>) => {
+          asked.push(style);
+          return { ...DEFAULT_NOTEBOOK_STYLE, ...style };
+        },
+      },
+    });
+    const contents = { print: { listings: { title: 'Code' }, equations: {} } };
+    const result = await adapter.call(
+      'set_style',
+      { notebook: '01JBQ2X00000000000000000V1', contents },
+      caller,
+    );
+    expect(result.isError).toBe(false);
+    expect(asked).toEqual([{ contents }]);
+    const refused = await adapter.call(
+      'set_style',
+      { notebook: '01JBQ2X00000000000000000V1', contents: { listings: { depth: 2 } } },
+      caller,
+    );
+    expect(refused.isError).toBe(true);
+    const described = JSON.stringify(TOOL_CATALOG.find((tool) => tool.name === 'set_style'));
+    expect(described).toContain('listings');
+    expect(described).toContain('equations');
+    expect(styleSection(DEFAULT_NOTEBOOK_STYLE)).toContain(
+      'headings, figures, tables, listings, equations or attachments',
+    );
   });
 
   it('refuses a value it cannot take, a setting it does not have, and a call that names none', async () => {
@@ -3861,5 +4276,560 @@ describe('what an agent does is recorded for the notebook graph (#495, RN-AGT-07
       caller,
     );
     expect(result.isError).toBe(false);
+  });
+});
+
+describe('every write runs in a Work session (#577, RN-AGT-075)', () => {
+  const NOTEBOOK = '01JBQ2X00000000000000000V1';
+  const FOLDER = '01JBQ2X00000000000000000F1';
+  const OWN = '01JBQ2X0000000000000000WS9';
+
+  /** A gate that records what it was asked, and refuses what `refuse` says. */
+  function gate(refuse?: (call: Record<string, unknown>) => GatewayError | null) {
+    const calls: Array<{ session: string; call: Record<string, unknown> }> = [];
+    return {
+      calls,
+      work: {
+        begin: async () => planned({ sessionId: OWN }),
+        addIntent: async () => planned({ sessionId: OWN }),
+        record: async (_who: AgentCaller, session: string, call: Record<string, unknown>) => {
+          calls.push({ session, call });
+          const refusal = refuse?.(call);
+          if (refusal) throw refusal;
+          return { sessionId: session, intent: 0 };
+        },
+        finish: async () => planned({ sessionId: OWN }),
+      },
+    };
+  }
+
+  it('takes a session on every write but the session’s own, and on the reads it waits on', () => {
+    const released = new Set(Object.values(WORK_KIND_SPECS).flatMap((kind) => kind.releases));
+    const writes = TOOL_CATALOG.filter((tool) => tool.annotations.readOnlyHint !== true);
+    for (const tool of writes) {
+      const { required } = argumentsOf(tool);
+      if (['begin_work', 'add_intent', 'finish_work'].includes(tool.name)) continue;
+      // Every write is released by a kind, or no plan could ever let it through.
+      expect(released.has(tool.name), tool.name).toBe(true);
+      expect(required.has('session'), tool.name).toBe(true);
+      expect(SESSION_WRITES.has(tool.name)).toBe(true);
+    }
+    for (const name of ['get_skill', 'get_notebook_context', 'get_template']) {
+      const tool = TOOL_CATALOG.find((each) => each.name === name);
+      expect(tool && argumentsOf(tool).names).toContain('session');
+      expect(tool && argumentsOf(tool).required.has('session')).toBe(false);
+    }
+  });
+
+  it('refuses a write with no session, saying how to open one, and writes nothing', async () => {
+    let written = false;
+    const { work, calls } = gate();
+    const adapter = gateways({
+      inSession: false,
+      work,
+      knowledge: {
+        createNote: async () => {
+          written = true;
+          return {};
+        },
+      },
+    });
+    const answer = await adapter.call(
+      'create_note',
+      { notebook: NOTEBOOK, folder: FOLDER, content: '---\nname: Nova\n---\n' },
+      caller,
+    );
+    expect(answer.isError).toBe(true);
+    expect(answer.content[0]?.text).toContain('WORK_SESSION_REQUIRED');
+    expect(answer.content[0]?.text).toContain('begin_work');
+    expect(answer.content[0]?.text).toContain('`write-notes`');
+    expect(written).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it('checks a write before it runs, forwards the session, and records the step after', async () => {
+    const forwarded: Array<string | undefined> = [];
+    const { work, calls } = gate();
+    const adapter = gateways({
+      inSession: false,
+      work,
+      knowledge: {
+        createNote: async (who: AgentCaller) => {
+          forwarded.push(who.workSession);
+          return {
+            noteId: '01JBQ2X00000000000000000N2',
+            name: 'Nova',
+            content: '# Nova',
+            revision: 'v1',
+            updatedAt: '2026-12-03T10:00:00.000Z',
+          };
+        },
+      },
+    });
+    const answer = await adapter.call(
+      'create_note',
+      { notebook: NOTEBOOK, folder: FOLDER, content: '---\nname: Nova\n---\n', session: OWN },
+      caller,
+    );
+    expect(answer.isError).toBe(false);
+    expect(forwarded).toEqual([OWN]);
+    expect(calls).toEqual([
+      {
+        session: OWN,
+        call: { phase: 'check', tool: 'create_note', notebook: NOTEBOOK, folder: FOLDER },
+      },
+      {
+        session: OWN,
+        call: { phase: 'done', tool: 'create_note', notebook: NOTEBOOK, folder: FOLDER },
+      },
+    ]);
+  });
+
+  it('records the notebook a write created, which joins its intent', async () => {
+    const { work, calls } = gate();
+    const adapter = gateways({ inSession: false, work });
+    await adapter.call(
+      'create_notebook',
+      { name: 'Achados', description: 'Achados de auditoria', session: OWN },
+      caller,
+    );
+    expect(calls.at(-1)?.call).toEqual({
+      phase: 'done',
+      tool: 'create_notebook',
+      createdNotebook: '01JBQ2X00000000000000000V2',
+    });
+  });
+
+  it('answers a write outside the plan with the intent to add, and writes nothing', async () => {
+    let written = false;
+    const { work } = gate(
+      () =>
+        new GatewayError('PRECONDITION_FAILED', 'create_table is not in the plan.', {
+          reason: 'outside-plan',
+          tool: 'create_table',
+        }),
+    );
+    const adapter = gateways({
+      inSession: false,
+      work,
+      knowledge: {
+        createTable: async () => {
+          written = true;
+          return {};
+        },
+      },
+    });
+    const answer = await adapter.call(
+      'create_table',
+      {
+        notebook: NOTEBOOK,
+        name: 'gastos',
+        schema: { type: 'object', properties: {} },
+        session: OWN,
+      },
+      caller,
+    );
+    expect(answer.isError).toBe(true);
+    const said = answer.content[0]?.text ?? '';
+    expect(said).toContain('PRECONDITION_FAILED: create_table is not in the plan.');
+    expect(said).toContain('`keep-tables`');
+    expect(said).toContain(`add_intent(session: "${OWN}"`);
+    expect(written).toBe(false);
+  });
+
+  it('answers a write before its reads with each read as the call that makes it', async () => {
+    const { work } = gate(
+      () =>
+        new GatewayError('PRECONDITION_FAILED', 'create_note waits on reads.', {
+          reason: 'reads-missing',
+          missing: [`context:${NOTEBOOK}`, `template:${NOTEBOOK}/${FOLDER}`, 'skill:keep-files'],
+        }),
+    );
+    const adapter = gateways({ inSession: false, work });
+    const said =
+      (
+        await adapter.call(
+          'create_note',
+          { notebook: NOTEBOOK, folder: FOLDER, content: '---\nname: Nova\n---\n', session: OWN },
+          caller,
+        )
+      ).content[0]?.text ?? '';
+    expect(said).toContain(`get_notebook_context(notebook: "${NOTEBOOK}", session: "${OWN}")`);
+    expect(said).toContain(
+      `get_template(notebook: "${NOTEBOOK}", folder: "${FOLDER}", session: "${OWN}")`,
+    );
+    expect(said).toContain(`get_skill(name: "keep-files", session: "${OWN}")`);
+  });
+
+  it('records a read made with the session, and says so when it could not', async () => {
+    const { work, calls } = gate();
+    const adapter = gateways({ inSession: false, work });
+    const read = await adapter.call(
+      'get_notebook_context',
+      { notebook: NOTEBOOK, session: OWN },
+      caller,
+    );
+    expect(read.isError).toBe(false);
+    await adapter.call('get_skill', { name: 'keep-files', session: OWN }, caller);
+    expect(calls.map((each) => each.call)).toEqual([
+      { phase: 'read', tool: 'get_notebook_context', notebook: NOTEBOOK },
+      { phase: 'read', tool: 'get_skill', skill: 'keep-files' },
+    ]);
+    // A read with no session is a read, and records nothing.
+    await adapter.call('get_notebook_context', { notebook: NOTEBOOK }, caller);
+    expect(calls).toHaveLength(2);
+
+    const closed = gate(
+      () => new GatewayError('PRECONDITION_FAILED', 'The session is closed.', { reason: 'closed' }),
+    );
+    const late = await gateways({ inSession: false, work: closed.work }).call(
+      'get_notebook_context',
+      { notebook: NOTEBOOK, session: OWN },
+      caller,
+    );
+    expect(late.isError).toBe(false);
+    expect(late.content.at(-1)?.text).toContain(`The Work session ${OWN} did not record this read`);
+  });
+
+  it('opens a session with the reads each intent waits on, and the probe for a file', async () => {
+    const adapter = new McpToolAdapter(
+      {
+        discovery: {},
+        work: {
+          begin: async (_who: AgentCaller, intent: Record<string, unknown>) => {
+            expect(intent).toEqual({
+              kind: 'keep-files',
+              description: 'A photo',
+              notebooks: [NOTEBOOK],
+            });
+            return planned({
+              intents: [
+                {
+                  kind: 'keep-files',
+                  description: 'A photo',
+                  notebooks: [NOTEBOOK],
+                  profile: null,
+                  releases: ['begin_file_upload'],
+                  steps: [
+                    {
+                      id: 'read-skill',
+                      does: 'Read the skill keep-files',
+                      done: false,
+                      missing: ['skill:keep-files'],
+                    },
+                  ],
+                  ran: [],
+                  addedAt: '2026-12-03T10:00:00.000Z',
+                },
+              ],
+            });
+          },
+        },
+      } as never,
+      PRODUCTION_DEFAULT,
+      'https://uploads.memorysmith.app',
+    );
+    const said =
+      (
+        await adapter.call(
+          'begin_work',
+          { kind: 'keep-files', description: 'A photo', notebooks: [NOTEBOOK] },
+          caller,
+        )
+      ).content[0]?.text ?? '';
+    expect(said).toContain(`# Work session \`${SESSION}\``);
+    expect(said).toContain(`get_skill(name: "keep-files", session: "${SESSION}")`);
+    expect(said).toContain(`https://uploads.memorysmith.app${UPLOAD_PROBE.path}`);
+  });
+
+  it('closes a session partial, telling what was left and what the trail recorded of it', async () => {
+    const adapter = gateways({
+      inSession: false,
+      work: {
+        finish: async () =>
+          planned({
+            status: 'closed',
+            result: 'partial',
+            summary: 'Kept the photo',
+            pending: [
+              {
+                intent: 0,
+                kind: 'write-notes',
+                steps: [
+                  { id: 'write', does: 'Write the notes', done: false, tools: ['create_note'] },
+                ],
+              },
+            ],
+          }),
+      },
+      audit: {
+        activity: async () => [
+          {
+            occurredAt: '2026-12-03T10:01:00.000Z',
+            type: 'FileKept',
+            subject: 'FILE',
+            subjectId: 'F1',
+            workSession: SESSION,
+          },
+          {
+            occurredAt: '2026-12-03T10:02:00.000Z',
+            type: 'NoteCreated',
+            subject: 'NOTE',
+            subjectId: 'N9',
+            workSession: null,
+          },
+        ],
+      },
+    });
+    const said =
+      (await adapter.call('finish_work', { session: SESSION, summary: 'Kept the photo' }, caller))
+        .content[0]?.text ?? '';
+    expect(said).toContain(': partial');
+    expect(said).toContain('[ ] Write the notes');
+    expect(said).toContain('FileKept `F1`');
+    expect(said).not.toContain('N9');
+  });
+
+  it('names the agent profile an event of a profile wrote, and says when it was created (#592)', async () => {
+    const adapter = gateways({
+      inSession: false,
+      work: {
+        finish: async () => planned({ status: 'closed', result: 'done', summary: 'Roles' }),
+      },
+      audit: {
+        activity: async () => [
+          {
+            occurredAt: '2026-12-03T10:01:00.000Z',
+            type: 'AgentProfileUpdated',
+            subject: 'NOTEBOOK',
+            subjectId: 'NB1',
+            workSession: SESSION,
+            profile: 'Alfred',
+            created: true,
+          },
+          {
+            occurredAt: '2026-12-03T10:02:00.000Z',
+            type: 'AgentProfileDeleted',
+            subject: 'NOTEBOOK',
+            subjectId: 'NB1',
+            workSession: SESSION,
+            profile: 'Alfred',
+          },
+        ],
+      },
+    });
+    const said =
+      (await adapter.call('finish_work', { session: SESSION, summary: 'Roles' }, caller)).content[0]
+        ?.text ?? '';
+    expect(said).toContain('AgentProfileUpdated agent profile `Alfred`, created');
+    expect(said).toContain('AgentProfileDeleted agent profile `Alfred`');
+    expect(said).not.toContain('AgentProfileDeleted agent profile `Alfred`, created');
+    expect(said).not.toContain('AgentProfileUpdated `NB1`');
+  });
+
+  it('says in whoami and in the handshake that every write runs in one', async () => {
+    const said = (await gateways().call('whoami', {}, caller)).content[0]?.text ?? '';
+    expect(said).toContain('## Every write runs in a Work session');
+    for (const kind of WORK_KINDS) expect(said).toContain(`\`${kind}\``);
+    expect(serverInstructions(PRODUCTION_DEFAULT)).toContain('`begin_work`');
+  });
+});
+
+describe('the agent profiles of a notebook (#586, RN-AGT-082, RN-AGT-083)', () => {
+  const NOTEBOOK = '01JBQ2X00000000000000000V1';
+  const OWN = '01JBQ2X0000000000000000WS9';
+  const SMITH = '## Role\n\nA financial auditor.\n\n## Limits\n\nStops and asks.';
+
+  it('are written in four parts as design-notebook teaches, and derive-model keeps them', () => {
+    const design = skillNamed('design-notebook')?.body ?? '';
+    for (const part of [
+      '**Role**',
+      '**Knowledge\n  context**',
+      '**Behavioral constraints**',
+      '**Limits**',
+    ]) {
+      expect(design).toContain(part);
+    }
+    expect(design).toContain('**The agent profiles it needs.** Ask the person');
+    expect(design).toContain('**Leave the rules of the notebook in the guidance.**');
+    expect(skillNamed('derive-model')?.body).toContain("keep each profile's four");
+  });
+
+  it('are listed, read, declared and deleted through the connector', async () => {
+    const written: unknown[] = [];
+    const deletedNames: string[] = [];
+    const adapter = gateways({
+      knowledge: {
+        agentProfiles: async () => [
+          { name: 'Smith', description: 'An auditor', revision: 'r1', updatedAt: 'now' },
+        ],
+        agentProfile: async (_who: AgentCaller, _notebook: string, name: string) => ({
+          name: 'Smith',
+          description: `An auditor, asked as ${name}`,
+          revision: 'r1',
+          updatedAt: 'now',
+          content: SMITH,
+        }),
+        setAgentProfile: async (
+          _who: AgentCaller,
+          notebook: string,
+          name: string,
+          input: unknown,
+        ) => {
+          written.push({ notebook, name, input });
+          return { name, description: 'An auditor', revision: 'r2', updatedAt: 'now' };
+        },
+        deleteAgentProfile: async (_who: AgentCaller, _notebook: string, name: string) => {
+          deletedNames.push(name);
+        },
+      },
+    });
+    const listed = await adapter.call('list_agent_profiles', { notebook: NOTEBOOK }, caller);
+    expect(listed.content[0]?.text).toContain('"name": "Smith"');
+    const read = await adapter.call(
+      'get_agent_profile',
+      { notebook: NOTEBOOK, name: 'smith' },
+      caller,
+    );
+    expect(read.content[0]?.text).toContain('A financial auditor');
+    const set = await adapter.call(
+      'set_agent_profile',
+      {
+        notebook: NOTEBOOK,
+        name: 'Smith',
+        description: 'An auditor',
+        content: SMITH,
+        baseRevision: null,
+      },
+      caller,
+    );
+    expect(set.isError).toBe(false);
+    expect(written).toEqual([
+      {
+        notebook: NOTEBOOK,
+        name: 'Smith',
+        input: { description: 'An auditor', content: SMITH, baseRevision: null },
+      },
+    ]);
+    const deleted = await adapter.call(
+      'delete_agent_profile',
+      { notebook: NOTEBOOK, name: 'Smith' },
+      caller,
+    );
+    expect(deleted.content[0]?.text).toContain('no longer declares the agent profile Smith');
+    // Typed in another case, the answer still names it as the notebook declares it (#592).
+    const shouted = await adapter.call(
+      'delete_agent_profile',
+      { notebook: NOTEBOOK, name: 'SMITH' },
+      caller,
+    );
+    expect(shouted.content[0]?.text).toContain('no longer declares the agent profile Smith.');
+    expect(shouted.content[0]?.text).not.toContain('SMITH');
+    expect(deletedNames).toEqual(['Smith', 'Smith']);
+    for (const name of ['set_agent_profile', 'delete_agent_profile']) {
+      expect(WORK_KIND_SPECS['design-notebook'].releases).toContain(name);
+      expect(SESSION_WRITES.has(name)).toBe(true);
+    }
+    const getter = TOOL_CATALOG.find((each) => each.name === 'get_agent_profile');
+    expect(getter && argumentsOf(getter).required.has('session')).toBe(false);
+  });
+
+  it('begins work as a profile: the answer carries its definition, read for the session', async () => {
+    const recorded: unknown[] = [];
+    const intent = {
+      kind: 'write-notes' as const,
+      description: 'Audit the entries',
+      notebooks: [NOTEBOOK],
+      profile: 'Smith',
+      releases: ['create_note'],
+      steps: [
+        {
+          id: 'read-profile',
+          does: 'Read the agent profile the intent works as',
+          done: false,
+          missing: [`profile:${NOTEBOOK}/smith`],
+        },
+      ],
+      ran: [],
+      addedAt: '2026-12-03T10:00:00.000Z',
+    };
+    const adapter = gateways({
+      inSession: false,
+      knowledge: {
+        agentProfile: async () => ({
+          name: 'Smith',
+          description: 'An auditor',
+          revision: 'r1',
+          updatedAt: 'now',
+          content: SMITH,
+        }),
+      },
+      work: {
+        begin: async (_who: AgentCaller, asked: Record<string, unknown>) => {
+          expect(asked['profile']).toBe('smith');
+          return planned({ sessionId: OWN, intents: [intent] });
+        },
+        record: async (_who: AgentCaller, session: string, call: unknown) => {
+          recorded.push({ session, call });
+          return { sessionId: session, intent: null };
+        },
+      },
+    });
+    const said =
+      (
+        await adapter.call(
+          'begin_work',
+          { kind: 'write-notes', description: 'Audit', notebooks: [NOTEBOOK], profile: 'smith' },
+          caller,
+        )
+      ).content[0]?.text ?? '';
+    expect(said).toContain('Works as the agent profile **Smith**.');
+    expect(said).toContain('## You work as Smith');
+    expect(said).toContain('A financial auditor.');
+    expect(said).toContain('[x] Read the agent profile the intent works as');
+    expect(said).not.toContain('get_agent_profile(notebook');
+    expect(recorded).toEqual([
+      {
+        session: OWN,
+        call: { phase: 'read', tool: 'get_agent_profile', notebook: NOTEBOOK, profile: 'Smith' },
+      },
+    ]);
+  });
+
+  it('writes as the profile the gate matched, beside the session', async () => {
+    let seen: AgentCaller | null = null;
+    const adapter = gateways({
+      inSession: false,
+      work: {
+        record: async (_who: AgentCaller, session: string, call: Record<string, unknown>) => ({
+          sessionId: session,
+          intent: call['phase'] === 'check' ? 0 : null,
+          profile: call['phase'] === 'check' ? 'Smith' : null,
+        }),
+      },
+      knowledge: {
+        createNote: async (who: AgentCaller) => {
+          seen = who;
+          return {
+            noteId: '01JBQ2X00000000000000000N2',
+            name: 'Nova',
+            content: '# Nova',
+            revision: 'v1',
+            updatedAt: 'now',
+          };
+        },
+      },
+    });
+    await adapter.call(
+      'create_note',
+      {
+        notebook: NOTEBOOK,
+        folder: '01JBQ2X00000000000000000F1',
+        content: '---\nname: Nova\n---\n',
+        session: OWN,
+      },
+      caller,
+    );
+    expect(seen).toMatchObject({ workSession: OWN, agentProfile: 'Smith' });
   });
 });

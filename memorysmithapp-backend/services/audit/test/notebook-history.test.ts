@@ -43,6 +43,15 @@ describe('the history of a notebook (#431, #446)', () => {
     ]);
   });
 
+  it('says the agent profile a connector wrote as, and nothing when it worked as none (#586)', () => {
+    const history = notebookHistoryOf([
+      entry('00', 'NoteCreated', 'n1', { name: 'Ata' }, 'Claude'),
+      { ...entry('05', 'NoteUpdated', 'n1', { name: 'Ata' }, 'Claude'), agentProfile: 'Smith' },
+    ]);
+    expect(history.changes[0]).toMatchObject({ agent: 'Claude', agentProfile: 'Smith' });
+    expect(history.changes[1]).not.toHaveProperty('agentProfile');
+  });
+
   it('leaves out what a notebook created from it would not carry', () => {
     const history = notebookHistoryOf([
       entry('00', 'NotebookShared', 'nb'),

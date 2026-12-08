@@ -101,12 +101,18 @@ export function ModelHistoryList({
                       data-label={t('model.historyColumns.who')}
                       className={change.agent ? 'model-history-who is-agent' : 'model-history-who'}
                     >
-                      {change.agent ??
-                        (change.you === undefined
-                          ? t('history.aPerson')
-                          : change.you
-                            ? t('noteAuthor.you')
-                            : t('noteAuthor.person'))}
+                      {change.agent && change.agentProfile
+                        ? // The agent profile it wrote as, after the connector (#586).
+                          t('history.agentAs', {
+                            agent: change.agent,
+                            profile: change.agentProfile,
+                          })
+                        : (change.agent ??
+                          (change.you === undefined
+                            ? t('history.aPerson')
+                            : change.you
+                              ? t('noteAuthor.you')
+                              : t('noteAuthor.person')))}
                     </td>
                   ) : null}
                   <td data-label={t('model.historyColumns.line')} className="model-history-line">

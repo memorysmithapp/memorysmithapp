@@ -15,9 +15,15 @@ import {
   notebookNamesSchema,
   previewSchema,
   searchResultSchema,
+  WORK_PROFILE_HEADER,
+  WORK_SESSION_HEADER,
 } from '@memorysmithapp/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HttpDiscoveryGateway, HttpKnowledgeGateway } from '../src/adapters/http-gateways.js';
+import {
+  HttpDiscoveryGateway,
+  HttpKnowledgeGateway,
+  HttpWorkGateway,
+} from '../src/adapters/http-gateways.js';
 import type { AgentCaller } from '../src/mcp/gateway.js';
 
 const caller = {
@@ -99,6 +105,7 @@ describe('the connector reads Discovery as the contracts publish it', () => {
       searchResultSchema.parse({
         mode: 'lexical',
         hits: [{ note: ref(LAW, 'Lei 14.133'), section: 'Vigência', excerpt: 'Art. 75', score: 2 }],
+        terms: ['art. 75'],
       }),
     );
 
@@ -503,5 +510,52 @@ describe('the connector reads a model as its notebook stands (#431)', () => {
       { name: '', values: { a: 'b' } },
       { name: 'X', values: {} },
     ]);
+  });
+});
+
+describe('the Work session a write runs in travels to the core (#577)', () => {
+  it('as a header of every call the write makes, and of none outside it', async () => {
+    apiAnswering({});
+    const knowledge = new HttpKnowledgeGateway('https://api.internal');
+    await knowledge.deleteNotebook({ ...caller, workSession: '01JBQ2X0000000000000000WS1' }, 'V1');
+    await knowledge.deleteNotebook(caller, 'V1');
+    const sent = vi
+      .mocked(fetch)
+      .mock.calls.map(
+        ([, init]) => (init?.headers as Record<string, string>)[WORK_SESSION_HEADER] ?? null,
+      );
+    expect(sent).toEqual(['01JBQ2X0000000000000000WS1', null]);
+  });
+
+  it('with the agent profile it is made as beside it, and never alone (#586)', async () => {
+    apiAnswering({});
+    const knowledge = new HttpKnowledgeGateway('https://api.internal');
+    const session = '01JBQ2X0000000000000000WS1';
+    await knowledge.deleteNotebook(
+      { ...caller, workSession: session, agentProfile: 'Smith' },
+      'V1',
+    );
+    await knowledge.deleteNotebook({ ...caller, agentProfile: 'Smith' }, 'V1');
+    const sent = vi
+      .mocked(fetch)
+      .mock.calls.map(
+        ([, init]) => (init?.headers as Record<string, string>)[WORK_PROFILE_HEADER] ?? null,
+      );
+    expect(sent).toEqual(['Smith', null]);
+  });
+
+  it('never on the routes of the sessions themselves', async () => {
+    apiAnswering({ sessionId: 'S', intent: 0 });
+    await new HttpWorkGateway('https://api.internal').record(
+      { ...caller, workSession: '01JBQ2X0000000000000000WS1' },
+      '01JBQ2X0000000000000000WS1',
+      { phase: 'check', tool: 'create_note' },
+    );
+    const [url, init] = vi.mocked(fetch).mock.calls[0] ?? [];
+    expect(url).toBe(
+      'https://api.internal/knowledge/work-sessions/01JBQ2X0000000000000000WS1/calls',
+    );
+    expect((init?.headers as Record<string, string>)[WORK_SESSION_HEADER]).toBeUndefined();
+    expect((init?.headers as Record<string, string>)['authorization']).toBe('Bearer access.jwt');
   });
 });

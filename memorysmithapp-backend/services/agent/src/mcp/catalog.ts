@@ -16,6 +16,13 @@
 
 import { createHash } from 'node:crypto';
 import {
+  TAG_LIMIT,
+  TAG_MAX_LENGTH,
+  WORK_KIND_SPECS,
+  WORK_KINDS,
+  WORK_READ_TOOLS,
+} from '@memorysmithapp/contracts';
+import {
   BUILD_DASHBOARDS_SKILL,
   DESIGN_NOTEBOOK_SKILL,
   KEEP_FILES_SKILL,
@@ -170,7 +177,7 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'Returns the written method for one task, by name. The names come from whoami and from ' +
       'the instructions of this server, which both index them, and a skill is meant to be read ' +
       'BEFORE the task, not after it went wrong. It teaches: it never validates and never ' +
-      'writes anything.',
+      'writes in a notebook.',
     inputSchema: object(
       {
         name: {
@@ -183,6 +190,118 @@ const DEFINITIONS: readonly ToolDefinition[] = [
     annotations: { readOnlyHint: true },
   },
   {
+    name: 'begin_work',
+    title: 'Begin a Work session: declare what you are about to write',
+    description:
+      'Opens the Work session every write runs in, with its first intent: the kind of work, ' +
+      'what the person asked for, and the notebooks it touches. Each kind releases its own ' +
+      'operations and asks its own reads first: the skill of the kind and the context of each ' +
+      'notebook, and for a note written in a folder with a template, that template. The answer ' +
+      'names the session, the reads to make with it and what each intent releases. Pass its ' +
+      '`sessionId` as `session` to every write and to those reads; a write outside the plan, or ' +
+      'before its reads, is refused saying what to do. Declare more work in the same session ' +
+      'with add_intent, and close it with finish_work. When the notebook declares agent ' +
+      'profiles, the intent works as one, named in `profile`: the answer carries its whole ' +
+      'definition, already read for the session, so its read step is done and there is no ' +
+      'get_agent_profile to call for it; that definition is how you work for the rest of the ' +
+      'intent. Reading needs no session. A person holds ' +
+      'at most three open sessions, and one with no call for two hours ends by itself. The ' +
+      'kinds: ' +
+      WORK_KINDS.map((kind) => `\`${kind}\`, ${WORK_KIND_SPECS[kind].summary.toLowerCase()}`).join(
+        ' ',
+      ),
+    inputSchema: object(
+      {
+        kind: {
+          type: 'string',
+          enum: [...WORK_KINDS],
+          description: 'The kind of work this intent is.',
+        },
+        description: {
+          type: 'string',
+          description: 'What the person asked for, in a sentence or two, as you understood it.',
+        },
+        notebooks: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'The identifiers of the notebooks this intent writes in. Required for every kind ' +
+            'but design-notebook, which may name none when it creates the notebook.',
+        },
+        profile: {
+          type: 'string',
+          description:
+            'The agent profile of the notebook this intent works as, by its name, as ' +
+            'get_notebook_context lists them. Leave it out when the notebook declares none or ' +
+            'only one, which is then taken; name one when it declares several.',
+        },
+      },
+      ['kind', 'description'],
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  },
+  {
+    name: 'add_intent',
+    title: 'Add an intent to a Work session',
+    description:
+      'Adds another intent to an open Work session: what to do when the person asks for more, ' +
+      'or when a write was refused as outside the plan. It takes the same kind, description and ' +
+      'notebooks as begin_work, and answers what the new intent asks before its first write. A ' +
+      'new intent that works as an agent profile answers its definition as begin_work does, ' +
+      'already read for the session. A session holds up to twelve intents.',
+    inputSchema: object(
+      {
+        session: { type: 'string', description: 'The session, as begin_work answered it.' },
+        kind: { type: 'string', enum: [...WORK_KINDS], description: 'The kind of work.' },
+        description: {
+          type: 'string',
+          description: 'What the person asked for, in a sentence or two.',
+        },
+        notebooks: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'The identifiers of the notebooks this intent writes in.',
+        },
+        profile: {
+          type: 'string',
+          description:
+            'The agent profile of the notebook this intent works as, by its name, as ' +
+            'get_notebook_context lists them. Leave it out when the notebook declares none or ' +
+            'only one, which is then taken; name one when it declares several.',
+        },
+      },
+      ['session', 'kind', 'description'],
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  },
+  {
+    name: 'finish_work',
+    title: 'Finish a Work session',
+    description:
+      'Closes a Work session with how it ended and a summary for the person, and is never ' +
+      'refused, a session that ended by itself included. A session closed with a step of an ' +
+      'intent still open is recorded as partial, and the answer lists the steps still pending ' +
+      'per intent, which you tell the person. It also answers what each intent ran and what the ' +
+      'trail recorded of the session. `result` is `done` (the default), or `given-up` when the ' +
+      'person stopped or the work cannot be done.',
+    inputSchema: object(
+      {
+        session: { type: 'string', description: 'The session, as begin_work answered it.' },
+        summary: {
+          type: 'string',
+          description: 'What was done, in a few sentences, as you would tell the person.',
+        },
+        result: {
+          type: 'string',
+          enum: ['done', 'given-up'],
+          description: 'How the work ended. Left out, `done`.',
+        },
+      },
+      ['session', 'summary'],
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  },
+  {
     name: 'list_notebooks',
     title: 'List notebooks',
     description:
@@ -192,10 +311,23 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'which also names its owner and the access the share grants: `reader` writes nothing, ' +
       '`content-editor` writes notes and files but not folders, guidance or templates, ' +
       '`notebook-editor` writes all of them; `pendingAccess` is an increase waiting for the ' +
-      "person's acceptance, which grants nothing until accepted. Call whoami before it: " +
+      "person's acceptance, which grants nothing until accepted. Each carries `tags`, the " +
+      "notebook's own, which everybody who reaches it sees, and `personalTags`, this person's " +
+      'own, which nobody else sees. A tag is a word or key:value (`school`, ' +
+      '`environment:production`), compared whatever its case. Pass `tags` to list only the ' +
+      'notebooks that carry every one of them, as their own or as a personal one; a key and a ' +
+      'colon alone (`environment:`) matches every value of the key. Call whoami before it: ' +
       'whoami lists the same notebooks, together with how to write in them and the skills to ' +
       'read before a task.',
-    inputSchema: object({}),
+    inputSchema: object({
+      tags: {
+        type: 'array',
+        items: { type: 'string' },
+        description:
+          'Optional. Only the notebooks that carry every one of these tags: a tag, or a key ' +
+          'and a colon alone for every value of the key.',
+      },
+    }),
     annotations: { readOnlyHint: true },
   },
   {
@@ -223,6 +355,25 @@ const DEFINITIONS: readonly ToolDefinition[] = [
         },
       },
       ['name', 'description'],
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: 'update_notebook',
+    title: 'Rename a notebook',
+    description:
+      'Gives a notebook a new name, keeping its identifier, its guidance, its folders, its ' +
+      'templates and every note. Nothing is written to any note, and every link keeps working: ' +
+      'a link finds a notebook by its identifier, never by its name. Only the owner of the ' +
+      'subscription may rename a notebook, and a name of 1 to 120 characters whose address ' +
+      'another notebook of the subscription already holds is refused with ALREADY_EXISTS, ' +
+      'naming that notebook; a refusal changes nothing. Answers the notebook as it now is.',
+    inputSchema: object(
+      {
+        notebook: notebookArgument,
+        name: { type: 'string', description: 'The new name of the notebook, 1 to 120 characters.' },
+      },
+      ['notebook', 'name'],
     ),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   },
@@ -302,6 +453,82 @@ const DEFINITIONS: readonly ToolDefinition[] = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
   },
   {
+    name: 'list_agent_profiles',
+    title: 'List the agent profiles of a notebook',
+    description:
+      'The agent profiles a notebook declares: the roles the assistant takes in it, each by ' +
+      'name and description, with the revision of each. get_notebook_context lists them too, ' +
+      'after the guidance; read one whole with get_agent_profile.',
+    inputSchema: object({ notebook: notebookArgument }, ['notebook']),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'get_agent_profile',
+    title: 'Read an agent profile of a notebook, with its revision',
+    description:
+      'One agent profile whole: its definition in four parts — role, knowledge context, ' +
+      'behavioral constraints, limits — and the revision to pass back as baseRevision when ' +
+      'you rewrite it. An intent that works as a profile reads it first: it is the system ' +
+      'prompt of that work, and its limits are yours to keep, since the server enforces none ' +
+      'of them. The guidance of the notebook still holds beside it.',
+    inputSchema: object(
+      {
+        notebook: notebookArgument,
+        name: { type: 'string', description: 'The name of the profile, whatever its case.' },
+      },
+      ['notebook', 'name'],
+    ),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'set_agent_profile',
+    title: 'Declare or rewrite an agent profile of a notebook',
+    description:
+      'Declares an agent profile of a notebook, or rewrites one: a role the assistant takes ' +
+      'there, such as an auditor that only reads and writes opinions, or an organiser that ' +
+      'keeps the folders in order. Its name is one word (a letter, then letters, digits or ' +
+      'hyphens), unique whatever its case; its description is one line a list shows; its ' +
+      'content is Markdown in four parts, each under its heading: `## Role`, `## Knowledge ' +
+      'context`, `## Behavioral constraints` and `## Limits`. The rules of the notebook that ' +
+      'hold for everyone stay in the guidance. Only whoever administers the notebook declares ' +
+      'them. Pass baseRevision null for a profile the notebook does not have yet, or the ' +
+      'revision get_agent_profile answered; the answer is the revision this write produced. A ' +
+      'notebook declares at most twenty.',
+    inputSchema: object(
+      {
+        notebook: notebookArgument,
+        name: { type: 'string', description: 'The name of the profile: one word, e.g. Smith.' },
+        description: {
+          type: 'string',
+          description: 'What the profile is for, in one line of at most 300 characters.',
+        },
+        content: {
+          type: 'string',
+          description: 'The definition, in Markdown, in its four parts.',
+        },
+        baseRevision: baseRevisionArgument,
+      },
+      ['notebook', 'name', 'description', 'content', 'baseRevision'],
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  },
+  {
+    name: 'delete_agent_profile',
+    title: 'Delete an agent profile of a notebook',
+    description:
+      'Removes an agent profile of a notebook. Its notes and its guidance stay; an intent ' +
+      'can no longer work as it, and what was written as it keeps its name in the trail. ' +
+      'Confirm with the person first.',
+    inputSchema: object(
+      {
+        notebook: notebookArgument,
+        name: { type: 'string', description: 'The name of the profile, whatever its case.' },
+      },
+      ['notebook', 'name'],
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+  },
+  {
     name: 'create_folder',
     title: 'Create a folder',
     description:
@@ -378,6 +605,28 @@ const DEFINITIONS: readonly ToolDefinition[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   },
   {
+    name: 'set_tags',
+    title: "Set the notebook's tags",
+    description:
+      "Sets the notebook's own tags, whole: the list given replaces the one it had, and an " +
+      'empty list removes them all. A tag is a word or key:value with one colon, no comma, up ' +
+      `to ${TAG_MAX_LENGTH} characters, at most ${TAG_LIMIT} of them; a tag written twice ` +
+      'whatever its case is kept once. Everybody who reaches the notebook sees them and ' +
+      'list_notebooks filters by them. Only whoever administers the notebook sets them. Tag ' +
+      'what the notebook is (`environment:production`, `semester:1`), when the person asks for ' +
+      "it; a person's personal tags are theirs, set only in the interface. Answers the tags as " +
+      'they are kept.',
+    inputSchema: object(
+      {
+        notebook: notebookArgument,
+        tags: { type: 'array', items: { type: 'string' } },
+      },
+      ['notebook', 'tags'],
+    ),
+    // The same list twice is the same tags (#601).
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  },
+  {
     name: 'set_style',
     title: "Set the notebook's style",
     description:
@@ -393,7 +642,8 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       '(start or end), with screen and print groups for one medium or "none" there, as ' +
       '{ "print": { "place": "end", "keys": ["status", "data"], "title": "Registro" } }; {} draws ' +
       'every key at the top. contents is the table of contents every note draws when it writes no ' +
-      'contents block: headings (title, depth 1 to 6), figures, tables and attachments (title), ' +
+      'contents block: headings (title, depth 1 to 6), figures (images and diagrams), tables, ' +
+      'listings (code blocks), equations ($$ blocks) and attachments (title), ' +
       'place, and screen and print groups, as { "print": { "place": "start", "headings": {} } }; ' +
       'null draws none; contentsPages (true or false, false by default) makes each list of the ' +
       'printed contents open a page, and the text after it start a new one. Both are replaced whole, in the shape of their blocks, which write-notes ' +
@@ -431,7 +681,8 @@ const DEFINITIONS: readonly ToolDefinition[] = [
           type: ['object', 'null'],
           description:
             'The contents every note draws when it writes no contents block (#521), replaced ' +
-            'whole: headings, figures, tables, attachments, place, and screen and print groups ' +
+            'whole: headings, figures, tables, listings, equations, attachments, place, and screen and ' +
+            'print groups ' +
             'or "none"; null for none.',
         },
         orientation: { type: 'string', enum: ['portrait', 'landscape'] },
@@ -1099,15 +1350,18 @@ const DEFINITIONS: readonly ToolDefinition[] = [
   },
   {
     name: 'import_table',
-    title: 'Import rows from a CSV or an Excel file',
+    title: 'Import rows from a CSV, TSV, Excel, JSON or XML file',
     description:
-      'Reads the rows of a CSV or an Excel workbook (.xlsx) the notebook keeps, by its name, `fileName`, as ' +
-      'list_files prints it: the first line is the header, each line after it a row. With no ' +
-      '`table`, or with `dryRun: true`, it writes NOTHING and answers the schema the sheet ' +
+      'Reads the rows of a CSV, a TSV, an Excel workbook (.xlsx), a JSON or an XML file the notebook keeps, by its name, `fileName`, as ' +
+      'list_files prints it: the first line is the header, each line after it a row; a JSON gives an ' +
+      'array of objects, an XML a root of repeated records, each key or field a column. With no ' +
+      '`table` it writes NOTHING and answers the schema the sheet ' +
       'suggests, the column each header becomes and the first rows: show them to the person, ' +
-      'then create_table and call this again with the table. With a table, every header must be ' +
+      'then create_table and call this again with the table. With a table and `dryRun: true` it writes ' +
+      'nothing and answers how many rows would go in and how many would change. With a table, every header must be ' +
       'one of its columns, and every line is checked before the first is written: one that does ' +
-      'not fit refuses the whole file, naming its line. A CSV may be written in pt-BR: a ' +
+      'not fit, a key the table holds (in insert) or a file past the row ceiling refuses the whole file, naming its line; ' +
+      'a write that fails midway is undone, so the table is never left half imported. A CSV may be written in pt-BR: a ' +
       'semicolon between fields, 1.250,75 as a number and 29/10/2026 as a date. `sheet` picks a ' +
       'sheet of a workbook, the first one by default. `mode: "upsert"` changes the rows whose ' +
       'key the table already holds instead of refusing them. Keep the file first, as the skill ' +
@@ -1126,7 +1380,10 @@ const DEFINITIONS: readonly ToolDefinition[] = [
           enum: ['insert', 'upsert'],
           description: 'insert, the default, or upsert.',
         },
-        dryRun: { type: 'boolean', description: 'true reads and proposes, and writes nothing.' },
+        dryRun: {
+          type: 'boolean',
+          description: 'true reads and proposes, or with a table checks, and writes nothing.',
+        },
       },
       ['notebook', 'fileName'],
     ),
@@ -1698,12 +1955,22 @@ const DEFINITIONS: readonly ToolDefinition[] = [
     title: 'Search the community models',
     description:
       'Finds the models published to the community, by every word given in their name, ' +
-      'objective, description, audience or author, and by language. Each answers its public ' +
-      'identifier, what it is for, its author and its parameters. Offer one ' +
-      'before designing a notebook from scratch, when it fits what the person wants.',
+      'objective, description, audience, author or tags, by language, and by tags. Each ' +
+      'answers its public identifier, what it is for, its author, its parameters and `tags`, ' +
+      "its notebook's own. A tag is a word or key:value (`school`, `environment:production`), " +
+      'compared whatever its case. Pass `tags` to find only the models that carry every one ' +
+      'of them; a key and a colon alone (`environment:`) matches every value of the key. ' +
+      'Offer one before designing a notebook from scratch, when it fits what the person wants.',
     inputSchema: object({
       query: { type: 'string', description: 'Optional: words to find.' },
       language: { type: 'string', description: 'Optional: a BCP 47 tag, such as pt or en.' },
+      tags: {
+        type: 'array',
+        items: { type: 'string' },
+        description:
+          'Optional. Only the models that carry every one of these tags: a tag, or a key ' +
+          'and a colon alone for every value of the key.',
+      },
     }),
     annotations: { readOnlyHint: true },
   },
@@ -1755,7 +2022,8 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'The timeline of a note: who changed it, when, and with which agent. It survives the ' +
       'note moving to another folder, because it is keyed by the note identifier. It ' +
       'answers a list of entries, each with occurredAt, type, userId, agentName, ' +
-      'agentClientId (null for a write the person made without a connector) and revision ' +
+      'agentClientId (null for a write the person made without a connector), agentProfile ' +
+      '(the agent profile the write was made as, or null) and revision ' +
       '(null for an event that wrote no content), which read_note takes as asOf. A person ' +
       'editing in the interface saves as they type, so a run of saves of one edit session is ' +
       'one entry of type EditSession, with its session, saves, startedAt, occurredAt and its ' +
@@ -1772,6 +2040,9 @@ const DEFINITIONS: readonly ToolDefinition[] = [
  * What every tool that writes in a notebook says of a shared one (RN-AGT-054):
  * said once here and appended, so no write tool can be added without it.
  */
+/** The tools that open, revise and close a Work session, which run in none. */
+export const WORK_SESSION_TOOLS = ['begin_work', 'add_intent', 'finish_work'] as const;
+
 const SHARED_REFUSAL =
   ' A notebook shared with this person from another subscription refuses what its access does ' +
   'not allow with FORBIDDEN, naming its owner: list_notebooks says which notebooks are shared ' +
@@ -1785,8 +2056,60 @@ function writesInANotebook(tool: ToolDefinition): boolean {
   return writes && 'notebook' in properties;
 }
 
+/**
+ * The Work session every write runs in (#577, RN-AGT-075): an argument of
+ * every tool that writes, required, and of the reads a session waits on,
+ * optional, added here so no write tool can be added without it.
+ */
+const SESSION_WRITE =
+  ' It runs in a Work session: pass the session begin_work answered as `session`. A write ' +
+  'outside the plan of the session, or before the reads it waits on, is refused saying what to ' +
+  'do, and nothing is written.';
+const SESSION_READ =
+  ' Given the `session` you are working in, the session records the read, which its writes ' +
+  'wait on; it needs none to read.';
+
+function writesInASession(tool: ToolDefinition): boolean {
+  return (
+    tool.annotations.readOnlyHint !== true &&
+    !(WORK_SESSION_TOOLS as readonly string[]).includes(tool.name)
+  );
+}
+
+function withSession(tool: ToolDefinition, required: boolean): ToolDefinition {
+  const schema = tool.inputSchema as { properties?: Record<string, unknown>; required?: string[] };
+  return {
+    ...tool,
+    description: tool.description + (required ? SESSION_WRITE : SESSION_READ),
+    inputSchema: {
+      ...schema,
+      properties: {
+        ...(schema.properties ?? {}),
+        session: {
+          type: 'string',
+          description: required
+            ? 'The Work session this write runs in, as begin_work answered it.'
+            : 'The Work session this read is made for, when you are working in one.',
+        },
+      },
+      ...(required ? { required: [...(schema.required ?? []), 'session'] } : {}),
+    },
+  };
+}
+
 export const TOOL_CATALOG: readonly ToolDefinition[] = DEFINITIONS.map((tool) =>
   writesInANotebook(tool) ? { ...tool, description: tool.description + SHARED_REFUSAL } : tool,
+).map((tool) =>
+  writesInASession(tool)
+    ? withSession(tool, true)
+    : WORK_READ_TOOLS.includes(tool.name)
+      ? withSession(tool, false)
+      : tool,
+);
+
+/** The tools that run in a Work session, every write but the session's own. */
+export const SESSION_WRITES: ReadonlySet<string> = new Set(
+  TOOL_CATALOG.filter(writesInASession).map((tool) => tool.name),
 );
 
 /** The arguments a tool declares, in the order it declares them, and the required ones. */
@@ -1835,6 +2158,7 @@ export const CATALOG_VERSION = createHash('sha256')
  */
 export const READING_PATH = [
   'list_notebooks',
+  'begin_work',
   'get_notebook_context',
   'get_template',
   'create_note',

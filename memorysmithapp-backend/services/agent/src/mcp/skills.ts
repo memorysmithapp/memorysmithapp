@@ -28,7 +28,9 @@ import {
   MARKDOWN_SPEC_URL,
   RECOGNISED_NOTATION,
   UPLOAD_PROBE,
+  WORK_KIND_SPECS,
   type RecognisedNotation,
+  type WorkKind,
 } from '@memorysmithapp/contracts';
 
 export interface Skill {
@@ -81,11 +83,17 @@ export const FORMATTING_USES: Readonly<Record<string, string>> = {
   image: 'A figure the text refers to, with a description of what it shows',
   'image-dimensions': 'A figure that has to fit: its width, or its width and height',
   'contents-block':
-    'A long note read by its sections, or printed with the page of each heading, figure and table; a notebook whose every note needs one sets it in its style instead',
+    'A long note read by its sections, or printed with the page of each heading, figure, table, listing and equation; a notebook whose every note needs one sets it in its style instead',
   'properties-block':
     "A note whose properties are drawn apart from the notebook's choice: only some keys, under a title of their own, or at its end as a colophon",
   'table-caption':
     'A table cited by its title, listed in a contents and printed above its appendix',
+  'figure-caption':
+    'An image or a diagram cited by its caption and listed among the figures of a contents; write the keyword, never a number',
+  'listing-caption':
+    'A code block cited by its caption and listed among the listings of a contents; write the keyword, never a number',
+  'equation-caption':
+    'A formula on a line of its own cited by its caption and listed among the equations of a contents; write the keyword, never a number',
 };
 
 /**
@@ -149,10 +157,29 @@ shared one who owns it and the access the share grants. A notebook shared with
 When the person asks you to write in one, say whose notebook it is and that the
 share is read-only, instead of trying.`;
 
+/**
+ * What a skill says of the Work session its task runs in (#577), from the
+ * one table of kinds the core checks against: the kind to declare, and what
+ * it releases.
+ */
+function inASession(kind: WorkKind, more = ''): string {
+  const spec = WORK_KIND_SPECS[kind];
+  return (
+    `**Write in a Work session.** Before the first write, declare the task with ` +
+    `\`begin_work\`, an intent of the kind \`${kind}\` naming the notebooks it ` +
+    `touches, and pass the session it answers as \`session\` to every write and to ` +
+    `the reads it waits on. It releases ${spec.releases.map((tool) => `\`${tool}\``).join(', ')}; ` +
+    `anything else is another intent, added with \`add_intent\`.${more ? ` ${more}` : ''} ` +
+    `Close it with \`finish_work\` when you are done, and tell the person what its ` +
+    `answer says was left.`
+  );
+}
+
 const DESIGN_NOTEBOOK = `# Designing a notebook
 
-A notebook is a guidance, a tree of folders that each say what they hold, a
-template for each folder that receives notes, and the notes themselves. This
+A notebook is a guidance, the agent profiles its assistant works as, a tree of
+folders that each say what they hold, a template for each folder that receives
+notes, and the notes themselves. This
 skill is how to build one that the next agent writes in correctly and a person
 can read and curate.
 
@@ -169,30 +196,44 @@ ${SHARED_NOTEBOOKS} A new notebook is always created in this subscription, so
 designing one never needs a shared notebook's permission; changing the guidance,
 folders or templates of a shared one does.
 
+${inASession(
+  'design-notebook',
+  'A notebook it creates joins it. The one real note of each folder is writing notes: add an intent `write-notes` naming the new notebook, and read its context and the template of the folder first, as the next agent will.',
+)}
+
 ## The order of the work
 
 1. **What the notebook is, and what it leaves out.** A paragraph each. The
    second saves work later: a notebook that never says what it excludes
    accumulates everything.
-2. **The kinds of note, and the folders that hold them.**
-3. **The properties and tags** that classify the notes.
-4. **The maps of content** that gather a context.
-5. **A template for every folder that receives notes.**
-6. **Create it, in this order:** the notebook, its guidance — whose first line
-   is its first paragraph, never a heading — and the folders that receive notes
-   now, in reading order, each with its template and one real note that follows
-   it. A subfolder the structure names is created when its first note arrives.
-7. **Read it back** with \`get_notebook_context\`, as the next agent will.
+2. **The agent profiles it needs.** Ask the person which roles an assistant
+   takes here — an auditor that only reads the entries and writes opinions, an
+   organiser that keeps the folders in order — or whether one is enough. Each
+   is a profile of its own; a notebook may declare none.
+3. **The kinds of note, and the folders that hold them.**
+4. **The properties and tags** that classify the notes.
+5. **The maps of content** that gather a context.
+6. **A template for every folder that receives notes.**
+7. **Create it, in this order:** the notebook, its guidance — whose first line
+   is its first paragraph, never a heading — its agent profiles with
+   \`set_agent_profile\`, and the folders that receive notes now, in reading
+   order, each with its template and one real note that follows it. A
+   subfolder the structure names is created when its first note arrives.
+8. **Read it back** with \`get_notebook_context\`, as the next agent will.
 
 ## The guidance
 
-The guidance is what the next agent reads before writing. Write it for that
-reader, and state each convention once.
+The guidance is what the next agent reads before writing, whatever profile it
+works as: it holds the rules of the notebook, which hold for everyone who
+writes in it. Write it for that reader, and state each convention once.
 
 - **Open with the paragraph that says what the notebook is, and never with a
   heading.** Its first line is that paragraph, not \`# \` and the name: the
   Notebook Context prints the name of the notebook as a heading right above it,
   so a heading of your own shows the name twice to every reader.
+- **Keep the role out of it.** Who an assistant is here, what it knows, how it
+  behaves and where it stops belong to the agent profiles, below; the guidance
+  says what every one of them keeps.
 - **Say what belongs, and where the rest goes.**
 - **Name the vocabulary.** If the owner says "finding" and not "issue", write it
   down: the words of the notebook become the words of its search.
@@ -202,6 +243,29 @@ reader, and state each convention once.
   of content live.
 - **Keep to the conventions of this notebook.** How the product reads a note is
   explained in \`write-notes\`; the guidance says what this notebook chose.
+
+## The agent profiles
+
+An agent profile is a role an assistant takes in this notebook: the assistant
+is the client the person uses, and the profile is who it is here. An intent of
+a Work session works as one, reads it first, and every write it makes is
+recorded as the person's, through the assistant, as that profile.
+
+- **Declare one per role the person named**, with \`set_agent_profile\`: a name
+  of one word the person calls it by (\`Smith\`, \`Alfred\`), a description of
+  one line a list shows, and \`baseRevision: null\`.
+- **Write each in four parts**, each under a heading of its own, in this
+  order: **Role** — what the agent is here, and for whom; **Knowledge
+  context** — the part of the domain it works on, its vocabulary and where to
+  look; **Behavioral constraints** — what it always does and never does;
+  **Limits** — what is out of its scope, and when it stops and asks the person.
+  The four parts are a shape the next agent reads in a known order; the server
+  checks none of them, and enforces none of its limits.
+- **Leave the rules of the notebook in the guidance.** A profile says what is
+  particular to its role; naming, properties and how a note is written are the
+  guidance's, and hold for every profile.
+- **One profile is enough when there is one role.** It is taken by every
+  intent that names none; with several, each intent names the one it works as.
 
 ## Short notes, one concept each
 
@@ -278,7 +342,8 @@ reader, and state each convention once.
 - **How its notes look is the notebook's style**, not the guidance: the face,
   the alignment of headings, text and tables, whether the headings are numbered
   1, 1.1, 1.2, which properties every note shows and where, the contents every
-  note carries, and how a note prints — which way the page lies, how wide tables
+  note carries (its headings, figures, tables, listings, equations and
+  attachments, each list on its own), and how a note prints — which way the page lies, how wide tables
   fit. When the person says how the notes should look or print, set it once with
   \`set_style\`, and keep a \`:::{style}\` block for the one passage of a note
   that differs. Never write numbers into the headings of a guidance or a
@@ -368,7 +433,10 @@ ${formattingTable()}
 
 ## Before you say it is done
 
-1. The guidance opens with the paragraph that says what the notebook is.
+1. The guidance opens with the paragraph that says what the notebook is, and
+   holds the rules every writer keeps; each agent profile the person asked for
+   is declared, in its four parts: role, knowledge context, behavioral
+   constraints and limits.
 2. Every folder that receives notes, subfolders included, has its own template.
 3. Every folder description says the question its notes answer, what they
    carry and where the rest goes.
@@ -453,7 +521,12 @@ source code and structuring what is learned. Getting from one to the other is
 rewriting, and this is how.
 
 The source notebook is never changed. The model is a **new notebook** of the
-subscription, created for it and declared as a model at the end. The model IS
+subscription, created for it and declared as a model at the end. The work
+is three intents of one Work session: \`design-notebook\` for the model
+notebook, \`write-notes\` for its examples, and \`derive-model\` naming the
+model notebook, added with \`add_intent\` once it exists, to declare it.
+
+${inASession('derive-model')} The model IS
 that notebook, read as it stands whenever a notebook is created from it, and its
 history is the history of the notebook. Only the owner of the subscription
 declares a model and changes it.
@@ -482,8 +555,11 @@ author, never yours.
      the next notebook has to say it: \`{{client}}\`, \`{{system}}\`.
 4. **Rewrite, do not substitute.** Replacing the name of the organization with
    \`{{organization}}\` is not enough when the whole sentence only makes sense for
-   that case. Rewrite the guidance, the folder descriptions and the templates for
-   the new objective.
+   that case. Rewrite the guidance, the folder descriptions, the templates and
+   the agent profiles for the new objective, and keep each profile's four
+   parts — role, knowledge context, behavioral constraints and limits — each
+   rewritten for it. A profile named after a person of the case is renamed for
+   its role. A notebook created from the model declares the same profiles.
 5. **Write the examples anew.** A real note almost always carries facts of the
    case. Write one illustrative note per folder with a template, for the model;
    copy a real one only when the author asks for it, and only after reviewing it
@@ -495,8 +571,8 @@ author, never yours.
 ## Building it
 
 1. Create the model notebook with \`create_notebook\`, and write its guidance,
-   folders, templates and examples as \`design-notebook\` says, with the rewritten
-   text.
+   agent profiles, folders, templates and examples as \`design-notebook\` says,
+   with the rewritten text.
 2. Once the author reviewed it, declare it with \`declare_model\`: the objective
    the author chose, who it is for, and each parameter — its name, what it is,
    an example, its type (\`text\`, \`list\`, \`boolean\` or \`date\`), and whether
@@ -733,6 +809,11 @@ one key of the frontmatter. Everything else you write is text, and nothing more.
 
 ${SHARED_NOTEBOOKS}
 
+${inASession(
+  'write-notes',
+  'A note written in a folder with a template waits on a read of that template with `get_template`, made with the session.',
+)}
+
 ## A note, from top to bottom
 
 **Write the name of the note in \`name:\`, in the frontmatter that opens it.** It
@@ -765,6 +846,16 @@ every note, is asking for \`set_style\` (\`numbering\`, \`contents\`); a content
 in one note is a \`contents\` block, which follows the note as its headings
 change, where a list of links goes stale with the first one renamed. A heading
 named for what it is keeps its name: \`## Article 75\`, \`## Fase 2\`.
+
+**The same holds for captions.** A table, a figure (an image or a \`mermaid\`
+diagram), a listing (a code block) and an equation (a \`$$\` block) are captioned
+by the paragraph after them, after a blank line, that starts with its keyword:
+\`Table:\`, \`Figure:\`, \`Listing:\` or \`Equation:\`. Write the keyword and the
+words, never \`Figure 3 —\` or any number: the page numbers each kind in its own
+sequence, draws the caption under its item and lists it in a contents, so a
+number you write goes stale with the next item added above it. A contents of the
+notebook's style lists \`listings\` and \`equations\` as it lists \`figures\` and
+\`tables\`.
 
 The notes already written with numbers in their headings, or with a contents by
 hand, stay as they are until the person changes them: never strip those numbers
@@ -1031,6 +1122,11 @@ convert it when the person asks for that.
 
 ${SHARED_NOTEBOOKS} A file is kept in a notebook like a note is written there.
 
+${inASession(
+  'keep-files',
+  'Its answer gives the probe of the upload host to check before the first upload; the note that references the file is part of the same intent.',
+)}
+
 ## First, reach the upload host
 
 Before anything else, check from your code that it reaches the upload host.
@@ -1210,6 +1306,8 @@ data: nothing checks it, nothing filters it, and every change rewrites the note.
 ${SHARED_NOTEBOOKS} Writing rows is writing content; creating, altering and
 deleting a table is maintaining the notebook.
 
+${inASession('keep-tables')}
+
 ## Before anything
 
 Read \`get_notebook_context\`: it names the tables the notebook already has,
@@ -1332,6 +1430,8 @@ dashboard is read, so a row you change shows at the next read.
 
 ${SHARED_NOTEBOOKS} Building and changing a dashboard is maintaining the
 notebook.
+
+${inASession('build-dashboards')}
 
 ## Before anything
 

@@ -14,6 +14,7 @@ import { formatDay } from '../dashboard/NotebookCard';
 import { nextSort, sortNotes, type Sort, type SortKey } from './folder-notes';
 import { authorLabel, byAgent } from './note-author';
 import { Button } from '../../shared/components/Button';
+import { SelectMenu } from '../../shared/components/SelectMenu';
 
 /** How many notes a page of the table holds. */
 export const PAGE_SIZE = 50;
@@ -124,25 +125,24 @@ export function FolderNotesTable({
     <div className="folder-notes">
       <div className="folder-notes-controls">
         {declared.length > 0 ? (
-          <label className="folder-notes-property">
+          // A div, not a label, around a list that opens (#642).
+          <div className="folder-notes-property">
             <span>{t('folderTable.property')}</span>
-            <select
+            <SelectMenu
+              label={t('folderTable.property')}
               value={property ?? ''}
-              onChange={(event) => {
-                const next = event.target.value || null;
+              onChange={(value) => {
+                const next = value || null;
                 setChosen(next);
                 remember(notebookId, next);
                 if (sort.key === 'property') setSort({ key: 'order', direction: 'asc' });
               }}
-            >
-              <option value="">{t('folderTable.noProperty')}</option>
-              {declared.map((facet) => (
-                <option key={facet} value={facet}>
-                  {facet}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={[
+                { value: '', label: t('folderTable.noProperty') },
+                ...declared.map((facet) => ({ value: facet, label: facet })),
+              ]}
+            />
+          </div>
         ) : null}
         {sort.key !== 'order' ? (
           <Button variant="quiet" small onClick={() => setSort({ key: 'order', direction: 'asc' })}>

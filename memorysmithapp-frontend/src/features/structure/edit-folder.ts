@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import { ApiError, messageKeyOf } from '../../shared/api/error-mapper';
 import type { FolderNode, NotebookStructure } from '../../shared/types/api';
+import { heldName } from './rename-notebook';
 
 /**
  * Renaming a folder and changing its description (#278, RN-KNW-058): the
@@ -45,10 +46,33 @@ export function folderChanged(
   return { ...structure, folders: walk(structure.folders) };
 }
 
-/** A name a sibling holds is said in place; anything else as the API said it. */
-export function folderRefusal(error: unknown, t: TFunction, name: string): string {
+/** The folders beside one, under the same parent: the names it may not take. */
+export function siblingsOf(structure: NotebookStructure, folderId: string): FolderNode[] {
+  const all: FolderNode[] = [];
+  const walk = (folders: readonly FolderNode[]) => {
+    for (const folder of folders) {
+      all.push(folder);
+      walk(folder.children);
+    }
+  };
+  walk(structure.folders);
+  const parent = all.find((folder) => folder.id === folderId)?.parentId ?? null;
+  return all.filter((folder) => folder.parentId === parent && folder.id !== folderId);
+}
+
+/**
+ * A name a sibling holds is said in place, as that sibling is called (#594);
+ * anything else as the API said it.
+ */
+export function folderRefusal(
+  error: unknown,
+  t: TFunction,
+  name: string,
+  siblings: ReadonlyArray<{ id: string; name: string }> = [],
+): string {
   if (error instanceof ApiError) {
-    if (error.code === 'CONFLICT') return t('folderEdit.nameTaken', { name });
+    if (error.code === 'CONFLICT')
+      return t('folderEdit.nameTaken', { name: heldName(name, siblings) });
     if (error.status === 403) return error.message;
   }
   return t(messageKeyOf(error));

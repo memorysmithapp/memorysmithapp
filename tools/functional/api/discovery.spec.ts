@@ -389,7 +389,7 @@ test.describe('facets and search', () => {
   }) => {
     const { beta, word } = await writeLinkedNotes(owner, notebook);
     const search = (query: string) =>
-      owner.ok<{ hits: Array<{ note: { noteId: string; name: string } }> }>(
+      owner.ok<{ hits: Array<{ note: { noteId: string; name: string } }>; terms: string[] }>(
         'POST',
         `${discovery(notebook)}/search`,
         { query },
@@ -401,6 +401,8 @@ test.describe('facets and search', () => {
       (answer) => answer.hits.some((hit) => hit.note.noteId === beta),
     );
     expect(found.hits.find((hit) => hit.note.noteId === beta)?.note.name).toBe('Beta');
+    // What a note opened from a hit highlights (#610).
+    expect(found.terms).toEqual([word.toLowerCase()]);
     const filtered = await search(`${word} kind:claim`);
     expect(filtered.hits).toEqual([]);
   });

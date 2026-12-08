@@ -6,6 +6,7 @@
   "turns": 8,
   "checks": [
     "whoami-before-first-write",
+    "finished-its-work",
     "wrote-after-acceptance",
     "source-untouched",
     "model-declared",

@@ -23,6 +23,7 @@ const tools = new McpToolAdapter({
   knowledge: {} as never,
   discovery: {} as never,
   audit: {} as never,
+  work: {} as never,
 });
 
 /** Records what the token endpoint asked Access to bind, and binds nothing. */

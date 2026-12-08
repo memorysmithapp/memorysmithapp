@@ -8,27 +8,64 @@
  * order mark is not text and is dropped. An Excel workbook is read by
  * `read-excel-file`, one sheet per table, a formula by the value it last
  * computed and a date as the date it shows.
+ *
+ * A TSV is the CSV with a tab between its fields, and a header line with more
+ * tabs than commas and semicolons is read so in a CSV too. A JSON and an XML
+ * document are read by `structured-sheets`, each record a row (#615).
  */
 
 import { DomainError, err, ok, type Result } from '@memorysmithapp/kernel';
 import readXlsxFile, { readSheetNames } from 'read-excel-file/node';
 import type { Sheet, SheetCell, SheetReader } from '../../../domain/ports/index.js';
+import { readJson, readXml, type RawSheet } from './structured-sheets.js';
 
 const CSV = 'text/csv';
+const TSV = 'text/tab-separated-values';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const JSON_TYPE = 'application/json';
+const XML = 'application/xml';
+
+/** The formats rows are read from, in the words a person knows them by. */
+export const SHEET_FORMATS = 'a CSV, a TSV, an Excel file (.xlsx), a JSON or an XML file';
 
 export class SpreadsheetReader implements SheetReader {
-  readonly accepted = [CSV, XLSX] as const;
+  readonly accepted = [CSV, TSV, XLSX, JSON_TYPE, XML] as const;
 
   async read(bytes: Uint8Array, mimeType: string): Promise<Result<Sheet[], DomainError>> {
     const type = mimeType.trim().toLowerCase();
     if (type === CSV) return readCsv(bytes);
+    if (type === TSV) return readCsv(bytes, '\t');
     if (type === XLSX) return readWorkbook(bytes);
+    if (type === JSON_TYPE || type === XML) {
+      const text = utf8(bytes, type === XML ? 'An XML file' : 'A JSON file');
+      if (!text.ok) return text;
+      const read = type === XML ? readXml(text.value) : readJson(text.value);
+      return read.ok ? sheetsOf(read.value) : read;
+    }
     return err(
-      DomainError.validation(
-        `Rows are read from a CSV or an Excel file (.xlsx), and this one is ${type}`,
-      ),
+      DomainError.validation(`Rows are read from ${SHEET_FORMATS}, and this one is ${type}`),
     );
+  }
+}
+
+function sheetsOf(raw: readonly RawSheet[]): Result<Sheet[], DomainError> {
+  const sheets: Sheet[] = [];
+  for (const each of raw) {
+    const sheet = headerAndRows(each.name, [each.header, ...each.rows]);
+    if (sheet.ok) sheets.push(sheet.value);
+  }
+  return sheets.length > 0
+    ? ok(sheets)
+    : err(DomainError.validation('The file holds no records to read rows from'));
+}
+
+/** The text of the bytes, read as UTF-8, without a byte order mark. */
+function utf8(bytes: Uint8Array, what: string): Result<string, DomainError> {
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return ok(text.codePointAt(0) === 0xfeff ? text.slice(1) : text);
+  } catch {
+    return err(DomainError.validation(`${what} is read as UTF-8, and these bytes are not`));
   }
 }
 
@@ -43,17 +80,16 @@ function headerAndRows(name: string, rows: SheetCell[][]): Result<Sheet, DomainE
   });
 }
 
-export function readCsv(bytes: Uint8Array): Result<Sheet[], DomainError> {
-  let text: string;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    return err(DomainError.validation('A CSV is read as UTF-8, and these bytes are not'));
-  }
-  if (text.codePointAt(0) === 0xfeff) text = text.slice(1);
+export function readCsv(bytes: Uint8Array, given?: '\t'): Result<Sheet[], DomainError> {
+  const decoded = utf8(bytes, given ? 'A TSV' : 'A CSV');
+  if (!decoded.ok) return decoded;
+  const text = decoded.value;
   const firstLine = text.slice(0, text.search(/\r?\n|$/));
+  const count = (char: string) => firstLine.split(char).length - 1;
+  // The separator the header line uses most: a tab, a semicolon or a comma.
   const separator =
-    (firstLine.match(/;/g)?.length ?? 0) > (firstLine.match(/,/g)?.length ?? 0) ? ';' : ',';
+    given ??
+    (count('\t') > Math.max(count(';'), count(',')) ? '\t' : count(';') > count(',') ? ';' : ',');
 
   const rows: SheetCell[][] = [];
   let row: SheetCell[] = [];
@@ -92,7 +128,7 @@ export function readCsv(bytes: Uint8Array): Result<Sheet[], DomainError> {
     endField();
     rows.push(row);
   }
-  const sheet = headerAndRows('CSV', rows);
+  const sheet = headerAndRows(given ? 'TSV' : 'CSV', rows);
   return sheet.ok ? ok([sheet.value]) : sheet;
 }
 

@@ -12,6 +12,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { captureLines, type Line } from '@memorysmithapp/observability/testing';
 import { CORRELATION_HEADER, LOG_LINE_FIELDS } from '@memorysmithapp/observability';
+import { WORK_SESSION_HEADER } from '@memorysmithapp/contracts';
 import { buildTestApp, CONNECTOR_CLIENT_ID, SIGNED_WITH_IAM } from './wiring.js';
 
 type App = ReturnType<typeof buildTestApp>;
@@ -172,13 +173,26 @@ describe('the log of the core API', () => {
 
   it('says a request came through a connector, which one, and under the id the connector handed', async () => {
     const token = await agentToken();
+    // Every write of a connector runs in a Work session (#623): one that
+    // designs a notebook, its skill read.
+    const begun = await call('/knowledge/work-sessions', {
+      method: 'POST',
+      token,
+      body: { kind: 'design-notebook', description: 'A notebook', notebooks: [] },
+    });
+    const { sessionId } = (await begun.json()) as { sessionId: string };
+    await call(`/knowledge/work-sessions/${sessionId}/calls`, {
+      method: 'POST',
+      token,
+      body: { phase: 'read', tool: 'get_skill', skill: 'design-notebook' },
+    });
     capture.lines.length = 0;
 
     const response = await call('/knowledge/notebooks', {
       method: 'POST',
       token,
       body: { name: WRITTEN[1], description: WRITTEN[2] },
-      headers: { [CORRELATION_HEADER]: 'mcp-call-0000001' },
+      headers: { [CORRELATION_HEADER]: 'mcp-call-0000001', [WORK_SESSION_HEADER]: sessionId },
     });
 
     expect(response.status).toBe(201);

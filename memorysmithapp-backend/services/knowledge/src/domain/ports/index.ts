@@ -35,8 +35,10 @@ import type { Dashboard } from '../dashboard/Dashboard.js';
 import type { ContentSlot } from '../content-slot/ContentSlot.js';
 import type { Guidance } from '../content-slot/Guidance.js';
 import type { Template } from '../content-slot/Template.js';
+import type { AgentProfile } from '../content-slot/AgentProfile.js';
 import type { NoteOrder } from '../services/NotePlacement.js';
 import type { NoteFacet } from '../table/SystemTable.js';
+import type { WorkSession } from '../work/WorkSession.js';
 
 export interface NotebookRepository {
   /**
@@ -106,6 +108,10 @@ export interface ContentSlotRepository {
   findTemplate(notebook: NotebookId, folder: FolderId): Promise<Template | null>;
   /** Every Template of a notebook, which is what an export reads. */
   listTemplates(notebook: NotebookId): Promise<Template[]>;
+  /** An agent profile of the notebook, by its name whatever its case (#586). */
+  findAgentProfile(notebook: NotebookId, name: string): Promise<AgentProfile | null>;
+  /** Every agent profile of the notebook, ordered by name. */
+  listAgentProfiles(notebook: NotebookId): Promise<AgentProfile[]>;
   save(slot: ContentSlot): Promise<Result<void, ConcurrencyError>>;
 }
 
@@ -156,7 +162,7 @@ export interface FolderNumbers {
 
 /**
  * Which types a notebook accepts, and whether bytes support the one they were
- * declared under (#166, RN-KNW-075).
+ * declared under (#166, RN-KNW-113).
  *
  * It is a PORT and not a table in here, for the reason the reserved vocabulary
  * is injected rather than transcribed: the list is a decision of the product,
@@ -350,6 +356,39 @@ export interface SheetReader {
   /** The types it reads, which a refusal names. */
   readonly accepted: readonly string[];
   read(bytes: Uint8Array, mimeType: string): Promise<Result<Sheet[], DomainError>>;
+}
+
+/**
+ * The Work sessions of the subscription (#577), each in the subscription's own
+ * partition beside a pointer from every notebook it touches. A save writes
+ * only over the version the session was loaded at.
+ */
+export interface WorkSessionRepository {
+  find(sessionId: string): Promise<WorkSession | null>;
+  save(session: WorkSession): Promise<Result<void, DomainError | ConcurrencyError>>;
+  /** The sessions of a person not closed yet: open, or abandoned and never closed. */
+  unclosedOf(userId: string): Promise<WorkSession[]>;
+  /** The sessions that touched a notebook, the newest first. */
+  ofNotebook(notebookId: string, limit: number): Promise<WorkSession[]>;
+}
+
+/**
+ * The personal tags of the people of a subscription (#601, RN-KNW-112): one
+ * person's words on a notebook they reach, or on a model of the community by
+ * its public identifier (#653), kept in the subscription of the person, never
+ * of the notebook nor of the model, so a notebook shared from another
+ * subscription takes them too and its owner never holds them, and a model's
+ * entry in the catalog never carries them.
+ */
+export interface PersonalTagStore {
+  /** Every notebook this person tagged, with their tags on it. */
+  listOf(userId: string): Promise<{ notebookId: string; tags: string[] }[]>;
+  /** Sets this person's tags on a notebook, whole; none forgets the notebook. */
+  put(userId: string, notebookId: string, tags: readonly string[], at: string): Promise<void>;
+  /** Every model of the community this person tagged, with their tags on it. */
+  listModelsOf(userId: string): Promise<{ publicId: string; tags: string[] }[]>;
+  /** Sets this person's tags on a model of the community, whole; none forgets the model. */
+  putOnModel(userId: string, publicId: string, tags: readonly string[], at: string): Promise<void>;
 }
 
 export interface EventPublisher {

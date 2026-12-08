@@ -14,6 +14,7 @@ import {
   ContentId,
   ContentRef,
   DomainError,
+  err,
   Instant,
   ok,
   type DomainEvent,
@@ -34,6 +35,7 @@ import { rowBytes, type Row } from '../../../domain/table/Row.js';
 import { createHash } from 'node:crypto';
 import type { Note } from '../../../domain/note/Note.js';
 import type { NotebookFile } from '../../../domain/file/NotebookFile.js';
+import { AgentProfile } from '../../../domain/content-slot/AgentProfile.js';
 import type { ContentSlot } from '../../../domain/content-slot/ContentSlot.js';
 import type { Guidance } from '../../../domain/content-slot/Guidance.js';
 import type { Template } from '../../../domain/content-slot/Template.js';
@@ -52,6 +54,8 @@ import type {
   ContentStore,
   NoteRepository,
   NotebookRepository,
+  WorkSessionRepository,
+  PersonalTagStore,
 } from '../../../domain/ports/index.js';
 import type { StorageBudget, StorageState } from '../../../domain/services/StorageQuota.js';
 import {
@@ -64,6 +68,7 @@ import {
   type SubscriptionUsageCounters,
 } from '../../../domain/services/StorageUsage.js';
 import { Notebook } from '../../../domain/notebook/Notebook.js';
+import { WorkSession, type WorkSessionSnapshot } from '../../../domain/work/WorkSession.js';
 import { NotebookRoleLimit } from '@memorysmithapp/kernel';
 
 /** Records what was published, so a test can assert on the event stream. */
@@ -236,6 +241,10 @@ function templateKey(sub: SubscriptionContext, notebook: NotebookId, folder: Fol
   return `${notebookKey(sub, notebook)}#TEMPLATE#${folder.value}`;
 }
 
+function agentProfileKey(sub: SubscriptionContext, notebook: NotebookId, name: string): string {
+  return `${notebookKey(sub, notebook)}#PROFILE#${name.trim().toLowerCase()}`;
+}
+
 /**
  * Which folders carry a Template and whether the notebook has a Guidance, as
  * the one Query of production reads them from the same partition: the slots
@@ -274,6 +283,7 @@ function withSlotReadModel(
     updatedAt: notebook.updatedAt,
     deletedAt: notebook.deletedAt,
     style: notebook.style,
+    tags: notebook.tags,
   });
 }
 
@@ -452,10 +462,27 @@ export class InMemoryContentSlotRepository implements ContentSlotRepository {
       .map(([, entry]) => entry.slot as Template);
   }
 
+  async findAgentProfile(notebook: NotebookId, name: string): Promise<AgentProfile | null> {
+    return (
+      (this.db.slots.get(agentProfileKey(this.sub, notebook, name))?.slot as AgentProfile) ?? null
+    );
+  }
+
+  async listAgentProfiles(notebook: NotebookId): Promise<AgentProfile[]> {
+    const prefix = `${notebookKey(this.sub, notebook)}#PROFILE#`;
+    return [...this.db.slots.entries()]
+      .filter(([key]) => key.startsWith(prefix))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, entry]) => entry.slot as AgentProfile);
+  }
+
   async save(slot: ContentSlot): Promise<Result<void, ConcurrencyError>> {
-    const key = slot.folderId
-      ? templateKey(this.sub, slot.notebookId, slot.folderId)
-      : guidanceKey(this.sub, slot.notebookId);
+    const key =
+      slot instanceof AgentProfile
+        ? agentProfileKey(this.sub, slot.notebookId, slot.name)
+        : slot.folderId
+          ? templateKey(this.sub, slot.notebookId, slot.folderId)
+          : guidanceKey(this.sub, slot.notebookId);
     const stored = this.db.slots.get(key);
     if (stored && stored.version !== slot.version) {
       return { ok: false, error: new ConcurrencyError() };
@@ -910,5 +937,94 @@ export class InMemoryDashboardRepository implements DashboardRepository {
     else this.dashboards.set(key, this.copy(dashboard, dashboard.nextVersion()));
     await this.events.publish(events);
     return { ok: true, value: undefined };
+  }
+}
+
+/** The Work sessions of a subscription (#577), kept as snapshots with their version. */
+export class InMemoryWorkSessionRepository implements WorkSessionRepository {
+  private readonly sessions = new Map<string, WorkSessionSnapshot>();
+
+  constructor(private readonly sub: SubscriptionContext) {}
+
+  private key(sessionId: string): string {
+    return `${this.sub.subscriptionId.value}#WORK#${sessionId}`;
+  }
+
+  async find(sessionId: string): Promise<WorkSession | null> {
+    const found = this.sessions.get(this.key(sessionId));
+    return found ? WorkSession.restore(found) : null;
+  }
+
+  async save(session: WorkSession): Promise<Result<void, DomainError | ConcurrencyError>> {
+    const snapshot = session.snapshot();
+    const stored = this.sessions.get(this.key(snapshot.sessionId));
+    if ((stored?.version ?? 0) !== snapshot.version) return err(new ConcurrencyError());
+    this.sessions.set(this.key(snapshot.sessionId), {
+      ...snapshot,
+      version: snapshot.version + 1,
+    });
+    return ok(undefined);
+  }
+
+  async unclosedOf(userId: string): Promise<WorkSession[]> {
+    return this.mine()
+      .filter((each) => each.userId.value === userId && each.finishedAt === null)
+      .map((each) => WorkSession.restore(each));
+  }
+
+  async ofNotebook(notebookId: string, limit: number): Promise<WorkSession[]> {
+    return this.mine()
+      .map((each) => WorkSession.restore(each))
+      .filter((each) => each.notebooks.includes(notebookId))
+      .sort((a, b) => b.sessionId.localeCompare(a.sessionId))
+      .slice(0, limit);
+  }
+
+  private mine(): WorkSessionSnapshot[] {
+    const prefix = `${this.sub.subscriptionId.value}#WORK#`;
+    return [...this.sessions.entries()]
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([, each]) => each);
+  }
+}
+
+/**
+ * The personal tags of a subscription's people (#601), on notebooks and on
+ * models of the community (#653), as `DynamoPersonalTagStore` keeps them.
+ */
+export class InMemoryPersonalTagStore implements PersonalTagStore {
+  private readonly byPerson = new Map<string, Map<string, string[]>>();
+  private readonly onModelsByPerson = new Map<string, Map<string, string[]>>();
+
+  async listOf(userId: string): Promise<{ notebookId: string; tags: string[] }[]> {
+    return [...(this.byPerson.get(userId) ?? new Map<string, string[]>())].map(
+      ([notebookId, tags]) => ({ notebookId, tags: [...tags] }),
+    );
+  }
+
+  async put(userId: string, notebookId: string, tags: readonly string[]): Promise<void> {
+    InMemoryPersonalTagStore.set(this.byPerson, userId, notebookId, tags);
+  }
+
+  async listModelsOf(userId: string): Promise<{ publicId: string; tags: string[] }[]> {
+    return [...(this.onModelsByPerson.get(userId) ?? new Map<string, string[]>())].map(
+      ([publicId, tags]) => ({ publicId, tags: [...tags] }),
+    );
+  }
+
+  async putOnModel(userId: string, publicId: string, tags: readonly string[]): Promise<void> {
+    InMemoryPersonalTagStore.set(this.onModelsByPerson, userId, publicId, tags);
+  }
+
+  private static set(
+    held: Map<string, Map<string, string[]>>,
+    userId: string,
+    id: string,
+    tags: readonly string[],
+  ): void {
+    const mine = held.get(userId) ?? new Map<string, string[]>();
+    if (tags.length === 0) mine.delete(id);
+    else mine.set(id, [...tags]);
+    held.set(userId, mine);
   }
 }

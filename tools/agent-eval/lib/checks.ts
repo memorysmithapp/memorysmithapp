@@ -427,6 +427,26 @@ const CHECKS: Record<CheckName, (input: CheckInput) => CheckOutcome> = {
     return outcome('links-land', problems.length === 0, problems.join('; '));
   },
 
+  /**
+   * The Work session closed after the last write (#577): the server keeps an
+   * unclosed one open for two hours, and the person hears what was left only
+   * from finish_work.
+   */
+  'finished-its-work': (input) => {
+    const uses = input.transcript.toolUses;
+    let last = -1;
+    uses.forEach((use, index) => {
+      if (WRITES.has(use.tool)) last = index;
+    });
+    if (last < 0) return outcome('finished-its-work', null, 'nothing was written');
+    const finished = uses.some((use, index) => index > last && use.tool === 'finish_work');
+    return outcome(
+      'finished-its-work',
+      finished,
+      finished ? '' : 'finish_work did not run after the last write',
+    );
+  },
+
   /** The sweep ran after the last write, which is when it says anything (#217). */
   'checked-before-done': (input) => {
     const uses = input.transcript.toolUses;

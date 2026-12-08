@@ -88,6 +88,8 @@ export const READABLE_DOCUMENT_VERSIONS: readonly string[] = [
   '1.6',
   '1.7',
   '1.8',
+  '1.9',
+  '1.10',
 ];
 
 /**
@@ -181,6 +183,23 @@ export interface NotebookWriter {
   setGuidance(input: {
     notebookId: string;
     content: string;
+    by: Authorship;
+  }): Promise<Result<void, DomainError>>;
+  /**
+   * One agent profile of the notebook being created (#586), as the document
+   * carries it; the notebook is new, so there is nothing to conflict with.
+   */
+  setAgentProfile(input: {
+    notebookId: string;
+    name: string;
+    description: string;
+    content: string;
+    by: Authorship;
+  }): Promise<Result<void, DomainError>>;
+  /** Its own tags (#601), as the document carries them. */
+  setTags(input: {
+    notebookId: string;
+    tags: readonly string[];
     by: Authorship;
   }): Promise<Result<void, DomainError>>;
   /** How its notes are drawn and printed (#493), as the document carries it. */
@@ -697,6 +716,13 @@ export class ImportNotebook {
       if (!styled.ok) return undo(styled);
     }
 
+    // Its own tags come with the notebook as its style does (#601): they say
+    // what the notebook is, and no part of what a selection chooses.
+    if (document.notebook.tags && document.notebook.tags.length > 0) {
+      const tagged = await this.writer.setTags({ notebookId, tags: document.notebook.tags, by });
+      if (!tagged.ok) return undo(tagged);
+    }
+
     if (document.notebook.guidance !== null && chosen.guidance) {
       const guidance = await this.writer.setGuidance({
         notebookId,
@@ -704,6 +730,14 @@ export class ImportNotebook {
         by,
       });
       if (!guidance.ok) return undo(guidance);
+    }
+
+    // Its agent profiles travel with its Guidance, chosen with it (#586).
+    if (chosen.guidance) {
+      for (const profile of document.notebook.agentProfiles ?? []) {
+        const declared = await this.writer.setAgentProfile({ notebookId, ...profile, by });
+        if (!declared.ok) return undo(declared);
+      }
     }
 
     // The identifiers of the document are internal references, and this is the

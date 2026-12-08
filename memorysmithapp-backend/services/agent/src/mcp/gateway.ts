@@ -10,6 +10,12 @@
  */
 
 import type {
+  WorkCallRequest,
+  WorkFinishRequest,
+  WorkIntentRequest,
+  WorkSessionDto,
+} from '@memorysmithapp/contracts';
+import type {
   DashboardDataDto,
   ImportTableRequest,
   NotebookDashboardDto,
@@ -55,6 +61,26 @@ export interface AgentCaller {
   readonly email?: string | undefined;
   /** Fixed at consent and unchanged for the life of the token (RN-SUB-014). */
   readonly subscriptionId: string;
+  /**
+   * The Work session a write runs in (#577), forwarded to the core with every
+   * call the write makes, so the trail records it (RN-KNW-104). Set by the
+   * gate of the tool adapter, never by an argument the agent sends straight.
+   */
+  readonly workSession?: string | undefined;
+  /**
+   * The agent profile the write is made as (#586): the profile of the intent
+   * the gate matched, forwarded beside the session so the trail records it
+   * (RN-KNW-107). Set by the gate too, never by the agent.
+   */
+  readonly agentProfile?: string | undefined;
+}
+
+/** An agent profile of a notebook as a list shows it (#586). */
+export interface AgentProfileListing {
+  readonly name: string;
+  readonly description: string;
+  readonly revision: string;
+  readonly updatedAt: string;
 }
 
 /**
@@ -81,6 +107,10 @@ export interface NotebookListing {
   readonly owner?: string;
   readonly access?: ShareAccessName;
   readonly pendingAccess?: ShareAccessName | null;
+  /** Its own tags, which everybody who reaches it sees (#601, RN-KNW-111). */
+  readonly tags: readonly string[];
+  /** This person's tags on it, which nobody else sees (#601, RN-KNW-112). */
+  readonly personalTags: readonly string[];
 }
 
 /** The access a share grants, as the connector names it. */
@@ -262,6 +292,8 @@ export interface HistoryEntry {
   readonly agentName: string | null;
   /** The client_id URL of the connector that wrote, beside its name. */
   readonly agentClientId: string | null;
+  /** The agent profile it wrote as (#586), or null. */
+  readonly agentProfile?: string | null;
   readonly revision: string | null;
   /**
    * The line its author left about the change (RN-AUD-012), or null when the
@@ -302,6 +334,12 @@ export interface KnowledgeGateway {
     caller: AgentCaller,
     input: { name: string; description: string },
   ): Promise<NotebookListing>;
+  /**
+   * A new name, the owner's alone (RN-AGT-074): the identifier, the folders,
+   * the notes and every link stay, and a name whose slug another notebook
+   * holds is refused (RN-KNW-032).
+   */
+  renameNotebook(caller: AgentCaller, input: { notebookId: string; name: string }): Promise<void>;
   /** Definitive: the notebook leaves every listing and its content is purged. */
   deleteNotebook(caller: AgentCaller, notebookId: string): Promise<void>;
   /**
@@ -323,6 +361,22 @@ export interface KnowledgeGateway {
   ): Promise<string>;
   /** The notebook keeps everything it has; it simply stops saying how it wants to be written. */
   deleteGuidance(caller: AgentCaller, notebookId: string): Promise<void>;
+  /** The agent profiles of a notebook (#586), by name and description. */
+  agentProfiles(caller: AgentCaller, notebookId: string): Promise<AgentProfileListing[]>;
+  /** One profile whole, with the revision its next write states. */
+  agentProfile(
+    caller: AgentCaller,
+    notebookId: string,
+    name: string,
+  ): Promise<AgentProfileListing & { content: string }>;
+  /** Declares or rewrites a profile; null declares one the notebook does not have yet. */
+  setAgentProfile(
+    caller: AgentCaller,
+    notebookId: string,
+    name: string,
+    input: { description: string; content: string; baseRevision: string | null },
+  ): Promise<AgentProfileListing>;
+  deleteAgentProfile(caller: AgentCaller, notebookId: string, name: string): Promise<void>;
   /** The guidance with its revision, which is what a write has to echo back. */
   guidance(
     caller: AgentCaller,
@@ -567,6 +621,11 @@ export interface KnowledgeGateway {
     notebookId: string,
     style: NotebookStylePatch,
   ): Promise<NotebookStyle>;
+  /**
+   * The notebook's own tags, set whole (#601, RN-KNW-111), by whoever
+   * administers it. Answers the tags as they are kept.
+   */
+  setTags(caller: AgentCaller, notebookId: string, tags: readonly string[]): Promise<string[]>;
   /** Without an anchor the note goes last in its folder. */
   createNote(
     caller: AgentCaller,
@@ -643,7 +702,7 @@ export interface KnowledgeGateway {
   withdrawModel(caller: AgentCaller, notebookId: string): Promise<void>;
   searchCommunity(
     caller: AgentCaller,
-    query: { text: string; language: string | null },
+    query: { text: string; language: string | null; tags: readonly string[] },
   ): Promise<PublicModelDto[]>;
   /** A published model, as the catalog shows it, read whole as it stands now (#431). */
   communityContents(caller: AgentCaller, publicId: string): Promise<PublicModelContentsDto>;
@@ -685,14 +744,56 @@ export interface AgentActivity {
   readonly version?: number | undefined;
   /** How the connector names its person, for the screen. */
   readonly person?: string | undefined;
+  /** The agent profile a write was made as (#586), for the screen. */
+  readonly profile?: string | undefined;
+}
+
+/** One entry of a notebook's activity, as the trail recorded it (RN-AUD-001). */
+export interface ActivityEntry {
+  readonly occurredAt: string;
+  readonly type: string;
+  readonly subject: string;
+  readonly subjectId: string;
+  /** The Work session the write was made in, or null (RN-KNW-104). */
+  readonly workSession: string | null;
+  /**
+   * The agent profile an event of a profile wrote, as the notebook declares it,
+   * and whether it created it (#592): the subject of such an event is the
+   * notebook, which names neither.
+   */
+  readonly profile?: string | undefined;
+  readonly created?: boolean | undefined;
 }
 
 export interface AuditGateway {
   noteHistory(caller: AgentCaller, notebookId: string, noteId: string): Promise<HistoryEntry[]>;
+  /** What the trail recorded in a notebook since an instant, oldest first. */
+  activity(caller: AgentCaller, notebookId: string, from: string): Promise<ActivityEntry[]>;
   revisionAt(
     caller: AgentCaller,
     input: { notebookId: string; noteId: string; asOf: string },
   ): Promise<NoteContent>;
+}
+
+/**
+ * The Work sessions of the person (#577): the plan a write is checked
+ * against, kept by the core, which answers every refusal of it with the
+ * reason and what to do.
+ */
+export interface WorkGateway {
+  begin(caller: AgentCaller, intent: WorkIntentRequest): Promise<WorkSessionDto>;
+  addIntent(
+    caller: AgentCaller,
+    sessionId: string,
+    intent: WorkIntentRequest,
+  ): Promise<WorkSessionDto>;
+  /** The check before a write, the step after it, or a read. */
+  record(
+    caller: AgentCaller,
+    sessionId: string,
+    call: WorkCallRequest,
+  ): Promise<{ sessionId: string; intent: number | null; profile?: string | null }>;
+  finish(caller: AgentCaller, sessionId: string, body: WorkFinishRequest): Promise<WorkSessionDto>;
 }
 
 /**

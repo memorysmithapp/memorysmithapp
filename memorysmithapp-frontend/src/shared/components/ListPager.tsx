@@ -34,25 +34,35 @@ export function ListPager({
   size = LIST_PAGE,
   onPage,
   holdNext = false,
+  shown,
 }: {
   page: number;
   pages: number;
-  total: number;
+  /** How many rows the list holds, or null when only whether there is a next page is known. */
+  total: number | null;
   size?: number;
   onPage: (page: number) => void;
   /** Next waits, as while the next page of a search is still being read. */
   holdNext?: boolean;
+  /** How many rows this page shows, when the total is not known. */
+  shown?: number;
 }) {
   const { t } = useTranslation();
   if (pages <= 1) return null;
   return (
     <nav className="tables-grid-pages" aria-label={t('tables.pages')}>
       <span>
-        {t('tables.showing', {
-          first: (page - 1) * size + 1,
-          last: Math.min(page * size, total),
-          total,
-        })}
+        {total === null
+          ? // A list read a page at a time, with no count (#647): which rows.
+            t('tables.showingOpen', {
+              first: (page - 1) * size + 1,
+              last: (page - 1) * size + (shown ?? size),
+            })
+          : t('tables.showing', {
+              first: (page - 1) * size + 1,
+              last: Math.min(page * size, total),
+              total,
+            })}
       </span>
       <span className="tables-grid-page-buttons">
         <Button

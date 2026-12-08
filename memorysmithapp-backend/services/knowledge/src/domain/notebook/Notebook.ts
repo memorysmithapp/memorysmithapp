@@ -84,6 +84,8 @@ export class Notebook {
     private _deletedAt: Instant | null,
     /** How its notes are drawn and printed (#493). */
     private _style: NotebookStyle = NotebookStyle.DEFAULT,
+    /** Its own tags, as read by `readTags` (#601, RN-KNW-111). */
+    private _tags: readonly string[] = [],
   ) {}
 
   /**
@@ -153,6 +155,8 @@ export class Notebook {
     updatedAt: Instant;
     deletedAt: Instant | null;
     style?: NotebookStyle | undefined;
+    /** Its own tags (#601); a notebook stored before them has none. */
+    tags?: readonly string[] | undefined;
     /** When a note of it last changed, as the relay recorded it (#546). */
     contentChangedAt?: Instant | null | undefined;
   }): Notebook {
@@ -173,6 +177,7 @@ export class Notebook {
       input.updatedAt,
       input.deletedAt,
       input.style ?? NotebookStyle.DEFAULT,
+      [...(input.tags ?? [])],
     );
     notebook._contentChangedAt = input.contentChangedAt ?? null;
     return notebook;
@@ -206,6 +211,10 @@ export class Notebook {
   /** How its notes are drawn and printed (#493). */
   get style(): NotebookStyle {
     return this._style;
+  }
+  /** Its own tags, which everybody who reaches it sees (#601). */
+  get tags(): readonly string[] {
+    return this._tags;
   }
   /** Whether a Guidance exists for this notebook, as the tree query saw it. */
   get hasGuidance(): boolean {
@@ -289,6 +298,27 @@ export class Notebook {
     this.record('NotebookStyled', 'NOTEBOOK', this.id.value, by, {
       notebookId: this.id.value,
       style: { ...style },
+    });
+    return ok();
+  }
+
+  /**
+   * Sets the notebook's own tags, whole (#601, RN-KNW-111): the tags arrive
+   * read by `readTags`, so they are valid, unique whatever their case and
+   * within the limit. The same tags, in the same order, record nothing.
+   */
+  retag(tags: readonly string[], by: Authorship): Result<void, DomainError> {
+    if (
+      tags.length === this._tags.length &&
+      tags.every((tag, index) => tag === this._tags[index])
+    ) {
+      return ok();
+    }
+    this._tags = [...tags];
+    this.touch(by.at);
+    this.record('NotebookTagged', 'NOTEBOOK', this.id.value, by, {
+      notebookId: this.id.value,
+      tags: [...tags],
     });
     return ok();
   }

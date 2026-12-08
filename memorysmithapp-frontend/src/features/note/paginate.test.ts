@@ -5,7 +5,14 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { type ContentsMeasure, hangContents, pageRules, PRINTED_ID, separateIds } from './paginate';
+import {
+  type ContentsMeasure,
+  hangContents,
+  pageRules,
+  PRINTED_ID,
+  separateIds,
+  splitCodeLines,
+} from './paginate';
 
 /** An element as `separateIds` reads it: its attributes, nothing else. */
 class Element {
@@ -25,6 +32,7 @@ class Element {
   matches(selector: string): boolean {
     if (selector === 'a[href^="#"]')
       return this.attributes['tag'] === 'a' && (this.attributes['href'] ?? '').startsWith('#');
+    if (selector === 'style') return this.attributes['tag'] === 'style';
     const named = /^\[([\w-]+)\]$/.exec(selector)?.[1];
     if (!named) throw new Error(`no fake for ${selector}`);
     return named in this.attributes;
@@ -145,5 +153,138 @@ describe('hangContents (#545)', () => {
     const { drawn, copy, copies } = lists([[]]);
     hangContents(drawn, copy, measure);
     expect(copies[0]?.set.size).toBe(0);
+  });
+});
+
+/** A text node as `splitCodeLines` reads one. */
+class FakeText {
+  readonly nodeType = 3;
+  constructor(readonly data: string) {}
+  get textContent(): string {
+    return this.data;
+  }
+}
+
+/** An element as `splitCodeLines` reads and builds one: enough of the DOM, nothing else. */
+class FakeElement {
+  readonly nodeType = 1;
+  childNodes: (FakeElement | FakeText)[] = [];
+  private readonly attributes = new Map<string, string>();
+  constructor(
+    readonly tagName: string,
+    readonly className = '',
+  ) {}
+  get ownerDocument() {
+    return { createElement: (tag: string) => new FakeElement(tag.toUpperCase()) };
+  }
+  get textContent(): string {
+    return this.childNodes.map((child) => child.textContent).join('');
+  }
+  append(...nodes: (FakeElement | FakeText | string)[]): void {
+    for (const node of nodes)
+      this.childNodes.push(typeof node === 'string' ? new FakeText(node) : node);
+  }
+  replaceChildren(...nodes: FakeElement[]): void {
+    this.childNodes = nodes;
+  }
+  cloneNode(): FakeElement {
+    return new FakeElement(this.tagName, this.className);
+  }
+  hasChildNodes(): boolean {
+    return this.childNodes.length > 0;
+  }
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
+  }
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+  private all(): FakeElement[] {
+    return this.childNodes.flatMap((child) =>
+      child instanceof FakeElement ? [child, ...child.all()] : [],
+    );
+  }
+  querySelectorAll(selector: string): FakeElement[] {
+    if (selector === 'pre') return this.all().filter((each) => each.tagName === 'PRE');
+    throw new Error(`no fake for ${selector}`);
+  }
+  querySelector(selector: string): FakeElement | null {
+    if (selector === ':scope > code')
+      return (
+        this.childNodes.find(
+          (child): child is FakeElement => child instanceof FakeElement && child.tagName === 'CODE',
+        ) ?? null
+      );
+    if (selector === '.mermaid-diagram')
+      return this.all().find((each) => each.className === 'mermaid-diagram') ?? null;
+    if (selector === '[data-code-line]')
+      return this.all().find((each) => each.getAttribute('data-code-line') !== null) ?? null;
+    throw new Error(`no fake for ${selector}`);
+  }
+  /** The element written out, its classes after a dot and its line after a hash. */
+  toString(): string {
+    const line = this.getAttribute('data-code-line');
+    const name = `${this.tagName.toLowerCase()}${this.className ? `.${this.className}` : ''}${line === null ? '' : `#${line}`}`;
+    const inside = this.childNodes
+      .map((child) =>
+        child instanceof FakeElement ? child.toString() : JSON.stringify(child.data),
+      )
+      .join(' ');
+    return `<${name} ${inside}>`;
+  }
+}
+
+function element(
+  tag: string,
+  className: string,
+  ...children: (FakeElement | string)[]
+): FakeElement {
+  const made = new FakeElement(tag.toUpperCase(), className);
+  made.append(...children);
+  return made;
+}
+
+describe('splitCodeLines (#564)', () => {
+  it('lays each line of a code block in an element of its own, its highlighting and newline inside it, and the text unchanged', () => {
+    const highlighted = [
+      element('span', 'keyword', 'def'),
+      ' compute(n):\n  ',
+      element('span', 'string', '"two\nlines"'),
+      '\n  ',
+      element('span', 'keyword', 'return'),
+      ' n\n',
+    ];
+    const code = element('code', 'language-python', ...highlighted);
+    const before = code.textContent;
+    const pre = element('pre', '', code);
+    const content = element('div', 'markdown', element('div', 'listing', pre));
+
+    splitCodeLines(content as unknown as ParentNode);
+
+    expect(code.textContent).toBe(before);
+    expect(pre.getAttribute('data-code-lines')).toBe('4');
+    expect(code.childNodes.map(String)).toEqual([
+      '<span#0 <span.keyword "def"> " compute(n):\\n">',
+      // A word highlighted across two lines is in both, each with its part.
+      '<span#1 "  " <span.string "\\"two\\n">>',
+      '<span#2 <span.string "lines\\""> "\\n">',
+      // The blank run before a word is in the line, never between two lines.
+      '<span#3 "  " <span.keyword "return"> " n\\n">',
+    ]);
+  });
+
+  it('leaves a diagram, and a block already laid in lines, as they are', () => {
+    const diagram = element('pre', '', element('div', 'mermaid-diagram', 'graph'));
+    const code = element('code', '', 'one\ntwo');
+    const pre = element('pre', '', code);
+    const content = element('div', 'markdown', diagram, pre);
+
+    splitCodeLines(content as unknown as ParentNode);
+    const once = code.childNodes.map(String);
+    splitCodeLines(content as unknown as ParentNode);
+
+    expect(diagram.toString()).toBe('<pre <div.mermaid-diagram "graph">>');
+    expect(once).toEqual(['<span#0 "one\\n">', '<span#1 "two">']);
+    expect(code.childNodes.map(String)).toEqual(once);
   });
 });

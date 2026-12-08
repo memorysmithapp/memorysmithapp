@@ -130,6 +130,7 @@ export class ContentPurge {
 
       case 'GuidanceDeleted':
       case 'TemplateDeleted':
+      case 'AgentProfileDeleted':
         // Its item went at the deletion (RN-KNW-044), so what is left of it is
         // the content, named by the reference the event carries. The bytes
         // left the count then, so this event declares none.
@@ -183,10 +184,14 @@ export class ContentPurge {
         await this.purgeNotes(context, () => true);
         await this.purgeTemplates(context, () => true);
         await this.purgeGuidance(context);
+        // And its agent profiles, each a slot like the Guidance (#586).
+        await this.purgeAgentProfiles(context);
         // Its files, which no `FileDeleted` will ever name otherwise (#202).
         await this.purgeFiles(context);
         // And its tables with their rows, for the same reason (#366).
         await this.purgeTables(context);
+        // And the Work sessions that worked in it alone, with its pointers (#577).
+        await this.purgeWorkSessions(context);
         // The tree itself goes last, and only once nothing under it is left:
         // what is above a unit is what says the unit is invalid, so taking it
         // away first would leave a live note nothing marked.
@@ -358,6 +363,63 @@ export class ContentPurge {
   }
 
   /**
+   * The Work sessions of a deleted notebook (#577), in the partition of the
+   * subscription's sessions: its pointer from each goes, and a session that
+   * touched no other notebook goes with it. One that worked in others too
+   * stays theirs: what it did there is not this notebook's to take.
+   */
+  private async purgeWorkSessions(context: Context): Promise<void> {
+    const partition = `S#${context.subscriptionId.value}#WORK`;
+    for (;;) {
+      if (context.budget <= 0) return;
+      const page = await this.deps.db.send(
+        new QueryCommand({
+          TableName: this.deps.tableName,
+          KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+          ExpressionAttributeValues: {
+            ':pk': partition,
+            ':prefix': `NOTEBOOK#${context.notebookId}#SESSION#`,
+          },
+          ConsistentRead: true,
+          Limit: 25,
+        }),
+      );
+      const pointers = (page.Items ?? []) as Item[];
+      if (pointers.length === 0) return;
+      for (const pointer of pointers) {
+        const sessionKey = { PK: partition, SK: `SESSION#${String(pointer['sessionId'])}` };
+        const session = await this.deps.db.send(
+          new GetCommand({
+            TableName: this.deps.tableName,
+            Key: sessionKey,
+            ProjectionExpression: 'pointed',
+            ConsistentRead: true,
+          }),
+        );
+        const pointed = (session.Item?.['pointed'] ?? []) as string[];
+        const alone = pointed.every((notebook) => notebook === context.notebookId);
+        await this.deps.db.send(
+          new TransactWriteCommand({
+            TransactItems: [
+              {
+                Delete: {
+                  TableName: this.deps.tableName,
+                  Key: { PK: partition, SK: String(pointer['SK']) },
+                },
+              },
+              ...(alone && session.Item
+                ? [{ Delete: { TableName: this.deps.tableName, Key: sessionKey } }]
+                : []),
+            ],
+          }),
+        );
+        context.purged += 1;
+        context.budget -= 1;
+      }
+    }
+  }
+
+  /**
    * Every table of a deleted notebook (#366), each the way a table deleted on
    * its own is taken: its rows first and its item second. A table that was
    * live when its notebook went never said so, so its item leaves with the
@@ -415,6 +477,21 @@ export class ContentPurge {
     if (!ref) return;
     const revisions = await context.purger.purge(ref.contentId);
     const folderId = String(envelope.payload['folderId'] ?? '');
+    if (envelope.type === 'AgentProfileDeleted') {
+      const profile = String(envelope.payload['profile'] ?? '');
+      await this.record(context, {
+        type: 'AgentProfilePurged',
+        subject: 'NOTEBOOK',
+        subjectId: context.notebookId,
+        payload: { notebookId: context.notebookId, profile, live: false, revisions },
+        contentRef: ref,
+        storageDelta: 0,
+        deletes: [],
+      });
+      context.purged += 1;
+      context.budget -= 1;
+      return;
+    }
     await this.record(context, {
       type: envelope.type === 'GuidanceDeleted' ? 'GuidancePurged' : 'TemplatePurged',
       subject: envelope.type === 'GuidanceDeleted' ? 'NOTEBOOK' : 'FOLDER',
@@ -502,6 +579,29 @@ export class ContentPurge {
         subject: 'FOLDER',
         subjectId: folderId,
         payload: { notebookId: context.notebookId, folderId, live: true, revisions },
+        contentRef: ref,
+        storageDelta: -(ref?.bytes ?? 0),
+        deletes: [String(item['SK'])],
+      });
+      return true;
+    });
+  }
+
+  /** Every agent profile of a deleted notebook (#586), each the way its Guidance goes. */
+  private async purgeAgentProfiles(context: Context): Promise<void> {
+    await this.walk(context, 'PROFILE#', async (item) => {
+      const ref = parseContentRef(item['contentRef']);
+      const revisions = ref ? await context.purger.purge(ref.contentId) : 0;
+      await this.record(context, {
+        type: 'AgentProfilePurged',
+        subject: 'NOTEBOOK',
+        subjectId: context.notebookId,
+        payload: {
+          notebookId: context.notebookId,
+          profile: String(item['name'] ?? ''),
+          live: true,
+          revisions,
+        },
         contentRef: ref,
         storageDelta: -(ref?.bytes ?? 0),
         deletes: [String(item['SK'])],

@@ -43,7 +43,7 @@ import {
   type ResourceKind,
   type Target,
 } from './activity';
-import { KIND_SLOT, colorOrder, freeAttributeSlot, slotToken } from './graph-colors';
+import { KIND_SLOT, freeAttributeSlot, slotToken } from './graph-colors';
 import { SIMULATED_ASSISTANTS, simulatedDelay, simulatedEvent } from './simulation';
 import { CloseIcon, GearIcon, HelpIcon, PlayIcon, StopIcon } from '../../shared/components/icons';
 import { GraphHelp, type HelpNode } from './GraphHelp';
@@ -317,9 +317,8 @@ export function GraphPage() {
     [structure, notebookId],
   );
   const theme = usePreferences((s) => s.theme);
-  /** The order this notebook uses the list of colours in, the same on every visit (#502). */
-  const order = useMemo(() => colorOrder(notebookId), [notebookId]);
-  const slotColor = useCallback((slot: number) => `var(${slotToken(slot, order)})`, [order]);
+  /** The colour of a slot, from the one list of the product, the same in every notebook (#641). */
+  const slotColor = useCallback((slot: number) => `var(${slotToken(slot)})`, []);
   /** The simulation of several agents, on staging alone (#503). */
   const simulates = loadedRuntimeConfig()?.environment === 'staging';
   const [simulating, setSimulating] = useState(false);
@@ -343,7 +342,7 @@ export function GraphPage() {
   /**
    * The kinds of node switched off in the Notebook section of the gear (#505):
    * every kind comes on, and the person takes one off. Off, a kind keeps the
-   * colour the notebook reserved for it (RN-DSC-070).
+   * colour the list gives it (RN-DSC-075).
    */
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<ResourceKind>>(() => new Set());
   /** The modal that says what every animation and every node means (#507). */
@@ -556,7 +555,9 @@ export function GraphPage() {
           if (!simulated) readAgain = true;
           continue;
         }
-        const assistant = assistantOf(entry);
+        const assistant = assistantOf(entry, (client, profile) =>
+          t('graph.activity.as', { client, profile }),
+        );
         const plan = assistant ? planOf(entry, graph) : null;
         if (!assistant || !plan) continue;
         let held = working.get(assistant.key);
@@ -944,11 +945,11 @@ export function GraphPage() {
       if (!ctx) return;
       const { x, y, k } = state.transform;
       const colors = {
-        note: cssVar('--accent') || '#0f56d7',
+        note: cssVar('--palette-1') || '#0f56d7',
         edge: cssVar('--text-soft') || '#6f6d64',
         label: cssVar('--text') || '#26251f',
         halo: cssVar('--bg') || '#fafaf8',
-        activity: cssVar('--signal') || '#ff8a2b',
+        activity: cssVar('--palette-2') || '#ff8a2b',
       };
       // One colour per kind and per attribute, whatever its values (#502): a
       // tag node and a month node say which attribute they came from, a table
@@ -958,7 +959,7 @@ export function GraphPage() {
         if (node.kind === 'note' || node.slot === undefined) return colors.note;
         let fill = fills.get(node.slot);
         if (fill === undefined) {
-          fill = cssVar(slotToken(node.slot, order)) || colors.label;
+          fill = cssVar(slotToken(node.slot)) || colors.label;
           fills.set(node.slot, fill);
         }
         return fill;
@@ -1564,7 +1565,7 @@ export function GraphPage() {
     };
     // The theme dependency re-runs the effect so the canvas repaints with the
     // active token values.
-  }, [filtered, navigate, notebookId, theme, order]);
+  }, [filtered, navigate, notebookId, theme]);
 
   /** The kinds this notebook has, which the Notebook section offers (#505). */
   const kinds = useMemo((): ResourceKind[] => {
@@ -1622,7 +1623,7 @@ export function GraphPage() {
       {
         key: 'none',
         label: t('graph.help.kind.noneLabel'),
-        color: 'var(--graph-none)',
+        color: 'var(--palette-none)',
         meaning: t('graph.help.kind.none'),
       },
     ];

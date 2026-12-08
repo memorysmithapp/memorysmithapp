@@ -201,7 +201,20 @@ export function fillDocument(document: NotebookDocument, values: FilledValues): 
           ? null
           : fillMarkdown(document.notebook.guidance, values),
       // A style holds no text to fill, and goes with the notebook as it is (#493).
+      // Its tags do not: they are the circumstance of the source, which a model
+      // leaves behind, so a notebook made from one starts with none (#601).
       ...(document.notebook.style ? { style: document.notebook.style } : {}),
+      // Its agent profiles, their description and definition filled; a name is
+      // a word the person calls the agent by, and is never a parameter (#586).
+      ...(document.notebook.agentProfiles
+        ? {
+            agentProfiles: document.notebook.agentProfiles.map((profile) => ({
+              name: profile.name,
+              description: fillText(profile.description, values),
+              content: fillMarkdown(profile.content, values),
+            })),
+          }
+        : {}),
     },
     folders: document.folders.map((folder) => ({
       ...folder,
@@ -293,6 +306,10 @@ export function referenceReport(
   add(textReferences(document.notebook.description).map((each) => each.name));
   if (document.notebook.guidance) {
     add(parameterReferences(document.notebook.guidance).map((each) => each.name));
+  }
+  for (const profile of document.notebook.agentProfiles ?? []) {
+    add(textReferences(profile.description).map((each) => each.name));
+    add(parameterReferences(profile.content).map((each) => each.name));
   }
   for (const folder of document.folders) {
     add(textReferences(folder.name).map((each) => each.name));

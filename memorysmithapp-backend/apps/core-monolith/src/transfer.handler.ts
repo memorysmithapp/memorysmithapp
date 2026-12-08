@@ -53,7 +53,9 @@ import {
   DeleteNotebook,
   PutGuidance,
   StyleNotebook,
+  TagNotebook,
 } from '@memorysmithapp/svc-knowledge/application/notebooks';
+import { PutAgentProfile } from '@memorysmithapp/svc-knowledge/application/agent-profiles';
 import {
   CreateFolder,
   PutTemplate,
@@ -179,7 +181,9 @@ async function writerFor(context: SubscriptionContext): Promise<KnowledgeNoteboo
     {
       createNotebook: new CreateNotebook(knowledge),
       putGuidance: new PutGuidance(knowledge),
+      putAgentProfile: new PutAgentProfile(knowledge),
       styleNotebook: new StyleNotebook(knowledge),
+      tagNotebook: new TagNotebook(knowledge),
       createFolder: new CreateFolder(knowledge),
       putTemplate: new PutTemplate(knowledge),
       restoreFolderNumber: new RestoreFolderNumber(knowledge),

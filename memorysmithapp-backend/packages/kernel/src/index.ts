@@ -34,6 +34,7 @@ export { tableNameKey, tableReferences } from './table-references.js';
 export {
   COMPARISONS,
   comparedFacets,
+  highlightedTerms,
   normalize,
   parseQuery,
   QuerySyntaxError,
@@ -72,3 +73,4 @@ export {
   type SubscriptionStatusName,
 } from './subscription-status.js';
 export { SubscriptionContext, type TokenClaims } from './subscription-context.js';
+export { dispositionNamed } from './content-disposition.js';

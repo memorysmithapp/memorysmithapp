@@ -13,6 +13,8 @@ import {
   type NotebookStylePatch,
 } from '@memorysmithapp/contracts';
 import type {
+  AgentProfileDto,
+  AgentProfileSummaryDto,
   NotebookTableUsesDto,
   PreviewDto,
   DashboardCrossFilter as DashboardCross,
@@ -22,6 +24,8 @@ import type {
   NotebookTableDto,
   TableListDto,
   TablePageDto,
+  TableImportDto,
+  ImportTableRequest,
   AccountLocaleDto,
   ChangedPassword,
   AvatarSourceDto,
@@ -59,6 +63,9 @@ import type {
   FileListDto,
   NoteRefDto,
   NotebookSummaryDto,
+  PersonalTagsDto,
+  CommunityPersonalTagsDto,
+  TimelinePageDto,
   SubscriptionUsageDto,
   DeclareModelRequest,
   ModelListDto,
@@ -70,6 +77,7 @@ import type {
   PublicModelContentsDto,
   PublicModelHistoryDto,
   NotebookModelDto,
+  WorkSessionDto,
 } from '@memorysmithapp/contracts';
 import type {
   FolderNode,
@@ -142,6 +150,8 @@ function toSummary(notebook: NotebookSummaryDto): NotebookSummary {
     noteCount: notebook.noteCount,
     updatedAt: notebook.updatedAt,
     effectiveRole: notebook.effectiveRole,
+    // A server from before tags answers none (#601).
+    tags: notebook.tags ?? [],
   };
 }
 
@@ -160,6 +170,62 @@ export async function readUsage(): Promise<SubscriptionUsageDto> {
  */
 export async function deleteNotebook(notebookId: string): Promise<void> {
   await request<void>(`/knowledge/notebooks/${notebookId}`, { method: 'DELETE' });
+}
+
+/**
+ * A new name for a notebook, its owner's alone (RN-KNW-099): the identifier,
+ * the folders, the notes and every link stay, and a name another notebook of
+ * the subscription holds is refused (RN-KNW-032).
+ */
+export async function renameNotebook(notebookId: string, name: string): Promise<void> {
+  await request<void>(`/knowledge/notebooks/${notebookId}`, { method: 'PATCH', body: { name } });
+}
+
+// ---- Tags (#601) -----------------------------------------------------------
+
+/** The notebook's own tags, set whole by whoever administers it; answers them as kept. */
+export async function setNotebookTags(notebookId: string, tags: string[]): Promise<string[]> {
+  return (
+    await request<{ tags: string[] }>(`/knowledge/notebooks/${notebookId}/tags`, {
+      method: 'PUT',
+      body: { tags },
+    })
+  ).tags;
+}
+
+/** The person's own tags, on every notebook they tagged. */
+export async function listPersonalTags(): Promise<PersonalTagsDto[]> {
+  return request<PersonalTagsDto[]>('/knowledge/personal-tags');
+}
+
+/** One page of the Audit timeline (#602), the query as the address writes it. */
+export async function getAuditTimeline(query: string): Promise<TimelinePageDto> {
+  return request<TimelinePageDto>(`/audit/timeline${query ? `?${query}` : ''}`);
+}
+
+/** The person's own tags on one notebook, set whole; none forgets the notebook. */
+export async function setPersonalTags(notebookId: string, tags: string[]): Promise<string[]> {
+  return (
+    await request<{ tags: string[] }>(`/knowledge/personal-tags/${notebookId}`, {
+      method: 'PUT',
+      body: { tags },
+    })
+  ).tags;
+}
+
+/** The person's own tags on the community models they tagged (#653). */
+export async function listCommunityTags(): Promise<CommunityPersonalTagsDto[]> {
+  return request<CommunityPersonalTagsDto[]>('/knowledge/community-tags');
+}
+
+/** The person's own tags on one community model, set whole; none forgets it (#653). */
+export async function setCommunityTags(publicId: string, tags: string[]): Promise<string[]> {
+  return (
+    await request<{ tags: string[] }>(`/knowledge/community-tags/${publicId}`, {
+      method: 'PUT',
+      body: { tags },
+    })
+  ).tags;
 }
 
 // ---- Notebook models (#353, #354, #359) ------------------------------------
@@ -200,6 +266,15 @@ export async function getModelContents(notebookId: string): Promise<ModelContent
 /** The history of a notebook as its overview shows it, from its creation (#446). */
 export async function getNotebookHistory(notebookId: string): Promise<NotebookHistoryDto> {
   return request<NotebookHistoryDto>(`/audit/notebooks/${notebookId}/history`);
+}
+
+/** The Work sessions that touched a notebook, the newest first (#577, RN-KNW-103). */
+export async function getNotebookWorkSessions(
+  notebookId: string,
+): Promise<{ sessions: WorkSessionDto[] }> {
+  return request<{ sessions: WorkSessionDto[] }>(
+    `/knowledge/notebooks/${notebookId}/work-sessions`,
+  );
 }
 
 export async function getModelHistory(notebookId: string): Promise<ModelHistoryDto> {
@@ -330,6 +405,7 @@ function nest(folders: FolderDto[], notes: NoteSummaryDto[]): FolderNode[] {
           updatedBy: {
             userId: note.updatedBy.userId,
             agent: note.updatedBy.agent?.clientName ?? null,
+            profile: note.updatedBy.agentProfile ?? null,
           },
         })),
       children: build(folder.folderId),
@@ -394,6 +470,20 @@ export async function queryTable(
     `/knowledge/notebooks/${notebookId}/tables/${encodeURIComponent(table)}/query`,
     { method: 'POST', body: query },
   );
+}
+
+/**
+ * Rows from a file the notebook keeps, into a table (#366, #615): with
+ * `dryRun` it answers what the import would do and writes nothing.
+ */
+export async function importTableRows(
+  notebookId: string,
+  body: Partial<ImportTableRequest> & { file: string },
+): Promise<TableImportDto> {
+  return request<TableImportDto>(`/knowledge/notebooks/${notebookId}/tables/import`, {
+    method: 'POST',
+    body,
+  });
 }
 
 /** The Dashboards of a notebook, each with its definition (#368). */
@@ -610,7 +700,8 @@ export interface GraphActivityDto {
   version?: number;
   /** The notes a search returned, in its order (#506). */
   noteIds?: string[];
-  who?: { userId: string; client: string; person: string };
+  /** Who did it; `profile` is the agent profile the agent worked as (#586). */
+  who?: { userId: string; client: string; person: string; profile?: string };
 }
 
 /** The activity of a notebook after the entry the graph saw last, oldest first (#495). */
@@ -930,18 +1021,24 @@ export async function searchNotebook(
   notebookId: string,
   query: string,
   k: number,
-): Promise<SearchHit[]> {
-  const found = await request<{ mode: string; hits: SearchHit[] }>(
+): Promise<{ hits: SearchHit[]; terms: string[] }> {
+  const found = await request<{ mode: string; hits: SearchHit[]; terms?: string[] }>(
     `/discovery/notebooks/${notebookId}/search`,
     { method: 'POST', body: { query, k } },
   );
-  return found.hits;
+  // What the query looks for, to highlight it in a note opened from a hit (#610).
+  return { hits: found.hits, terms: found.terms ?? [] };
 }
 
 export interface HistoryEntryDto {
   occurredAt: string;
   type: string;
-  authorship: { userId: string; agent: { clientName: string } | null };
+  authorship: {
+    userId: string;
+    agent: { clientName: string } | null;
+    /** The agent profile the write was made as (#586). */
+    agentProfile?: string;
+  };
   contentRef: { versionId: string } | null;
   /** The line its author left about the change, or null (RN-AUD-012). */
   message: string | null;
@@ -1041,4 +1138,38 @@ export async function dismissRevokedShare(notebookId: string): Promise<void> {
 
 export async function listNotifications(): Promise<NotificationDto[]> {
   return (await request<NotificationListDto>('/access/notifications')).notifications;
+}
+
+/** The agent profiles a notebook declares, by name and description (#586, RN-KNW-105). */
+export async function listAgentProfiles(notebookId: string): Promise<AgentProfileSummaryDto[]> {
+  const listed = await request<{ profiles: AgentProfileSummaryDto[] }>(
+    `/knowledge/notebooks/${notebookId}/agent-profiles`,
+  );
+  return listed.profiles;
+}
+
+/** One agent profile whole, with the revision its next write names. */
+export async function getAgentProfile(notebookId: string, name: string): Promise<AgentProfileDto> {
+  return request<AgentProfileDto>(
+    `/knowledge/notebooks/${notebookId}/agent-profiles/${encodeURIComponent(name)}`,
+  );
+}
+
+/** Declares or rewrites an agent profile; `baseRevision` is null for a new one. */
+export async function putAgentProfile(
+  notebookId: string,
+  name: string,
+  input: { description: string; content: string; baseRevision: string | null },
+): Promise<AgentProfileSummaryDto> {
+  return request<AgentProfileSummaryDto>(
+    `/knowledge/notebooks/${notebookId}/agent-profiles/${encodeURIComponent(name)}`,
+    { method: 'PUT', body: input },
+  );
+}
+
+export async function deleteAgentProfile(notebookId: string, name: string): Promise<void> {
+  await request<void>(
+    `/knowledge/notebooks/${notebookId}/agent-profiles/${encodeURIComponent(name)}`,
+    { method: 'DELETE' },
+  );
 }

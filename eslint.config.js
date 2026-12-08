@@ -6,6 +6,7 @@
 
 import js from '@eslint/js';
 import globals from 'globals';
+import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
@@ -42,10 +43,16 @@ export default tseslint.config(
     },
   },
   {
-    // The SPA runs in a browser and knows nothing about Node.
+    // The SPA runs in a browser and knows nothing about Node. A component
+    // calls its hooks in the same order on every render, whatever it returns
+    // early (#576).
     files: ['memorysmithapp-frontend/**/*.{ts,tsx}'],
     languageOptions: {
       globals: { ...globals.browser },
+    },
+    plugins: { 'react-hooks': reactHooks },
+    rules: {
+      'react-hooks/rules-of-hooks': 'error',
     },
   },
   {

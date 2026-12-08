@@ -14,6 +14,9 @@ import type {
   DownloadLinkDto,
   FileLinkDto,
   NotebookFileDto,
+  PersonalTagsDto,
+  CommunityPersonalTagsDto,
+  TimelinePageDto,
   SubscriptionUsageDto,
   TransferSelection,
   BeginUploadRequest,
@@ -81,6 +84,12 @@ export function queryTable(
   ...args: Parameters<typeof backend.queryTable>
 ): ReturnType<typeof backend.queryTable> {
   return backend.queryTable(...args);
+}
+
+export function importTableRows(
+  ...args: Parameters<typeof backend.importTableRows>
+): ReturnType<typeof backend.importTableRows> {
+  return backend.importTableRows(...args);
 }
 
 /** The Dashboards of a notebook, what one shows now, and its deletion (#368). */
@@ -160,6 +169,34 @@ export function notesReaching(notebookId: string, target: string): string[] {
 
 export function readUsage(): Promise<SubscriptionUsageDto> {
   return backend.readUsage();
+}
+
+export function renameNotebook(notebookId: string, name: string): Promise<void> {
+  return backend.renameNotebook(notebookId, name);
+}
+
+export function setNotebookTags(notebookId: string, tags: string[]): Promise<string[]> {
+  return backend.setNotebookTags(notebookId, tags);
+}
+
+export function getAuditTimeline(query: string): Promise<TimelinePageDto> {
+  return backend.getAuditTimeline(query);
+}
+
+export function listPersonalTags(): Promise<PersonalTagsDto[]> {
+  return backend.listPersonalTags();
+}
+
+export function setPersonalTags(notebookId: string, tags: string[]): Promise<string[]> {
+  return backend.setPersonalTags(notebookId, tags);
+}
+
+export function listCommunityTags(): Promise<CommunityPersonalTagsDto[]> {
+  return backend.listCommunityTags();
+}
+
+export function setCommunityTags(publicId: string, tags: string[]): Promise<string[]> {
+  return backend.setCommunityTags(publicId, tags);
 }
 
 export function deleteNotebook(notebookId: string): Promise<void> {
@@ -377,7 +414,11 @@ export function resolveLinkTarget(notebookId: string, target: string) {
   return backend.resolveLinkTarget(notebookId, target);
 }
 
-export function searchNotes(notebookId: string, query: string, k: number): Promise<SearchHit[]> {
+export function searchNotes(
+  notebookId: string,
+  query: string,
+  k: number,
+): Promise<{ hits: SearchHit[]; terms: string[] }> {
   return backend.searchNotebook(notebookId, query, k);
 }
 
@@ -492,6 +533,9 @@ export {
   createNotebook,
 } from './backend';
 
+// The Work sessions of the agents that wrote in a notebook (#577).
+export { getNotebookWorkSessions } from './backend';
+
 // What Discovery says of a notebook as a whole: its orphans and pending links
 // for its overview (#417), and what each note declares for a folder (#416).
 export { getFacetsById, getNoteFacets, getNotebookGraph, getNotebookHealth } from './backend';
@@ -508,3 +552,29 @@ export {
   searchCatalogPage,
   withdrawModel,
 } from './backend';
+
+/** The agent profiles of a notebook (#586). */
+export function listAgentProfiles(
+  notebookId: string,
+): ReturnType<typeof backend.listAgentProfiles> {
+  return backend.listAgentProfiles(notebookId);
+}
+
+export function getAgentProfile(
+  notebookId: string,
+  name: string,
+): ReturnType<typeof backend.getAgentProfile> {
+  return backend.getAgentProfile(notebookId, name);
+}
+
+export function putAgentProfile(
+  notebookId: string,
+  name: string,
+  input: Parameters<typeof backend.putAgentProfile>[2],
+): ReturnType<typeof backend.putAgentProfile> {
+  return backend.putAgentProfile(notebookId, name, input);
+}
+
+export function deleteAgentProfile(notebookId: string, name: string): Promise<void> {
+  return backend.deleteAgentProfile(notebookId, name);
+}

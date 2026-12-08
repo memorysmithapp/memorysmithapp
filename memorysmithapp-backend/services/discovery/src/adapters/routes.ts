@@ -24,6 +24,7 @@ import { Hono, type Context } from 'hono';
 import {
   canonicalUlid,
   DomainError,
+  highlightedTerms,
   httpStatusFor,
   type Result,
   type SubscriptionContext,
@@ -57,7 +58,16 @@ export interface DiscoveryRequest {
    * The person and the connector this request was bound to, when it is an
    * agent's (RN-AGT-001); null for a person in the interface (#495).
    */
-  readonly agent?: { readonly userId: string; readonly client: string } | null | undefined;
+  readonly agent?:
+    | {
+        readonly userId: string;
+        readonly client: string;
+        /** The Work session and the profile the core verified (#602). */
+        readonly session?: string | null | undefined;
+        readonly profile?: string | null | undefined;
+      }
+    | null
+    | undefined;
 }
 
 export interface DiscoveryUseCases {
@@ -281,6 +291,11 @@ export function createDiscoveryRoutes(useCases: DiscoveryUseCases): Hono<{ Varia
             userId: request.agent.userId,
             client: request.agent.client,
             person: (text('person') ?? '').slice(0, 60),
+            // The agent profile it worked as (#586), shown beside the client.
+            ...(text('profile') ? { profile: (text('profile') ?? '').slice(0, 40) } : {}),
+            // What the Audit page lists the read under (#602): only what the core verified.
+            ...(request.agent.session ? { session: request.agent.session } : {}),
+            ...(request.agent.profile ? { verifiedProfile: request.agent.profile } : {}),
           }
         : null,
       kind: text('kind') ?? '',
@@ -332,7 +347,12 @@ export function createDiscoveryRoutes(useCases: DiscoveryUseCases): Hono<{ Varia
       query: String(body.query ?? ''),
       ...(typeof body.k === 'number' ? { k: body.k } : {}),
     });
-    return present(c, found, (hits) => ({ mode: 'lexical', hits }));
+    // What the query looks for, so a note opened from a hit shows where (#610).
+    return present(c, found, (hits) => ({
+      mode: 'lexical',
+      hits,
+      terms: highlightedTerms(String(body.query ?? '')),
+    }));
   });
 
   return app;

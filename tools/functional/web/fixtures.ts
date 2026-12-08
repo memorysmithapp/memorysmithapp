@@ -46,6 +46,8 @@ export interface Words {
   /** The page of the folders, a part of the Context (#227). */
   readonly folders: string;
   readonly guidance: string;
+  /** The page of the agent profiles, a part of the Context (#586). */
+  readonly agentProfiles: string;
   readonly templates: string;
   readonly graph: string;
   /** The files of a notebook, above the graph (#307). */
@@ -187,6 +189,7 @@ export const WORDS: Record<AppLocale, Words> = {
     you: 'you',
     folders: 'Folders',
     guidance: 'Guidance',
+    agentProfiles: 'Agent profiles',
     templates: 'Templates',
     graph: 'Notebook graph',
     attachments: 'Attachments',
@@ -294,6 +297,7 @@ export const WORDS: Record<AppLocale, Words> = {
     you: 'você',
     folders: 'Pastas',
     guidance: 'Orientação',
+    agentProfiles: 'Perfis de agente',
     templates: 'Modelos de nota',
     graph: 'Grafo do caderno',
     attachments: 'Anexos',

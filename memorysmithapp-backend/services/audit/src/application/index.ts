@@ -149,6 +149,7 @@ export class GetNotebookHistory {
           subjectId: event.subjectId,
           payload: event.payload,
           agent: event.authorship.agent?.clientName ?? null,
+          agentProfile: event.authorship.agentProfile,
           at: event.authorship.at.toISOString(),
           you: event.authorship.user.value === this.asking,
         })),

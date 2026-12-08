@@ -83,14 +83,20 @@ export const domainEventTypeSchema = z.enum([
   'GuidancePurged',
   'TemplatePurged',
   'NotePurged',
+  'AgentProfilePurged',
   'GuidanceUpdated',
   'GuidanceDeleted',
+  // The agent profiles a notebook declares (#586).
+  'AgentProfileUpdated',
+  'AgentProfileDeleted',
   'FolderAdded',
   'FolderRenamed',
   'FolderDescribed',
   // How a folder orders its notes, by hand or by name (#262).
   'FolderNotesOrdered',
   'NotebookStyled',
+  // The notebook's own tags, set whole (#601); personal tags are nobody else's, and leave no event.
+  'NotebookTagged',
   'FolderMoved',
   'FolderReordered',
   'FolderRemoved',
@@ -307,6 +313,25 @@ export const guidanceDeletedPayload = z.object({
   notebookId: ulidSchema,
 });
 
+/**
+ * An agent profile of a notebook was written (#586, RN-KNW-105): created, or
+ * a new revision of its body or a new description. Filed under the notebook,
+ * like its Guidance; the envelope carries the `ContentRef` of its body.
+ */
+export const agentProfileUpdatedPayload = z.object({
+  notebookId: ulidSchema,
+  profile: z.string().min(1).max(40),
+  created: slotCreatedSchema,
+  /** False when only its description changed: no new revision of its body. */
+  revised: z.boolean().optional(),
+});
+
+/** An agent profile of a notebook was deleted, and the notebook stays (RN-KNW-105). */
+export const agentProfileDeletedPayload = z.object({
+  notebookId: ulidSchema,
+  profile: z.string().min(1).max(40),
+});
+
 export const folderAddedPayload = z.object({
   notebookId: ulidSchema,
   folderId: ulidSchema,
@@ -340,6 +365,12 @@ export const folderNotesOrderedPayload = z.object({
 export const notebookStyledPayload = z.object({
   notebookId: ulidSchema,
   style: notebookStyleSchema,
+});
+
+/** The notebook's own tags, whole, as they now are (#601, RN-KNW-111). */
+export const notebookTaggedPayload = z.object({
+  notebookId: ulidSchema,
+  tags: z.array(z.string()),
 });
 
 export const folderMovedPayload = z.object({
@@ -416,6 +447,12 @@ export const templatePurgedPayload = z.object({
 
 export const guidancePurgedPayload = z.object({
   notebookId: ulidSchema,
+  ...purgedUnitShape,
+});
+
+export const agentProfilePurgedPayload = z.object({
+  notebookId: ulidSchema,
+  profile: z.string().min(1).max(40),
   ...purgedUnitShape,
 });
 
@@ -611,11 +648,14 @@ export const eventPayloadSchemas = {
   NotebookRestored: notebookRestoredPayload,
   GuidanceUpdated: guidanceUpdatedPayload,
   GuidanceDeleted: guidanceDeletedPayload,
+  AgentProfileUpdated: agentProfileUpdatedPayload,
+  AgentProfileDeleted: agentProfileDeletedPayload,
   FolderAdded: folderAddedPayload,
   FolderRenamed: folderRenamedPayload,
   FolderDescribed: folderDescribedPayload,
   FolderNotesOrdered: folderNotesOrderedPayload,
   NotebookStyled: notebookStyledPayload,
+  NotebookTagged: notebookTaggedPayload,
   FolderMoved: folderMovedPayload,
   FolderReordered: folderReorderedPayload,
   FolderRemoved: folderRemovedPayload,
@@ -624,6 +664,7 @@ export const eventPayloadSchemas = {
   NotePurged: notePurgedPayload,
   TemplatePurged: templatePurgedPayload,
   GuidancePurged: guidancePurgedPayload,
+  AgentProfilePurged: agentProfilePurgedPayload,
   NotebookPurged: notebookPurgedPayload,
   FileKept: fileKeptPayload,
   FileDeleted: fileDeletedPayload,

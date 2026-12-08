@@ -401,6 +401,14 @@ export interface ActivityWho {
   readonly client: string;
   /** How the connector names its person, for the screen alone. */
   readonly person: string;
+  /** The agent profile a write was made as (#586), for the screen alone. */
+  readonly profile?: string | undefined;
+  /**
+   * The Work session and the agent profile the core verified for the request
+   * (#577, #586), which the Audit page lists the read under (#602).
+   */
+  readonly session?: string | undefined;
+  readonly verifiedProfile?: string | undefined;
 }
 
 export interface ActivityEntry {
@@ -429,7 +437,17 @@ export interface ActivityLog {
   record(notebookId: string, entry: Omit<ActivityEntry, 'id' | 'at'>): Promise<void>;
   /** The entries after `after`, oldest first; with none, those of the last two minutes. */
   since(notebookId: string, after: string | null): Promise<ActivityEntry[]>;
+  /**
+   * The reads kept for the Audit page (#602, RN-AUD-018), over a period,
+   * newest first. Recording a read keeps a copy of it apart from the entry of
+   * the graph, for {@link READ_KEPT_DAYS}; it is never an entry of the trail
+   * (INV-06).
+   */
+  readsOf(notebookId: string, from: string | null, to: string | null): Promise<ActivityEntry[]>;
 }
 
 /** How long an entry is kept: the page asks every few seconds, and nobody reads it later. */
 export const ACTIVITY_SECONDS = 120;
+
+/** How long a read of an agent is kept for the Audit page (#602). */
+export const READ_KEPT_DAYS = 90;

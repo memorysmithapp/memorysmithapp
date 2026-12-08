@@ -195,13 +195,18 @@ export function noteStrings(t: TFunction, locale: string): NoteStrings {
             ? t('note.tableNumbered', { number: markdownTable })
             : t('note.tableNamed', { table }),
       }),
-    // A contents' lists, and a figure and a table by their number (§7.17, #521).
+    // A contents' lists, and a figure, a table, a listing and an equation by
+    // their number (§7.17, #521, #564).
     contentsHeadings: t('note.contentsHeadings'),
     contentsFigures: t('note.contentsFigures'),
     contentsTables: t('note.contentsTables'),
+    contentsListings: t('note.contentsListings'),
+    contentsEquations: t('note.contentsEquations'),
     contentsAttachments: t('note.contentsAttachments'),
     figureNumber: (number) => t('note.figureNumber', { number }),
     tableNumber: (number) => t('note.tableNumber', { number }),
+    listingNumber: (number) => t('note.listingNumber', { number }),
+    equationNumber: (number) => t('note.equationNumber', { number }),
     tableEmpty: t('note.tableEmpty'),
     tableSortBy: (column) => t('note.tableSortBy', { column }),
     tableProblem: (code, table) => t(`note.tableProblem.${code}`, { table: table ?? '' }),
@@ -763,6 +768,8 @@ const SUGGESTIONS = 12;
  * `{{parameters}}` stay as written.
  */
 export function ReadOnlyMarkdown({ markdown }: { markdown: string }) {
+  // The renderer's stylesheets, which only a note brought before (#650).
+  use(readingStyles());
   const { t, i18n } = useTranslation();
   const theme = usePreferences((state) => state.theme);
   const paper = usePreferences((state) => state.paper);
@@ -780,6 +787,52 @@ export function ReadOnlyMarkdown({ markdown }: { markdown: string }) {
       theme={READING_THEME}
       scheme={effectiveTheme(theme, paper)}
     />
+  );
+}
+
+/**
+ * Markdown written in a form, with the editor of a note (#650): the
+ * definition of an agent profile, which belongs to no note. It opens in edit
+ * mode, its switch showing it as it will be read; it attaches no file and
+ * suggests no `[[link]]`, and every change goes to the form, which saves it.
+ */
+export function MarkdownField({
+  markdown,
+  onChange,
+}: {
+  markdown: string;
+  onChange: (markdown: string) => void;
+}) {
+  // The editor's stylesheets, which only a note brought before: without
+  // them its bar and its text were drawn bare (#650).
+  use(readingStyles());
+  const { t, i18n } = useTranslation();
+  const theme = usePreferences((state) => state.theme);
+  const paper = usePreferences((state) => state.paper);
+  const strings = useMemo(() => noteStrings(t, intlLocale(i18n.language)), [t, i18n.language]);
+  const [mode, setMode] = useState<NoteMode>('edit');
+  return (
+    <div className="markdown-field">
+      <NoteBody
+        markdown={markdown}
+        resolve={() => null}
+        reaches={() => 0}
+        loadNote={async () => null}
+        renderLink={(link) => <span className={link.className}>{link.children}</span>}
+        writable={false}
+        actions={false}
+        buttons="icon"
+        strings={strings}
+        theme={READING_THEME}
+        scheme={effectiveTheme(theme, paper)}
+        editable
+        mode={mode}
+        onModeChange={setMode}
+        onChange={(next) => {
+          onChange(next);
+        }}
+      />
+    </div>
   );
 }
 

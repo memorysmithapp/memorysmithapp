@@ -86,9 +86,15 @@ describe("what an agent's activity lights on the graph (#495)", () => {
   });
 
   it('names an assistant by its connector and its person', () => {
-    expect(assistantOf(entry({ kind: 'read' }))).toEqual({
+    const as = (client: string, profile: string) => `${client} as ${profile}`;
+    expect(assistantOf(entry({ kind: 'read' }), as)).toEqual({
       key: 'u1|Claude',
       name: 'Claude · Heitor',
+    });
+    // Working as an agent profile, it says so, and is told apart (#586).
+    expect(assistantOf(entry({ kind: 'read', who: { ...who, profile: 'Smith' } }), as)).toEqual({
+      key: 'u1|Claude|smith',
+      name: 'Claude as Smith · Heitor',
     });
   });
 

@@ -78,13 +78,42 @@
     "models": "Models",
     "community": "Community",
     "transfers": "Transfers",
+    "audit": "Audit",
     "about": "About",
     "search": "Search",
     "openMenu": "Open the menu",
     "closeMenu": "Close the menu"
   },
   "shelf": {
-    "help": "What this page is for"
+    "help": "What this page is for",
+    "view": "Show as",
+    "cards": "Cards",
+    "list": "List",
+    "orderBy": "Order by",
+    "order": {
+      "name": "Name",
+      "updated": "Last changed",
+      "notes": "Number of notes",
+      "created": "Date of creation"
+    },
+    "direction": {
+      "name": {
+        "natural": "A–Z",
+        "reversed": "Z–A"
+      },
+      "updated": {
+        "natural": "Newest first",
+        "reversed": "Oldest first"
+      },
+      "notes": {
+        "natural": "Most first",
+        "reversed": "Fewest first"
+      },
+      "created": {
+        "natural": "Newest first",
+        "reversed": "Oldest first"
+      }
+    }
   },
   "ownership": {
     "notebook": {
@@ -155,7 +184,7 @@
     "noteCount_other": "{{count}} notes",
     "updatedAt": "updated {{date}}",
     "open": "Open notebook",
-    "help": "Your notebooks and the ones shared with you, by name. The icon in a corner says whose each one is; ⋯ exports, shares or deletes it. A new notebook starts blank or from a model."
+    "help": "Your notebooks and the ones shared with you, as cards or a list, in the order you choose, filtered by their tags. The icon in a corner says whose each one is; ⋯ exports, shares or deletes it. A new notebook starts blank or from a model."
   },
   "structure": {
     "morePages": "Tables, dashboards and more",
@@ -178,6 +207,8 @@
     "templatesHint_other": "{{count}} folders with a suggested layout",
     "style": "Style",
     "styleHint": "The font and alignment of the notes, and how they print",
+    "agentProfiles": "Agent profiles",
+    "agentProfilesHint": "The roles the assistant works as in this notebook",
     "noTemplates": "No folder in this notebook declares a Template.",
     "templatesPageHint_one": "Each folder may declare a suggested layout for its notes. {{count}} folder of this notebook declares one, shown below; the server never validates a note against it.",
     "templatesPageHint_other": "Each folder may declare a suggested layout for its notes. {{count}} folders of this notebook declare one, each shown below; the server never validates a note against them.",
@@ -217,6 +248,16 @@
     "saving": "Saving…",
     "nameTaken": "A folder named “{{name}}” already exists at this level. Nothing was changed."
   },
+  "notebookRename": {
+    "short": "Rename",
+    "open": "Rename this notebook",
+    "title": "Rename the notebook",
+    "name": "Name",
+    "explain": "The notebook keeps its Guidance, its folders, its Templates and every note, and every link keeps working.",
+    "save": "Save",
+    "saving": "Saving…",
+    "nameTaken": "You already have a notebook named “{{name}}”. Nothing was changed."
+  },
   "note": {
     "propertyTrue": "Yes",
     "propertyFalse": "No",
@@ -247,6 +288,10 @@
     "attachmentDownload": "Download",
     "changedElsewhere": "This note changed since you opened it, and what you see is the current version.",
     "changedElsewhereDismiss": "Got it",
+    "searchHighlight_zero": "The search found {{terms}} in what this note holds, outside the text drawn here.",
+    "searchHighlight_one": "Highlighting {{count}} match of {{terms}} from the search.",
+    "searchHighlight_other": "Highlighting {{count}} matches of {{terms}} from the search.",
+    "searchHighlightClear": "Clear",
     "tableRows_one": "{{count}} row",
     "tableRows_other": "{{count}} rows",
     "tableTotal": "Total",
@@ -268,9 +313,13 @@
     "contentsHeadings": "Contents",
     "contentsFigures": "Figures",
     "contentsTables": "Tables",
+    "contentsListings": "Listings",
+    "contentsEquations": "Equations",
     "contentsAttachments": "Attachments",
     "figureNumber": "Figure {{number}}",
-    "tableNumber": "Table {{number}}"
+    "tableNumber": "Table {{number}}",
+    "listingNumber": "Listing {{number}}",
+    "equationNumber": "Equation {{number}}"
   },
   "print": {
     "short": "Generate PDF",
@@ -371,6 +420,8 @@
       "headings": "Headings",
       "figures": "Figures",
       "tables": "Tables",
+      "listings": "Listings",
+      "equations": "Equations",
       "attachments": "Attachments"
     },
     "contentsDepth": "Heading levels",
@@ -701,6 +752,7 @@
     "empty": "This table holds no rows yet.",
     "pages": "Pages of the table",
     "showing": "{{first}}–{{last}} of {{total}}",
+    "showingOpen": "{{first}}–{{last}}",
     "previous": "Previous",
     "next": "Next",
     "true": "Yes",
@@ -729,7 +781,38 @@
     },
     "shownBy_one": "Shown in {{count}} note",
     "shownBy_other": "Shown in {{count}} notes",
-    "shownByNone": "No note shows this table."
+    "shownByNone": "No note shows this table.",
+    "import": {
+      "action": "Import",
+      "title": "Import rows",
+      "lead": "Choose a file whose header names the columns of “{{table}}”. Every row is checked against the table before any is written, and you confirm before it imports.",
+      "formats": "CSV, TSV, Excel (.xlsx), JSON (an array of objects) or XML (a root of repeated records). The file stays among the notebook's attachments.",
+      "modeLabel": "Rows whose key the table already holds",
+      "mode": {
+        "insert": "Refuse them",
+        "upsert": "Update them"
+      },
+      "purpose": "Rows imported into the table “{{table}}”",
+      "preparing": "Reading the file… {{percent}}",
+      "checking": "Checking every row against the table…",
+      "checked_one": "{{rows}} row fits the table: {{inserting}} new, {{updating}} updated.",
+      "checked_other": "{{rows}} rows fit the table: {{inserting}} new, {{updating}} updated.",
+      "source": "From {{file}}, sheet {{sheet}}.",
+      "confirm_one": "Import {{rows}} row",
+      "confirm_other": "Import {{rows}} rows",
+      "importing_one": "Importing {{rows}} row…",
+      "importing_other": "Importing {{rows}} rows…",
+      "done": "Imported: {{inserted}} new rows, {{updated}} updated.",
+      "failed": "Nothing was imported.",
+      "unchanged": "The table is as it was.",
+      "pickAgain": "Choose another file",
+      "checkAgain": "Check again",
+      "refusal": {
+        "OLD_EXCEL": "An old Excel file (.xls) is not read: save it as .xlsx and choose it again.",
+        "UNKNOWN_TYPE": "Rows are imported from a CSV, TSV, Excel (.xlsx), JSON or XML file.",
+        "EMPTY": "The file is empty."
+      }
+    }
   },
   "dashboards": {
     "heading": "Dashboards",
@@ -776,6 +859,7 @@
     "summary": "Notebook graph: {{notes}} notes, {{folders}} folders, {{files}} files, {{tables}} tables, {{dashboards}} dashboards",
     "activity": {
       "reading": "is reading {{target}}",
+      "as": "{{client}} as {{profile}}",
       "writing": "is writing {{target}}",
       "aNote": "a note",
       "newNote": "a new note",
@@ -964,7 +1048,15 @@
     "what": {
       "heading": "What this is",
       "body": "MemorySmith is where you and your AI agents build knowledge together. A notebook holds folders, a folder holds notes in Markdown, and the same notes are read and written from both sides: by you, in this interface, and by an agent, through the connector. Nothing is locked in here: every note stays plain text and keeps its whole history, and every notebook can be exported in full at any time.",
-      "guidance": "What makes a notebook here different is that it says how it wants to be written. Its Guidance states what the notebook is for and how to write in it; each folder carries a description and a Template. An agent reads both before writing a single line, which is how a notebook stays coherent after a hundred notes instead of drifting into a folder of loose files."
+      "guidance": "What makes a notebook here different is that it says how it wants to be written. Its Guidance states what the notebook is for and how to write in it; each folder carries a description and a Template. An assistant reads both before writing a single line, and MemorySmith refuses a write made without them, which is how a notebook stays coherent after a hundred notes instead of drifting into a folder of loose files."
+    },
+    "levers": {
+      "heading": "How an assistant works in a notebook",
+      "body": "An assistant writes in your notebooks under two levers: one MemorySmith holds, and one you write.",
+      "sessions": "<b>Work sessions</b> are the lever MemorySmith holds. An assistant writes only inside a session, which it opens with its intent: the kind of work it is going to do, and in which notebooks. Each kind of work allows its own operations, and an operation runs only once the assistant has read what it depends on: the method of the task, the notebook’s context, the Template of the folder it writes in. A write outside the plan, or before its reads, is refused, and nothing is written. Reading needs no session.",
+      "closing": "A session ends with its result and the steps left pending; one left open two hours without a call is recorded as abandoned. The <b>Work sessions</b> tab of a notebook’s overview shows each one: its intents, the steps done and pending, what it ran and how it ended.",
+      "profiles": "<b>Agent profiles</b> are the lever you write. A notebook may declare the roles an assistant takes in it, such as Smith, a financial auditor, or Alfred, who keeps the folders in order, each with its role, what it knows, how it behaves and where it stops. The Guidance holds for every profile, and a profile adds what belongs to its role. A session works as a profile: the only one is taken on its own, and with several the assistant names one. What it writes says so, beside the person who connected it: Claude as Smith.",
+      "taught": "A profile is taught, not enforced: the assistant receives its definition when the session opens, and what the session allows is still its plan."
     },
     "interface": {
       "heading": "What you will find here",
@@ -981,6 +1073,10 @@
         "term": "Guidance and Templates",
         "definition": "Readable on their own screens, so you can see the rules an agent is following before you read what it wrote."
       },
+      "profiles": {
+        "term": "Agent profiles",
+        "definition": "Under the notebook’s context, the roles an assistant takes in the notebook: each one with its name, a description and its definition, declared and changed by whoever administers the notebook."
+      },
       "files": {
         "term": "Files",
         "definition": "Each notebook keeps photos, PDFs, recordings and spreadsheets, which a note shows by name. The files screen of a notebook lists them all, with their size and where each one appears."
@@ -996,6 +1092,10 @@
       "model": {
         "term": "Notebook model",
         "definition": "A notebook declared as a model creates others from it, as it stands, with its parameters filled in. Its history lists every change, and it can be published to the community; to keep a state of it, export the notebook. Models, in the menu at the top, lists them and creates a new one."
+      },
+      "sessions": {
+        "term": "Work sessions",
+        "definition": "The Work sessions tab of a notebook’s overview lists the sessions assistants worked in there, newest first: who, as which profile, what each declared, the steps done and pending, and how it ended."
       },
       "graph": {
         "term": "Graph",
@@ -1015,7 +1115,7 @@
       },
       "transfers": {
         "term": "Transfers",
-        "definition": "Exporting a notebook, or importing one, from Transfers in the menu; the bell at the top says when one is under way. What comes out is a .notebook file holding the notebook — the notes in Markdown, the folders, the Guidance, the Templates, the tables, the dashboards and the notebook model, and the history and the files when you choose them — and that file is what an import reads."
+        "definition": "Exporting a notebook, or importing one, from Transfers in the menu; the bell at the top says when one is under way. What comes out is a .notebook file holding the notebook — the notes in Markdown, the folders, the Guidance, the agent profiles, the Templates, the tables, the dashboards and the notebook model, and the history and the files when you choose them — and that file is what an import reads."
       }
     },
     "connector": {
@@ -1053,6 +1153,7 @@
       "one": "“Create a notebook in MemorySmith for my reading notes, with the folders that make sense, and write its Guidance.”",
       "two": "“Read my notebook and tell me what is missing from it.”",
       "three": "“Write a note about what we just discussed, in the right folder.”",
+      "four": "“In my finance notebook, create the agent profile Smith, a financial auditor who reads the month’s entries and writes an opinion on each month.”",
       "skills": "The connector carries written methods for the tasks that go wrong most often — designing a notebook from scratch, writing a note this product can read — and a good assistant reads them before it starts. You will see it do so."
     },
     "files": {
@@ -1173,6 +1274,7 @@
     "short": "History",
     "failed": "The history could not be read.",
     "aPerson": "From the interface",
+    "agentAs": "{{agent}} as {{profile}}",
     "noMessage": "No line was left about this change.",
     "kind": {
       "NoteCreated": "Created",
@@ -1558,8 +1660,11 @@
       "NotebookCreated": "Notebook created",
       "NotebookRenamed": "Notebook renamed",
       "NotebookStyled": "Notebook style set",
+      "NotebookTagged": "Notebook tags set",
       "GuidanceUpdated": "Guidance written",
       "GuidanceDeleted": "Guidance deleted",
+      "AgentProfileUpdated": "Agent profile written",
+      "AgentProfileDeleted": "Agent profile deleted",
       "FolderAdded": "Folder added",
       "FolderRenamed": "Folder renamed",
       "FolderDescribed": "Folder described",
@@ -1591,7 +1696,8 @@
     "folderNotes_other": "{{count}} notes",
     "untitledNote": "A note with no name",
     "kindFolder": "Folder",
-    "kindNote": "Note"
+    "kindNote": "Note",
+    "kindAgentProfile": "Agent profile"
   },
   "newNotebook": {
     "open": "New notebook",
@@ -1641,6 +1747,7 @@
     "historyHint": "Every change of this model, the newest first, and the line its author left."
   },
   "globalSearch": {
+    "clear": "Clear the search",
     "placeholder": "Find notebooks, models and community models…",
     "groups": {
       "notes": "In {{notebook}}",
@@ -1694,12 +1801,16 @@
     "orphansShort": "Orphans",
     "historyShort": "History",
     "historyTitle": "History",
-    "orphansHint": "Notes no other note links to."
+    "orphansHint": "Notes no other note links to.",
+    "sessionsTitle": "Work sessions",
+    "sessionsShort": "Sessions",
+    "sessionsHint": "What each agent declared before writing here, the steps it did and left, and how it ended."
   },
   "noteAuthor": {
     "you": "you",
     "person": "a person",
-    "agent": "agent {{name}}"
+    "agent": "agent {{name}}",
+    "agentAs": "agent {{name}} as {{profile}}"
   },
   "folderTable": {
     "property": "Property",
@@ -1720,5 +1831,211 @@
       "by": "Whose"
     },
     "yours": "Yours"
+  },
+  "workSessions": {
+    "label": "Work session",
+    "failed": "The work sessions could not be read.",
+    "none": "No agent has worked in this notebook in a work session yet.",
+    "who": "{{agent}} for {{person}}",
+    "whoAs": "{{agent}} as {{profile}} for {{person}}",
+    "asProfile": "as {{profile}}",
+    "steps_one": "{{done}} of {{count}} step done",
+    "steps_other": "{{done}} of {{count}} steps done",
+    "stepDone": "Done: ",
+    "stepPending": "Pending: ",
+    "ran": "Ran: {{operations}}",
+    "ranNothing": "Ran nothing",
+    "state": {
+      "open": "Open",
+      "done": "Done",
+      "partial": "Partial",
+      "given-up": "Given up",
+      "abandoned": "Abandoned"
+    },
+    "kind": {
+      "design-notebook": "Design the notebook",
+      "write-notes": "Write notes",
+      "keep-files": "Keep files",
+      "keep-tables": "Keep tables",
+      "build-dashboards": "Build dashboards",
+      "derive-model": "Derive a model"
+    },
+    "step": {
+      "read-skill": "Read the skill {{skill}}",
+      "read-context": "Read the context of the notebook",
+      "read-profile": "Read the agent profile {{profile}}",
+      "upload": "Upload the file",
+      "finish": "Finish the upload",
+      "reference": "Write the note that shows the file"
+    },
+    "write": {
+      "design-notebook": "Shape the notebook",
+      "write-notes": "Write the notes",
+      "keep-files": "Keep the file",
+      "keep-tables": "Write the tables",
+      "build-dashboards": "Write the dashboard",
+      "derive-model": "Declare, publish or withdraw the model"
+    }
+  },
+  "agentProfiles": {
+    "title": "Agent profiles",
+    "intro": "The roles an assistant works as in this notebook. The Guidance holds for every one of them; each profile adds its role, what it knows, how it behaves and where it stops. A Work session names the profile it works as: the only one is taken on its own, and with several the assistant chooses.",
+    "empty": "This notebook declares no agent profile yet.",
+    "new": "New agent profile",
+    "name": "Name",
+    "nameHint": "One word: a letter, then letters, digits or hyphens. A name is not changed later.",
+    "description": "Description",
+    "definition": "Definition",
+    "save": "Save",
+    "cancel": "Cancel",
+    "edit": "Edit",
+    "delete": "Delete",
+    "deleteAsk": "Delete the agent profile {{name}}?",
+    "deleteConsequence": "The writes made as it keep its name in their history.",
+    "keep": "Keep it",
+    "deleteForGood": "Delete for good",
+    "invalidName": "A name is one word: a letter, then letters, digits or hyphens.",
+    "taken": "This notebook already declares a profile named {{name}}.",
+    "limit": "A notebook declares at most {{count}} agent profiles.",
+    "conflictTitle": "This profile changed while you edited it.",
+    "conflictMessage": "Your edit was not saved, and it is still in the form. Below is the profile as it is saved now: save yours over it, or take the saved one and drop yours. Whatever was written as it keeps its history.",
+    "storedNow": "Saved now",
+    "saveOver": "Save mine over it",
+    "takeStored": "Take the saved one",
+    "parts": {
+      "role": "Role",
+      "knowledge": "Knowledge context",
+      "behavior": "Behavioral constraints",
+      "limits": "Limits"
+    }
+  },
+  "tags": {
+    "menu": "Tags",
+    "title": "Tags",
+    "label": "Tags",
+    "notebook": "The notebook's tags",
+    "notebookHint": "Everybody who reaches this notebook sees them. A word, or key:value such as semester:1.",
+    "notebookReadOnly": "Whoever administers this notebook writes its tags.",
+    "noneOfItsOwn": "It carries none.",
+    "personal": "My tags",
+    "personalHint": "Only you see these, on this notebook.",
+    "model": "The model's tags",
+    "modelReadOnly": "Whoever published this model writes its tags.",
+    "personalModelHint": "Only you see these, on this model.",
+    "placeholder": "Type a tag and press Enter",
+    "remove": "Remove {{tag}}",
+    "save": "Save",
+    "saving": "Saving…",
+    "filter": "Tags",
+    "filterPlaceholder": "Filter by tag…",
+    "filterWritten": "Filter by “{{tag}}”",
+    "noneYet": "No notebook has a tag yet. Give one from a card’s ⋯, under Tags.",
+    "clearFilters": "Clear",
+    "match": "Which tags",
+    "matchAll": "All tags",
+    "matchAny": "Any tag",
+    "noMatchAny": "No notebook carries any of these tags: {{tags}}.",
+    "noModelMatch": "No model carries {{tags}}.",
+    "noModelMatchAny": "No model carries any of these tags: {{tags}}.",
+    "filterRefused": "That is no tag: a word, key:value, or key: alone.",
+    "noMatch": "No notebook carries {{tags}}.",
+    "refusal": {
+      "empty": "Type a tag.",
+      "too-long": "A tag has at most {{max}} characters.",
+      "colons": "A tag has at most one colon: key:value.",
+      "no-key": "Write the key before the colon.",
+      "no-value": "Write the value after the colon.",
+      "character": "A tag takes no comma.",
+      "too-many": "A notebook carries at most {{max}} tags of each kind."
+    }
+  },
+  "chipSelect": {
+    "chosen": "{{label}} chosen",
+    "remove": "Take out {{value}}",
+    "open": "Show the choices of {{label}}",
+    "close": "Hide the choices of {{label}}",
+    "nothing": "Nothing with that name."
+  },
+  "audit": {
+    "allNotebooks": "Every notebook",
+    "allKinds": "Every kind",
+    "order": "Order",
+    "newestFirst": "Newest first",
+    "oldestFirst": "Oldest first",
+    "help": "Everything that happened in the notebooks you reach, newest first: changes, the Work sessions of the connector and what the agents read and searched. Filter by period, notebook, kind, who did it, agent profile or session; the address keeps the filters, so a view can be shared. Without a period, the last 90 days are shown; the reads of the agents are kept for 90 days.",
+    "failed": "The audit trail could not be read.",
+    "none": "Nothing happened in the last 90 days in the notebooks you reach.",
+    "noMatch": "Nothing matches these filters.",
+    "lines": "Audit trail",
+    "open": "open",
+    "deletedNotebook": "(deleted)",
+    "sharedNotebook": "(shared with you)",
+    "byPerson": "by {{person}}",
+    "byAgent": "by {{agent}} for {{person}}",
+    "byAgentAs": "by {{agent}} as <profile>{{profile}}</profile> for {{person}}",
+    "session": "session …{{session}}",
+    "onlySession": "Show only this session",
+    "columns": {
+      "what": "What happened",
+      "notebook": "Notebook",
+      "when": "When",
+      "who": "Who"
+    },
+    "onlyProfile": "Show only this profile",
+    "narrowed": "Narrowed from a line",
+    "otherPerson": "Another person (…{{id}})",
+    "filters": "Audit filters",
+    "from": "From",
+    "to": "To",
+    "who": "Who",
+    "anyone": "Anyone",
+    "connector": "Connector {{agent}}",
+    "profile": "Agent profile",
+    "sessionField": "Work session",
+    "notebooks": "Notebooks",
+    "kinds": "Kinds",
+    "clear": "Clear",
+    "apply": "Filter",
+    "group": {
+      "notes-created": "Notes created",
+      "notes-changed": "Notes changed",
+      "notes-moved": "Notes moved",
+      "notes-deleted": "Notes deleted",
+      "notebooks": "Notebooks",
+      "shares": "Shares",
+      "folders": "Folders",
+      "guidance": "Guidance and Templates",
+      "profiles": "Agent profiles",
+      "tables": "Tables",
+      "files": "Files",
+      "dashboards": "Dashboards",
+      "sessions": "Work sessions",
+      "reads": "Reads by agents",
+      "searches": "Searches by agents"
+    },
+    "kind": {
+      "NotebookDeleted": "Notebook deleted",
+      "NotebookRestored": "Notebook restored",
+      "NotebookPurged": "Notebook destroyed",
+      "NotePurged": "Note destroyed",
+      "GuidancePurged": "Guidance destroyed",
+      "TemplatePurged": "Template destroyed",
+      "AgentProfilePurged": "Agent profile destroyed",
+      "NotebookRoleLimitSet": "Role limit set",
+      "NotebookRoleLimitCleared": "Role limit cleared",
+      "NotebookShared": "Notebook shared",
+      "NotebookShareAccepted": "Share accepted",
+      "NotebookShareRejected": "Share rejected",
+      "NotebookShareRevoked": "Share revoked",
+      "NotebookShareLeft": "Share left",
+      "NotebookShareProfileChanged": "Share access changed",
+      "NotebookShareIncreaseAccepted": "More access accepted",
+      "NotebookShareIncreaseRejected": "More access rejected",
+      "WorkSessionStarted": "Work session started",
+      "WorkIntentAdded": "Intent declared",
+      "WorkSessionFinished": "Work session finished",
+      "AgentRead": "Read by an agent",
+      "AgentSearch": "Search by an agent"
+    }
   }
 }

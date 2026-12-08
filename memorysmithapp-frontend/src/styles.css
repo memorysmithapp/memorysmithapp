@@ -22,6 +22,10 @@
     --accent: #0f56d7;
     --accent-soft: #e7edfb;
     --accent-hover: #0c46ae;
+    /* Where a search found a note (#610): the yellow of a marker, under Tinta,
+     the same in both themes, since it lies over the text and not the page. */
+    --search-hit: #fde047;
+    --search-hit-ink: #0e1526;
     /* What is written ON the accent and on the red: white over the deep tones,
      Fundo escuro over the light tones of the dark theme, where white would not
      reach 4.5:1. */
@@ -67,42 +71,36 @@
     --cat-2: #0f56d7;
     --cat-3: #16a34a;
     --cat-other: #8b96a8;
-    --chart-1: var(--accent);
-    --chart-2: var(--signal);
-    --chart-3: var(--node-green);
-    --chart-4: var(--val-2);
-    --chart-5: var(--seq-growing);
-    --chart-6: #8b5cf6;
-    --chart-7: var(--text-soft);
-    --chart-8: var(--seq-seed);
     --chart-bar: color-mix(in srgb, var(--accent) 22%, transparent);
     --val-1: #ff8a2b;
     --val-2: #db2777;
     --val-3: #008300;
     --val-other: #8b96a8;
-    /* The list of colours of the notebook graph (#502, #513): the kinds of node
-     a notebook keeps besides its notes and the attributes switched on share
-     it, and once it runs out everything wears --graph-none, Tinta here and
-     Papel in the dark theme. One colour per hue a person names, outside the
-     note blue and the orange of the activity, chosen for ordinary vision by
-     the owner's decision: every pair at least 16.2 apart in CIEDE2000, and
-     15.4 from the blue, the orange and Tinta. Yellow, pink, lime, cyan, green
-     and teal stand below 3:1 on the paper, drawn as they are, with no
-     outline. Outside the brand book by the owner's decision. */
-    --graph-1: #d62728;
-    --graph-2: #2ca02c;
-    --graph-3: #7e22ce;
-    --graph-4: #d0109b;
-    --graph-5: #f2c200;
-    --graph-6: #0f9d8a;
-    --graph-7: #8c564b;
-    --graph-8: #7d7d00;
-    --graph-9: #f7a8c4;
-    --graph-10: #17becf;
-    --graph-11: #9acd32;
-    --graph-12: #8b1e3f;
-    --graph-none: #0e1526;
-    --mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+    /* The one list of colours of the product (#641): every chart of a
+     dashboard takes it in this order, and so does the notebook graph, whose
+     notes wear the first and whose activity wears the second. It starts with
+     the three colours of the logo — Azul estrutura, Laranja sinal, Verde nó —
+     then yellow and grey, then hues a person names apart, none washed out:
+     red, purple, teal, pink, brown, cyan, wine. What runs past it in the graph
+     wears --palette-none, Tinta here and Papel in the dark theme. Past the
+     three of the logo the list is the product's, by the owner's decision. */
+    --palette-1: var(--accent);
+    --palette-2: var(--signal);
+    --palette-3: var(--node-green);
+    --palette-4: #f2c200;
+    --palette-5: #8b96a8;
+    --palette-6: #d62728;
+    --palette-7: #7e22ce;
+    --palette-8: #0f9d8a;
+    --palette-9: #db2777;
+    --palette-10: #8c564b;
+    --palette-11: #17becf;
+    --palette-12: #8b1e3f;
+    --palette-none: #0e1526;
+    /* The code face, served with the others (#584): a browser's own monospace
+       is whatever its system has, and the Chromium that prints the PDF has
+       none, so code printed in Open Sans. */
+    --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
     --sans: 'Inter', 'Segoe UI', system-ui, sans-serif;
     /* The serif face a notebook's style may choose (#492, #493). */
     --serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
@@ -206,86 +204,85 @@
     --callout-quote: 84, 93, 115;
   }
 
-  :root[data-theme='dark'] {
-    --callout-info: 76, 141, 255;
-    --callout-idea: 45, 212, 191;
-    --callout-done: 74, 222, 128;
-    --callout-warn: 251, 191, 36;
-    --callout-stop: 248, 113, 113;
-    --callout-aside: 167, 139, 250;
-    --callout-quote: 147, 160, 186;
+  /* The dark theme is for the screen. Paper is white, so a page the browser
+     prints as it is (Ctrl+P on a note) keeps the light colours, whatever
+     theme was chosen (#595). */
+  @media screen {
+    :root[data-theme='dark'] {
+      --callout-info: 76, 141, 255;
+      --callout-idea: 45, 212, 191;
+      --callout-done: 74, 222, 128;
+      --callout-warn: 251, 191, 36;
+      --callout-stop: 248, 113, 113;
+      --callout-aside: 167, 139, 250;
+      --callout-quote: 147, 160, 186;
+    }
   }
 
   /* Dark mode: brand "Fundo escuro" #0B1220, Papel as text */
 
-  :root[data-theme='dark'] {
-    --bg: #0b1220;
-    --surface: #111a2c;
-    --border: #24304a;
-    --text: #edefec;
-    --text-soft: #93a0ba;
-    --accent: #4c8dff;
-    /* Re-derived from the new blue: the blue over it still holds 4.5:1. */
-    --accent-soft: #172641;
-    --accent-hover: #6ea3ff;
-    --on-accent: #0b1220;
-    /* Not a colour of the brand book, which has no red: #B42318 holds 2.64:1 on
-     the dark surface, and this one 6.24:1. */
-    --danger: #f97066;
-    --on-danger: #0b1220;
-    --node-green: #34c97a;
-    --track: #1c2640;
-    --chosen: #edefec;
-    --on-chosen: #0b1220;
-    --hover: #1c2640;
-    --box-edge: #2e3b58;
-    --menu-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-    --scrim: rgba(5, 9, 18, 0.62);
-    --signal: #ff9a45;
-    --pending: #5d6880;
-    --code-bg: #0e1728;
-    --code-color: var(--text-soft);
-    --token-keyword: #4c8dff;
-    --token-string: #f0a05a;
-    --token-number: #4fc07f;
-    --token-comment: #7c89a3;
-    --token-punctuation: #93a0ba;
-    --seq-seed: #33507f;
-    --seq-growing: #6b96ea;
-    --seq-evergreen: #a9c4f5;
-    --cat-1: #d96a10;
-    --cat-2: #2f6ee0;
-    --cat-3: #16a34a;
-    --cat-other: #55617a;
-    --chart-1: var(--accent);
-    --chart-2: var(--signal);
-    --chart-3: var(--node-green);
-    --chart-4: var(--val-2);
-    --chart-5: var(--seq-growing);
-    --chart-6: #8b5cf6;
-    --chart-7: var(--text-soft);
-    --chart-8: var(--seq-seed);
-    --chart-bar: color-mix(in srgb, var(--accent) 22%, transparent);
-    --val-1: #e0821f;
-    --val-2: #c94f8a;
-    --val-3: #29b06a;
-    --val-other: #55617a;
-    /* The same hues for the dark surfaces (#513): every pair at least 13.2
-     apart, 15.4 from the blue, the orange and Papel, and each 3:1 on the dark
-     background and surface. */
-    --graph-1: #ff5a5a;
-    --graph-2: #3ccf4e;
-    --graph-3: #a970ff;
-    --graph-4: #f040c0;
-    --graph-5: #ffd93d;
-    --graph-6: #2dd4bf;
-    --graph-7: #c08a6e;
-    --graph-8: #b5b52a;
-    --graph-9: #ffb3cf;
-    --graph-10: #4dd8e8;
-    --graph-11: #b4e655;
-    --graph-12: #c2416b;
-    --graph-none: #edefec;
+  @media screen {
+    :root[data-theme='dark'] {
+      --bg: #0b1220;
+      --surface: #111a2c;
+      --border: #24304a;
+      --text: #edefec;
+      --text-soft: #93a0ba;
+      --accent: #4c8dff;
+      /* Re-derived from the new blue: the blue over it still holds 4.5:1. */
+      --accent-soft: #172641;
+      --accent-hover: #6ea3ff;
+      --on-accent: #0b1220;
+      /* Not a colour of the brand book, which has no red: #B42318 holds 2.64:1 on
+       the dark surface, and this one 6.24:1. */
+      --danger: #f97066;
+      --on-danger: #0b1220;
+      --node-green: #34c97a;
+      --track: #1c2640;
+      --chosen: #edefec;
+      --on-chosen: #0b1220;
+      --hover: #1c2640;
+      --box-edge: #2e3b58;
+      --menu-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      --scrim: rgba(5, 9, 18, 0.62);
+      --signal: #ff9a45;
+      --pending: #5d6880;
+      --code-bg: #0e1728;
+      --code-color: var(--text-soft);
+      --token-keyword: #4c8dff;
+      --token-string: #f0a05a;
+      --token-number: #4fc07f;
+      --token-comment: #7c89a3;
+      --token-punctuation: #93a0ba;
+      --seq-seed: #33507f;
+      --seq-growing: #6b96ea;
+      --seq-evergreen: #a9c4f5;
+      --cat-1: #d96a10;
+      --cat-2: #2f6ee0;
+      --cat-3: #16a34a;
+      --cat-other: #55617a;
+      --chart-bar: color-mix(in srgb, var(--accent) 22%, transparent);
+      --val-1: #e0821f;
+      --val-2: #c94f8a;
+      --val-3: #29b06a;
+      --val-other: #55617a;
+      /* The same list for the dark surfaces (#641): the logo's three in the
+       light tones of the version "Cor escuro", the rest lifted to read on the
+       dark background. */
+      --palette-1: var(--accent);
+      --palette-2: var(--signal);
+      --palette-3: var(--node-green);
+      --palette-4: #ffd93d;
+      --palette-5: #9aa5b8;
+      --palette-6: #ff5a5a;
+      --palette-7: #a970ff;
+      --palette-8: #2dd4bf;
+      --palette-9: #f472b6;
+      --palette-10: #c08a6e;
+      --palette-11: #4dd8e8;
+      --palette-12: #c2416b;
+      --palette-none: #edefec;
+    }
   }
 
   .password-screen {
@@ -732,10 +729,10 @@
   margin: 0;
 }
 .global-search .search-box input {
-  /* White, as everything else in the header, and round at both ends, as the
-     avatar and the bell beside it are (#422). */
+  /* White, as everything else in the header, and rounded as every other
+     field of the product, no longer a pill (#652). */
   background: var(--surface);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-lg);
   padding-left: 38px;
   padding-right: 64px;
 }
@@ -743,9 +740,8 @@
   left: 14px;
 }
 .global-search .search-box input:focus {
-  /* The field keeps its edge with the focus: the caret in it says so, with
-     no ring and no darker edge (#418, #422). */
-  border-color: var(--border);
+  /* The focus of every field, one thin border in the ink, no ring (#652). */
+  border-color: var(--text);
   box-shadow: none;
 }
 .search-box-key {
@@ -762,6 +758,37 @@
   color: var(--text-soft);
   background: var(--surface);
   pointer-events: none;
+}
+/* The × that empties the field and the highlight of the note (#627), where
+   the key stood: the browser's own × would draw a second one beside it. */
+.global-search .search-box input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.search-box-clear {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+.search-box-clear:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.search-box-clear:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 /* The key inside the round field is round too (#422). */
 .global-search .search-box-key {
@@ -797,6 +824,12 @@
     left: 1rem;
     right: 1rem;
   }
+}
+/* The notes found for what was typed before, while the next answer comes:
+   shown, so the list does not blink, but not chosen (#610). */
+.global-search-group.is-stale ul {
+  opacity: 0.55;
+  pointer-events: none;
 }
 .global-search-group + .global-search-group {
   margin-top: 6px;
@@ -2210,6 +2243,58 @@
 .template-card + .template-card {
   margin-top: 10px;
 }
+
+/* The agent profiles of a notebook (#586): a card per profile, as the
+   Templates; its actions and its form under its definition, and the button
+   that declares one under the last card. */
+.agent-profiles-page > .template-card:last-of-type,
+.agent-profiles-page > .agent-profile-form {
+  margin-bottom: 16px;
+}
+.agent-profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+/* A save refused because the profile changed elsewhere (#593): the profile as
+   it is saved now, beside the edit the form still holds. */
+.agent-profile-conflict {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--signal);
+  border-radius: var(--radius-xl);
+}
+.agent-profile-conflict > p {
+  margin: 0 0 8px;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+.agent-profile-stored {
+  max-height: 16rem;
+  overflow-y: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+}
+/* Markdown written in a form (#650): the editor of a note in a box of the
+   form's fields, which grows with what is written up to a height and then
+   scrolls inside. */
+.markdown-field {
+  min-height: 12rem;
+  max-height: 32rem;
+  overflow-y: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+}
+/* A definition has no properties: the editor offers none to add (#650). */
+.markdown-field .edit-add-properties {
+  display: none;
+}
 .template-card > summary {
   min-height: 50px;
   display: flex;
@@ -2536,10 +2621,13 @@
   font-size: var(--text-xs);
 }
 
-/* The caption of a table and of a figure is centred under it, whatever the
-   alignment the notebook's style or a style block gives the text (#540). */
+/* The caption of a table, a figure (an image or a diagram), a listing and an
+   equation is centred under it, whatever the alignment the notebook's style or
+   a style block gives the text (#540, #564), on the screen and in print. */
 .markdown p.table-caption,
-.markdown .figure-caption {
+.markdown .figure-caption,
+.markdown p.listing-caption,
+.markdown p.equation-caption {
   text-align: center;
 }
 .properties-box {
@@ -3425,8 +3513,8 @@ body:has(.markdown dialog[open]) .app-main {
 }
 .search-box input:focus {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: var(--focus-ring);
+  border-color: var(--text);
+  box-shadow: none;
 }
 .search-empty {
   font-size: var(--text-xs);
@@ -3549,13 +3637,16 @@ input[type='radio'] {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 3px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   overflow: hidden;
   background: var(--surface);
 }
 .segmented > button {
-  height: 34px;
+  height: 28px;
+  border-radius: var(--radius-md);
   min-width: 0;
   display: flex;
   align-items: center;
@@ -3563,7 +3654,6 @@ input[type='radio'] {
   gap: 6px;
   padding: 0 6px;
   border: 0;
-  border-left: 1px solid var(--border);
   background: none;
   color: var(--text-soft);
   font-family: var(--display);
@@ -3571,24 +3661,22 @@ input[type='radio'] {
   font-size: var(--text-2xs);
   cursor: pointer;
 }
-.segmented > button:first-child {
-  border-left: 0;
-}
 .segmented > button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 .segmented > button:hover:not([aria-checked='true']):not(:disabled) {
+  background: var(--hover);
   color: var(--text);
 }
+/* The chosen option is raised in a soft tint of Tinta (Papel in the dark
+   theme), with its edge and its words in full, so where one is reads at once
+   without a block of solid colour (#631). */
 .segmented > button[aria-checked='true'] {
-  background: var(--chosen);
-  color: var(--on-chosen);
+  background: color-mix(in srgb, var(--chosen) 13%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--chosen) 30%, transparent);
+  color: var(--text);
   font-weight: 600;
-}
-.segmented > button[aria-checked='true'],
-.segmented > button[aria-checked='true'] + button {
-  border-left-color: var(--chosen);
 }
 /* Inside the clipped box a ring outside would be cut; it goes inside. */
 .segmented > button:focus-visible {
@@ -5393,7 +5481,10 @@ button.attachment-thumb:focus-visible {
   font-size: var(--text-xs);
   color: var(--text);
 }
-.transfer-field select,
+.transfer-field .select-menu-button {
+  min-height: 38px;
+  border-radius: var(--radius-lg);
+}
 .transfer-field input {
   min-height: 38px;
   padding: 0 12px;
@@ -5404,11 +5495,10 @@ button.attachment-thumb:focus-visible {
   font: inherit;
   font-size: var(--text-sm);
 }
-.transfer-field select:focus-visible,
 .transfer-field input:focus-visible {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--text);
+  box-shadow: none;
 }
 .transfer-field input[aria-invalid='true'] {
   border-color: var(--danger);
@@ -6431,8 +6521,8 @@ button.attachment-thumb:focus-visible {
 }
 .field input:focus-visible {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--text);
+  box-shadow: none;
 }
 .field input[aria-invalid='true'] {
   border-color: var(--danger);
@@ -6494,14 +6584,31 @@ button.attachment-thumb:focus-visible {
   transform: translate(-50%, -50%);
   width: min(30rem, calc(100vw - 2rem));
   max-height: min(85vh, 40rem);
-  overflow-y: auto;
+  /* The box clips and only its body scrolls (#639): a box that scrolled drew
+     its bar on its rounded edge, over the corners and the head. The head and
+     the foot stay where they are. */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   padding: 1.25rem;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-2xl);
   box-shadow: var(--dialog-shadow);
 }
+.ask-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  /* Room for the focus ring of a field at its edge, which the scroll clips. */
+  margin: -4px;
+  padding: 4px;
+}
+.ask-dialog-foot {
+  flex: none;
+}
 .ask-dialog-head {
+  flex: none;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -6617,13 +6724,10 @@ button.attachment-thumb:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 /* The modal: 560 px, its head set apart by a rule, and the list scrolling
-   under a head that stays. */
+   under a head that stays, as in every modal (#639). */
 .history-dialog .ask-dialog-box {
   width: min(560px, calc(100vw - 2rem));
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
 }
 .history-dialog .ask-dialog-head {
   margin: 0;
@@ -6631,7 +6735,7 @@ button.attachment-thumb:focus-visible {
   border-bottom: 1px solid var(--border);
 }
 .history-dialog .ask-dialog-body {
-  overflow-y: auto;
+  margin: 0;
   padding: 4px 22px 10px;
 }
 .ask-dialog-titles {
@@ -6698,8 +6802,8 @@ button.attachment-thumb:focus-visible {
 }
 .transfer-field textarea:focus-visible {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--text);
+  box-shadow: none;
 }
 .transfer-field textarea[aria-invalid='true'],
 .transfer-field input[aria-invalid='true'] {
@@ -6913,7 +7017,9 @@ button.attachment-thumb:focus-visible {
 
 /* The note changed under the reader, by another hand (#206): said, not swapped
    in silence. */
-.note-changed {
+/* Opened from a search, the note says where the terms were found (#610). */
+.note-changed,
+.note-search-highlight {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -6926,6 +7032,14 @@ button.attachment-thumb:focus-visible {
   background: var(--surface);
   font-size: var(--text-xs);
   color: var(--text);
+}
+
+/* Each match of the terms searched, painted over the text the renderer drew
+   without touching it (#610, RN-DSC-074): the yellow of a marker, legible in
+   both themes. */
+::highlight(search-hit) {
+  background-color: var(--search-hit);
+  color: var(--search-hit-ink);
 }
 
 /*
@@ -7187,20 +7301,10 @@ button.attachment-thumb:focus-visible {
 .share-person {
   flex-wrap: wrap;
 }
-.share-person-profile {
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
+.share-person-profile .select-menu-button {
+  min-height: 30px;
   border-radius: var(--radius-lg);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
   font-size: var(--text-xs);
-}
-.share-person-profile:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
 }
 .share-person-pending {
   flex-basis: 100%;
@@ -7379,7 +7483,12 @@ button.attachment-thumb:focus-visible {
   gap: 0.5rem;
   font-size: var(--text-sm);
 }
-.style-check select {
+.style-check-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.style-check-depth {
   margin-left: auto;
 }
 /* A setting typed rather than chosen (#530) reads as the settings around it. */
@@ -7533,16 +7642,27 @@ button.attachment-thumb:focus-visible {
 .print-part .markdown :is(.code-block, pre) {
   background: none;
 }
+/* A block of code on paper scrolls nothing: its long lines wrap inside its
+   frame, and it can be cut between two pages. A box that scrolls is never cut,
+   so a block taller than what was left of a page went whole to the next one,
+   leaving its heading and an empty frame behind (#564). The paginator keeps a
+   block that fits on a page whole, and cuts a longer one between its lines
+   (`keepCodeLines`). */
+.print-part .markdown pre {
+  overflow: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 /* What is there for the screen and says nothing on paper. */
 .print-part :is(.remote-notice, .copy-action, .attachment-card-actions) {
   display: none;
 }
 /* A block is read whole, never half on one page and half on the next, and a
    heading is never the last line of a page. A table longer than a page is the
-   exception: it breaks between rows. */
+   exception: it breaks between rows; a block of code is kept whole or cut
+   between its lines by the paginator (#564). */
 .print-part
   :is(
-    pre,
     tr,
     figure,
     img,
@@ -7645,6 +7765,75 @@ button.attachment-thumb:focus-visible {
   .print-preview .pagedjs_page {
     box-shadow: none;
   }
+
+  /* A note printed from its own page, by the browser (#595), is a document:
+     the controls of the application are left on the screen, and the panes
+     that scroll inside the window run from sheet to sheet, so the whole note
+     prints and not the part of it the window showed. */
+  :is(
+    .app-header,
+    .app-menu-row,
+    .notebook-sidebar,
+    .notebook-bar,
+    .note-corner,
+    .copy-action,
+    .attachment-card-actions,
+    .remote-notice,
+    .note-search-highlight
+  ) {
+    display: none !important;
+  }
+  /* What the search found is for the screen; paper prints the note (#610). */
+  ::highlight(search-hit) {
+    background-color: transparent;
+    color: inherit;
+  }
+  :is(.app-shell, .app-main, .notebook-layout, .notebook-content) {
+    display: block;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+  body,
+  .app-main,
+  .notebook-content,
+  .content-pane {
+    background: var(--paper);
+  }
+  /* The renderer draws a note in the scheme it was given, the dark one
+     included; on paper the note takes the light values, which the tokens hold
+     in print, through the public properties a host may set on an ancestor. A
+     theme of the notebook that sets its own still wins, on its root. The
+     Print page draws in the light scheme already, and keeps its own. */
+  .notebook-content .content-pane {
+    --markdown-bg: var(--paper);
+    --markdown-surface: var(--paper);
+    --markdown-border: var(--border);
+    --markdown-text: var(--text);
+    --markdown-text-soft: var(--text-soft);
+    --markdown-accent: var(--accent);
+    --markdown-pending: var(--pending);
+    --markdown-parameter: var(--callout-aside);
+    --markdown-code-bg: var(--code-bg);
+    --markdown-token-keyword: var(--token-keyword);
+    --markdown-token-string: var(--token-string);
+    --markdown-token-number: var(--token-number);
+    --markdown-token-comment: var(--token-comment);
+    --markdown-token-punctuation: var(--token-punctuation);
+    --markdown-callout-info: var(--callout-info);
+    --markdown-callout-idea: var(--callout-idea);
+    --markdown-callout-done: var(--callout-done);
+    --markdown-callout-warn: var(--callout-warn);
+    --markdown-callout-stop: var(--callout-stop);
+    --markdown-callout-aside: var(--callout-aside);
+    --markdown-callout-quote: var(--callout-quote);
+    --markdown-chip-bg: var(--border);
+  }
+  /* A diagram is drawn by mermaid in the dark scheme with light lines and
+     text, which vanish on white: turned over, it reads as the light one. */
+  .notebook-content .markdown[data-theme='dark'] .mermaid-diagram svg {
+    filter: invert(1) hue-rotate(180deg);
+  }
 }
 
 /* ── A note drawn for an agent to see (#260) ──────────────────────────────────
@@ -7703,8 +7892,14 @@ button.attachment-thumb:focus-visible {
    The page of a model, its versions, and a notebook created from one. The
    fields are the fields of the Controles; a textarea and a select take the
    same edge and the same focus as an input. */
-.field textarea,
-.field select {
+.field .select-menu {
+  width: 100%;
+}
+.field .select-menu-button {
+  min-height: 38px;
+  border-radius: var(--radius-lg);
+}
+.field textarea {
   width: 100%;
   min-height: 38px;
   padding: 8px 12px;
@@ -7718,11 +7913,10 @@ button.attachment-thumb:focus-visible {
 .field textarea {
   resize: vertical;
 }
-.field textarea:focus-visible,
-.field select:focus-visible {
+.field textarea:focus-visible {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--text);
+  box-shadow: none;
 }
 .model-page {
   max-width: 48rem;
@@ -8014,6 +8208,55 @@ button.attachment-thumb:focus-visible {
   align-items: flex-start;
   gap: 12px;
 }
+/* The import of rows from a file into a table (#615). */
+.table-import {
+  flex: none;
+}
+.import-rows-dialog .ask-dialog-box {
+  width: min(40rem, calc(100vw - 2rem));
+}
+.import-rows-lead,
+.import-rows-note,
+.import-rows-status {
+  margin: 0 0 0.75rem;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.import-rows-note,
+.import-rows-status {
+  color: var(--text-soft);
+}
+.import-rows-note {
+  margin-top: 0.75rem;
+}
+.import-rows-status.is-failure {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.import-rows-verdict {
+  margin: 0 0 0.75rem;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-lg);
+  font-weight: 600;
+  font-size: var(--text-sm);
+}
+.import-rows-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  border: 0;
+  font-size: var(--text-sm);
+}
+.import-rows-mode legend {
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 0;
+  font-weight: 600;
+}
 .table-detail-name {
   font-family: var(--display);
   font-size: var(--text-2xl);
@@ -8118,14 +8361,10 @@ button.attachment-thumb:focus-visible {
   font-size: var(--text-xs);
   color: var(--text-soft);
 }
-.folder-notes-property select {
+.folder-notes-property .select-menu-button {
   min-height: 32px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
+  font-size: var(--text-xs);
 }
 .folder-notes-table td {
   vertical-align: middle;
@@ -8222,6 +8461,63 @@ button.attachment-thumb:focus-visible {
   }
 }
 
+/* The Work sessions of a notebook (#577): one card each, how it stands, who
+   worked, and every intent with its steps done and pending. */
+.work-session {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 18px;
+}
+.work-session-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.work-session-when,
+.work-session-steps,
+.work-session-ran {
+  color: var(--text-soft);
+  font-size: var(--text-2xs);
+}
+.work-session-state.is-open {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.work-session-state.is-partial,
+.work-session-state.is-abandoned {
+  color: var(--danger);
+}
+.work-session-summary {
+  margin: 0;
+}
+.work-session-intents {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding-left: 1.25rem;
+}
+.work-session-intent-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0;
+}
+.work-session-checklist {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+  font-size: var(--text-xs);
+}
+.work-session-checklist .is-pending {
+  color: var(--text-soft);
+}
+.work-session-ran {
+  margin: 0;
+}
+
 /* The grid of a Table's rows (#491): its columns fixed from the first answer,
    so no page and no order moves them; a cell of one line, a longer value
    ending in an ellipsis, which the row's dialog shows whole; rows that fill a
@@ -8299,10 +8595,12 @@ button.attachment-thumb:focus-visible {
 }
 
 /* The pager of a `table` block, drawn by the renderer as the app's own quiet
-   small buttons (#491), and the serif face a note's style or a `:::{style}`
-   block may choose: Source Serif 4, decided by the owner (#492, #493). */
+   small buttons (#491), the serif face a note's style or a `:::{style}`
+   block may choose: Source Serif 4, decided by the owner (#492, #493), and
+   the app's code face, on the screen and on paper alike (#584). */
 .markdown {
   --markdown-font-serif: var(--serif);
+  --markdown-font-mono: var(--mono);
   --markdown-title-size: var(--title-size);
   --markdown-pager-bg: var(--surface);
   --markdown-pager-color: var(--text);
@@ -8905,6 +9203,682 @@ button.attachment-thumb:focus-visible {
   grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
   grid-auto-rows: max-content;
   gap: 18px;
+}
+
+/* ---- The controls of the browser, in the look of the product (#631) -------
+ *
+ * The browser draws a field, a select and the lists they open in its own
+ * colours unless told the theme: `color-scheme` tells it, so a select's list,
+ * a date's calendar and a field's suggestions open dark in the dark theme.
+ * Every field that takes text, and every select, then has the shape of the
+ * product's fields. `:where` gives these rules no weight at all, so any rule
+ * of a component, of a class or of an element, still wins over them.
+ */
+:root {
+  color-scheme: light;
+}
+@media screen {
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+  }
+}
+:where(
+  input:not(
+    [type='checkbox'],
+    [type='radio'],
+    [type='range'],
+    [type='color'],
+    [type='file'],
+    [type='hidden'],
+    [type='submit'],
+    [type='button'],
+    [type='reset'],
+    [type='image']
+  ),
+  select,
+  textarea
+) {
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+:where(textarea) {
+  padding: 8px 10px;
+}
+/* The select's own arrow is the system's; this one is drawn in the soft text. */
+:where(select:not([multiple], [size])) {
+  appearance: none;
+  padding-right: 30px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--text-soft) 50%),
+    linear-gradient(135deg, var(--text-soft) 50%, transparent 50%);
+  background-position:
+    right 15px center,
+    right 10px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+:where(
+  input:not(
+    [type='checkbox'],
+    [type='radio'],
+    [type='range'],
+    [type='color'],
+    [type='file'],
+    [type='hidden'],
+    [type='submit'],
+    [type='button'],
+    [type='reset'],
+    [type='image']
+  ),
+  select,
+  textarea
+):focus-visible {
+  outline: none;
+  border-color: var(--text);
+  box-shadow: none;
+}
+:where(input, select, textarea):disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* One value chosen from a short list (#631): a button with the value and an
+   arrow, and under it a rounded list in the theme, as the field of chips. */
+.select-menu {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+.select-menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.select-menu-button:hover {
+  border-color: var(--text-soft);
+}
+/* A field that chooses — a closed list, a field of chips, the tag editor —
+   takes the focus as one thin border in the ink, as a button's edge, never
+   the accent with a ring (#649); a field that is written in does the same
+   (#652). */
+.select-menu-button:focus-visible,
+.select-menu-button.is-open {
+  outline: none;
+  border-color: var(--text);
+  box-shadow: none;
+}
+.select-menu-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.select-menu-value.is-placeholder {
+  color: var(--text-soft);
+}
+.select-menu-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.select-menu-button:disabled:hover {
+  border-color: var(--border);
+}
+.select-menu-button svg {
+  flex: none;
+  color: var(--text-soft);
+  transition: transform 120ms ease;
+}
+.select-menu-button.is-open svg {
+  transform: rotate(180deg);
+}
+/* The rounded box of the list clips it, and the list scrolls inside, so the
+   bar of a long list stays within the corners (#642). In a modal the box is
+   drawn in the dialog, placed by the button (`is-layered`). */
+.select-menu-pop {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 100%;
+  max-height: 16rem;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--menu-shadow);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+.select-menu-pop.is-layered {
+  z-index: 1;
+}
+.select-menu-list {
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+}
+.select-menu-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px 7px 8px;
+  border-radius: var(--radius-md);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.select-menu-option.is-active {
+  background: var(--hover);
+}
+.select-menu-option.is-chosen {
+  font-weight: 600;
+}
+.select-menu-check {
+  display: inline-flex;
+  width: 14px;
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .select-menu-button svg {
+    transition: none;
+  }
+}
+
+/* ---- Cards or a list, in the order chosen (#600) --------------------------
+ *
+ * Above a shelf: how it shows, what orders it and which way. The list is the
+ * same cards laid as rows, so each keeps its link, its corner and its mark:
+ * the drawing goes, the name and its description take the row, and what the
+ * footer said sits at its end. A card that is asking something keeps its own
+ * body, the width of the row.
+ */
+.shelf-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-bottom: 18px;
+}
+.shelf-order {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+.shelf-order-label {
+  color: var(--text-soft);
+}
+.shelf-direction[aria-pressed='true'] svg {
+  transform: scaleY(-1);
+}
+/* On a phone the view and the direction share the first row, and the order
+   takes the second, its whole width (#631). */
+@media (max-width: 40rem) {
+  .shelf-controls {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .shelf-order {
+    order: 1;
+    flex: 1 1 100%;
+  }
+  .shelf-order .select-menu {
+    flex: 1;
+  }
+}
+/* ---- Tags (#601) ------------------------------------------------------------
+ *
+ * The notebook's own tags are the brand's soft blue; the person's are drawn
+ * with a dashed edge and no fill, so their reader sees at once that they are
+ * apart and nobody else sees them.
+ */
+.tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 1px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--text-2xs);
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tag-chip.is-personal {
+  border: 1px dashed var(--text-soft);
+  background: transparent;
+  color: var(--text-soft);
+}
+.tag-chip-remove {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.tag-chip-remove svg {
+  width: 12px;
+  height: 12px;
+}
+.tag-editor-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.tag-editor-box:focus-within {
+  border-color: var(--text);
+}
+.tag-editor-box input {
+  flex: 1 1 120px;
+  min-width: 120px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+.tags-form-label {
+  font-weight: 600;
+}
+/* The filter is the first control of the shelf's row (#640), taking the room
+   the view, the order and the direction leave it. */
+.tag-filter {
+  display: flex;
+  flex: 1 1 320px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+/* A field of chips (#631): the tags offered below it, a filter written in it. */
+.tag-filter .chip-select {
+  flex: 1 1 220px;
+  max-width: 480px;
+  min-width: 0;
+}
+@media (max-width: 40rem) {
+  .tag-filter {
+    flex-basis: 100%;
+  }
+  .tag-filter .chip-select {
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
+/* The Audit page (#602): its filters, and one line per thing that happened. */
+.audit-filters {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  font-size: var(--text-sm);
+}
+.audit-filters-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.audit-field {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 160px;
+  min-width: 140px;
+}
+/* On a phone two short fields share a row, so the form is half as tall (#631). */
+@media (max-width: 40rem) {
+  .audit-filters {
+    padding: 12px;
+  }
+  .audit-field {
+    flex-basis: calc(50% - 6px);
+    min-width: 0;
+  }
+  .audit-field > :is(input, .select-menu) {
+    width: 100%;
+    min-width: 0;
+  }
+}
+.audit-field > span {
+  color: var(--text-soft);
+  font-size: var(--text-2xs);
+}
+/* The notebooks and the kinds, each a field of chips (#629). */
+.audit-field-wide {
+  flex: 1 1 320px;
+}
+.audit-filters-foot {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  gap: 8px;
+}
+/* The profile and the session of a line are words that narrow the timeline
+   to themselves, drawn as the product draws a word that acts in a line, as
+   the breadcrumb does: the colour of the line, underlined under the pointer,
+   never a pill, which is for a filter or a tag chosen (#631). */
+.audit-line-chip {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.audit-line-chip:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.audit-line-chip:focus-visible {
+  outline: none;
+  border-radius: var(--radius-xs);
+  box-shadow: var(--focus-ring);
+}
+/* What was narrowed from a line, a profile or a session, each a chip (#631). */
+.audit-narrowed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* The order sits with the buttons, before them, and does not stretch. */
+.audit-order {
+  flex: 0 0 auto;
+  margin-right: auto;
+}
+
+/* Several values chosen in one field (#629): chips inside a box that looks
+   like any field, the arrow at its end, the list under it. */
+.chip-select {
+  position: relative;
+  min-width: 0;
+}
+.chip-select-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 38px;
+  padding: 4px 34px 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  cursor: text;
+}
+.chip-select-field:focus-within {
+  border-color: var(--text);
+  box-shadow: none;
+}
+/* The input inside draws no focus of its own: the field draws it (#649). */
+.tag-editor-box input:focus-visible,
+.chip-select-input:focus-visible {
+  border: 0;
+  box-shadow: none;
+}
+.chip-select-chips {
+  display: contents;
+  list-style: none;
+}
+.chip-select-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 2px 2px 2px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+.chip-select-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chip-select-remove,
+.chip-select-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+.chip-select-remove {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-pill);
+}
+.chip-select-remove:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+.chip-select-remove:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.chip-select-input {
+  flex: 1 1 80px;
+  min-width: 80px;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+.chip-select-toggle {
+  position: absolute;
+  right: 6px;
+  top: 19px;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-md);
+}
+.chip-select-toggle:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.chip-select-field.is-open .chip-select-toggle svg {
+  transform: rotate(180deg);
+}
+/* As the list of a select (#642): the rounded box clips, the list scrolls inside. */
+.chip-select-pop {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 16rem;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--menu-shadow);
+}
+.chip-select-list {
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+}
+.chip-select-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.chip-select-option.is-active {
+  background: var(--hover);
+}
+.chip-select-check {
+  display: inline-flex;
+  width: 14px;
+  color: var(--accent);
+}
+.chip-select-empty {
+  padding: 6px 8px;
+  color: var(--text-soft);
+}
+/* The lines of the Audit page, a table as every list of the product (#647):
+   the notebook, when, what happened and who, each as wide as it holds, what
+   happened the widest but never the whole row; on a phone each line stacks
+   as a note of a folder. */
+.audit-lines .audit-line-what {
+  width: 40%;
+  min-width: 14rem;
+  white-space: normal;
+}
+.audit-lines .audit-line-where,
+.audit-lines .audit-line-who {
+  white-space: normal;
+  min-width: 9rem;
+  color: var(--text-soft);
+}
+.audit-lines .audit-line-when {
+  color: var(--text-soft);
+}
+/* The note and the notebook of a line still open, but read as words, in the
+   colour of their line, never as blue links; the pointer and the hover say
+   they open (#631). */
+.audit-line a {
+  color: inherit;
+  text-decoration: none;
+}
+.audit-line a:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.audit-line a:focus-visible {
+  outline: none;
+  border-radius: var(--radius-xs);
+  box-shadow: var(--focus-ring);
+}
+@media (max-width: 640px) {
+  .audit-lines .audit-line-what,
+  .audit-lines .audit-line-where,
+  .audit-lines .audit-line-who {
+    width: auto;
+    min-width: 0;
+  }
+}
+.shelf-grid.is-list .notebook-card-text .tag-chips {
+  margin-top: 4px;
+}
+.shelf-grid.is-list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.shelf-grid.is-list .notebook-card:has(> .notebook-card-text) {
+  flex-direction: row;
+  align-items: center;
+  gap: 18px;
+  padding: 12px 16px;
+  --strip-height: 0;
+  border-left: 3px solid var(--strip);
+}
+.shelf-grid.is-list .notebook-card:has(> .notebook-card-text) .card-graph {
+  display: none;
+}
+.shelf-grid.is-list .notebook-card h2 {
+  margin: 0 0 2px;
+  padding-right: 0;
+  font-size: var(--text-md);
+}
+.shelf-grid.is-list .notebook-card-text p {
+  -webkit-line-clamp: 1;
+}
+.shelf-grid.is-list .notebook-card-text .notebook-card-byline {
+  margin-top: 2px;
+}
+.shelf-grid.is-list .notebook-card:has(> .notebook-card-text) footer {
+  flex: none;
+  /* Clear of the corner: the mark of whose it is and the ⋯. */
+  margin-right: 76px;
+  padding-top: 0;
+  border-top: 0;
+  white-space: nowrap;
+}
+.shelf-grid.is-list .notebook-card:has(> .notebook-card-text) .notebook-card-corner {
+  top: 50%;
+  transform: translateY(-50%);
+}
+/* On a phone a row keeps its words and drops the footer under them. */
+@media (max-width: 40rem) {
+  .shelf-grid.is-list .notebook-card:has(> .notebook-card-text) {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  /* The words stop before the corner, which a growing row would otherwise
+     run under, and the corner sits by the name instead of on the tags (#631). */
+  .shelf-grid.is-list .notebook-card-text {
+    flex-basis: calc(100% - 80px);
+    max-width: calc(100% - 80px);
+  }
+  .shelf-grid.is-list .notebook-card:has(> .notebook-card-text) .notebook-card-corner {
+    top: 8px;
+    transform: none;
+  }
+  .shelf-grid.is-list .notebook-card:has(> .notebook-card-text) footer {
+    margin-right: 0;
+  }
 }
 
 /* ---- The menu of a phone (#419) --------------------------------------------

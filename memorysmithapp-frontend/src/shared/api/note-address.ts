@@ -95,6 +95,11 @@ export function templatesAddress(notebookId: string): string {
   return `${notebookAddress(notebookId)}/templates`;
 }
 
+/** The roles the notebook declares for its assistant (#586). */
+export function agentProfilesAddress(notebookId: string): string {
+  return `${notebookAddress(notebookId)}/agent-profiles`;
+}
+
 /** The style of a notebook: how its notes are drawn and printed (#493). */
 export function styleAddress(notebookId: string): string {
   return `${notebookAddress(notebookId)}/style`;

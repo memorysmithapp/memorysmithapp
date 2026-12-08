@@ -125,6 +125,16 @@ export function CloseIcon(props: SVGProps<SVGSVGElement>) {
 }
 
 /** The pencil: you are reading, go and edit (#169). */
+/** A person: the role an assistant works as in a notebook (#586). */
+export function AgentProfileIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base(props)}>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </svg>
+  );
+}
+
 export function PencilIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg {...base(props)}>
@@ -140,6 +150,15 @@ export function BookIcon(props: SVGProps<SVGSVGElement>) {
     <svg {...base(props)}>
       <path d="M2 4h6a3 3 0 0 1 3 3v13a2.5 2.5 0 0 0-2.5-2.5H2Z" />
       <path d="M22 4h-6a3 3 0 0 0-3 3v13a2.5 2.5 0 0 1 2.5-2.5H22Z" />
+    </svg>
+  );
+}
+
+/** A list that opens below, at the end of a field of choices (#629). */
+export function ChevronDownIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base(props)}>
+      <path d="m6 9 6 6 6-6" />
     </svg>
   );
 }
@@ -582,6 +601,36 @@ export function StopIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg {...base(props)}>
       <rect x="6" y="6" width="12" height="12" rx="1.5" />
+    </svg>
+  );
+}
+
+/** The shelf as cards (#600): a grid of four tiles. */
+export function GridIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base(props)}>
+      <rect x="3" y="3" width="7" height="7" rx="1" />
+      <rect x="14" y="3" width="7" height="7" rx="1" />
+      <rect x="14" y="14" width="7" height="7" rx="1" />
+      <rect x="3" y="14" width="7" height="7" rx="1" />
+    </svg>
+  );
+}
+
+/** The shelf as a list (#600): rows, each with its bullet. */
+export function ListIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base(props)}>
+      <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
+    </svg>
+  );
+}
+
+/** Turns an order around (#600): an arrow up beside an arrow down. */
+export function SortDirectionIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base(props)}>
+      <path d="m3 16 4 4 4-4M7 20V4M21 8l-4-4-4 4M17 4v16" />
     </svg>
   );
 }

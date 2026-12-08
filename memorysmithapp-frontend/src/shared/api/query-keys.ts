@@ -20,6 +20,11 @@
 export const queryKeys = {
   /** The catalogue of the account. */
   notebooks: () => ['notebooks'] as const,
+  /** The person's own tags on the notebooks they reach (#601). */
+  personalTags: () => ['personal-tags'] as const,
+  /** The person's own tags on the community models of others (#653). */
+  communityTags: () => ['community-tags'] as const,
+  auditTimeline: (query: string) => ['audit-timeline', query] as const,
 
   /**
    * What fills the space of the subscription (#197). Deleting a notebook, a
@@ -34,6 +39,10 @@ export const queryKeys = {
    * notebook keeps painting by what the name used to be.
    */
   notebookStructure: (notebookId: string) => ['notebook-structure', notebookId] as const,
+  /** The agent profiles a notebook declares, and one of them whole (#586). */
+  agentProfiles: (notebookId: string) => ['agent-profiles', notebookId] as const,
+  agentProfile: (notebookId: string, name: string) =>
+    ['agent-profile', notebookId, name.toLowerCase()] as const,
 
   /** The aliases of a notebook, which resolve what no name resolves (§5.2, step 8). */
   notebookNames: (notebookId: string) => ['notebook-names', notebookId] as const,
@@ -96,6 +105,7 @@ export const queryKeys = {
   modelHistory: (notebookId: string) => ['model-history', notebookId] as const,
   /** The history of a notebook, on its overview (#446). */
   notebookHistory: (notebookId: string) => ['notebook-history', notebookId] as const,
+  notebookWorkSessions: (notebookId: string) => ['notebook-work-sessions', notebookId] as const,
   /** The community catalog (#360): a search, a published model, what it holds and its history. */
   catalog: (text: string, language: string | null) => ['catalog', text, language] as const,
   catalogModel: (publicId: string) => ['catalog-model', publicId] as const,

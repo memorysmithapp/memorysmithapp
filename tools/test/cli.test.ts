@@ -11,9 +11,9 @@ import { commandNamed, GROUPS, helpOf, invocationOf, overview } from '../cli/reg
 const resolve = (specifier: string): string => `/resolved/${specifier}`;
 
 describe('pnpm tools', () => {
-  it('names onboarding, product data, the functional suite and the agent evaluation', () => {
+  it('names onboarding, product data, the reports, the functional suite and the agent evaluation', () => {
     const names = GROUPS.flatMap((group) => group.commands.map((command) => command.name));
-    expect(names).toEqual(['onboard', 'data', 'functional', 'agent-eval']);
+    expect(names).toEqual(['onboard', 'data', 'report', 'functional', 'agent-eval']);
     for (const name of names) expect(overview()).toContain(name);
   });
 

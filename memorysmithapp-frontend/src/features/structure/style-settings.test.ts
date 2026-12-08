@@ -63,7 +63,14 @@ describe('the contents on the Style page (#521)', () => {
     expect(contentsForm({ print: { place: 'start' }, screen: 'none' })).toEqual({
       screen: 'none',
       print: 'start',
-      lists: { headings: true, figures: false, tables: false, attachments: false },
+      lists: {
+        headings: true,
+        figures: false,
+        tables: false,
+        listings: false,
+        equations: false,
+        attachments: false,
+      },
       depth: 3,
     });
   });
@@ -76,12 +83,37 @@ describe('the contents on the Style page (#521)', () => {
         {
           ...none,
           print: 'start',
-          lists: { headings: true, figures: false, tables: true, attachments: false },
+          lists: {
+            headings: true,
+            figures: false,
+            tables: true,
+            listings: false,
+            equations: false,
+            attachments: false,
+          },
           depth: 2,
         },
         null,
       ),
     ).toEqual({ headings: { depth: 2 }, tables: {}, screen: 'none' });
+  });
+
+  it('offer the listings and the equations, and keep a contents written before them (#564)', () => {
+    const before = contentsForm({ headings: {}, figures: {}, print: { place: 'start' } });
+    expect(before.lists).toEqual({
+      headings: true,
+      figures: true,
+      tables: false,
+      listings: false,
+      equations: false,
+      attachments: false,
+    });
+    expect(
+      contentsOfForm(
+        { ...before, lists: { ...before.lists, listings: true, equations: true } },
+        { headings: {}, figures: {}, print: { place: 'start' } },
+      ),
+    ).toMatchObject({ headings: {}, figures: {}, listings: {}, equations: {} });
   });
 });
 

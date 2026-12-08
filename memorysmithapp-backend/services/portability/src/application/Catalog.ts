@@ -27,6 +27,7 @@ import {
   type CatalogEntry,
   type CatalogStore,
   type PublicModel,
+  type TagFilter,
 } from '../domain/CommunityCatalog.js';
 import type { NotebookDocument } from '../domain/NotebookDocumentBuilder.js';
 import type { ModelStore } from '../domain/NotebookModel.js';
@@ -70,9 +71,9 @@ const ownerOnly = (): DomainError =>
   DomainError.forbiddenVisible('Only the owner of the subscription publishes a model');
 
 /**
- * Says the entry of a published model again (#431): what the model declares
- * and the name of its notebook, as they are now. A model not published, or
- * withdrawn by the operator, is left as it is.
+ * Says the entry of a published model again (#431): what the model declares,
+ * and the name and the own tags of its notebook (#651), as they are now. A
+ * model not published, or withdrawn by the operator, is left as it is.
  */
 export async function refreshPublication(
   deps: Pick<PublicationDependencies, 'models' | 'notebooks' | 'catalog'>,
@@ -86,6 +87,7 @@ export async function refreshPublication(
   await deps.catalog.put({
     ...entry,
     name: notebook?.name ?? entry.name,
+    tags: notebook?.tags ?? entry.tags,
     objective: model.objective,
     description: model.description,
     audience: model.audience,
@@ -157,6 +159,8 @@ export class PublishModel {
       publishedAt: held?.publishedAt ?? now,
       updatedAt: now,
       parameters: model.parameters,
+      // Its notebook's own tags, never a person's (#651, RN-KNW-111).
+      tags: notebook.tags,
     };
     await this.deps.catalog.put(entry);
     await this.deps.models.put({
@@ -211,7 +215,7 @@ async function visible(deps: CatalogReading, publicId: string): Promise<CatalogE
   return (await deps.access.grants(entry.subscriptionId)) ? entry : null;
 }
 
-/** Finds published models by every word asked, and by language (#358). */
+/** Finds published models by every word asked, by language (#358) and by every tag asked (#651). */
 export class SearchCatalog {
   constructor(private readonly deps: CatalogReading) {}
 
@@ -226,6 +230,8 @@ export class SearchCatalog {
   async execute(query: {
     text: string;
     language: string | null;
+    /** Whether the tags of a model answer every tag asked; none asked, every model. */
+    tagged?: TagFilter | undefined;
     limit?: number | undefined;
     cursor?: string | null | undefined;
   }): Promise<{ models: PublicModel[]; next: string | null; total: number }> {
@@ -309,13 +315,19 @@ export class ReadCatalogHistory {
   async execute(
     publicId: string,
   ): Promise<
-    Result<{ changes: Array<Omit<ModelChange, 'agent'>>; truncated: boolean }, DomainError>
+    Result<
+      { changes: Array<Omit<ModelChange, 'agent' | 'agentProfile'>>; truncated: boolean },
+      DomainError
+    >
   > {
     const entry = await visible(this.deps, publicId);
     if (!entry) return err(DomainError.notFound('Model not found'));
     const history = await this.deps.readingOf(entry).history(entry.notebookId);
     return ok({
-      changes: history.changes.map(({ agent: _never, ...change }) => change),
+      // Nor the profile the connector wrote as, which says who as much (#586).
+      changes: history.changes.map(
+        ({ agent: _never, agentProfile: _neither, ...change }) => change,
+      ),
       truncated: history.truncated,
     });
   }

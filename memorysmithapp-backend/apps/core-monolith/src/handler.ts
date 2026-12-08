@@ -71,7 +71,15 @@ import {
   RenameNotebook,
   StyleNotebook,
   SetNotebookRoleLimit,
+  TagNotebook,
 } from '@memorysmithapp/svc-knowledge/application/notebooks';
+import {
+  ListCommunityPersonalTags,
+  ListPersonalTags,
+  SetCommunityPersonalTags,
+  SetPersonalTags,
+} from '@memorysmithapp/svc-knowledge/application/personal-tags';
+import { DynamoPersonalTagStore } from '@memorysmithapp/svc-knowledge/adapters/personal-tags';
 import {
   CreateFolder,
   DeleteTemplate,
@@ -119,6 +127,23 @@ import {
   DeleteDashboard,
   ReadDashboardData,
 } from '@memorysmithapp/svc-knowledge/application/dashboards';
+import {
+  AddWorkIntent,
+  BeginWorkSession,
+  CheckWorkWrite,
+  FinishWorkSession,
+  GetWorkSession,
+  ListNotebookWorkSessions,
+  RecordWorkCall,
+  holdsOpenWorkSession,
+} from '@memorysmithapp/svc-knowledge/application/work-sessions';
+import {
+  DeleteAgentProfile,
+  GetAgentProfile,
+  ListAgentProfiles,
+  PutAgentProfile,
+} from '@memorysmithapp/svc-knowledge/application/agent-profiles';
+import { DynamoWorkSessionRepository } from '@memorysmithapp/svc-knowledge/adapters/work-sessions';
 import type { AuditUseCases } from '@memorysmithapp/svc-audit/adapters/http';
 import {
   GetNoteHistory,
@@ -211,6 +236,7 @@ import {
   CreateFromCatalog,
   PublicationOf,
   PublishModel,
+  ReadCatalogModel,
   WithdrawModel,
   refreshPublication,
   type CatalogReading,
@@ -228,6 +254,7 @@ import {
   buildAudit,
   buildDiscovery,
   buildKnowledge,
+  WORK_RULES,
   buildModels,
   buildModelReading,
   buildModelReadingOf,
@@ -248,6 +275,9 @@ import {
   openShareOf,
   shareUseCasesOf,
 } from './shares.js';
+import { GetTimeline } from '@memorysmithapp/svc-audit/adapters/http';
+import { timelineDependenciesOf, timelineSourcesOf } from './timeline.js';
+import { DynamoAuditTrail } from '@memorysmithapp/svc-audit/adapters/trail';
 
 function required(name: string): string {
   const value = process.env[name];
@@ -431,8 +461,49 @@ const knowledgeUseCases: KnowledgeUseCases = {
   createNotebook: (request) => new CreateNotebook(buildKnowledge(infra, request.subscription)),
   listNotebooks: (request) => new ListNotebooks(buildKnowledge(infra, request.subscription)),
   getNotebook: (request) => new GetNotebook(buildKnowledge(infra, request.subscription)),
-  renameNotebook: (request) => new RenameNotebook(buildKnowledge(infra, request.subscription)),
+  // A model notebook renamed or tagged says its entry in the community again,
+  // which shows its name and its own tags (#651).
+  renameNotebook: (request) =>
+    new RenameNotebook(buildKnowledge(infra, request.subscription), (notebookId) =>
+      refreshPublicationOf(request.subscription, notebookId.value),
+    ),
   styleNotebook: (request) => new StyleNotebook(buildKnowledge(infra, request.subscription)),
+  tagNotebook: (request) =>
+    new TagNotebook(buildKnowledge(infra, request.subscription), (notebookId) =>
+      refreshPublicationOf(request.subscription, notebookId.value),
+    ),
+  // A person's tags live in their own subscription (#601), whatever subscription
+  // the notebook is of: one of theirs they read, or one shared with them.
+  listPersonalTags: (request) =>
+    new ListPersonalTags(
+      new DynamoPersonalTagStore(request.subscription, infra.db, infra.knowledgeTable),
+    ),
+  setPersonalTags: (request) =>
+    new SetPersonalTags(
+      new DynamoPersonalTagStore(request.subscription, infra.db, infra.knowledgeTable),
+      async (notebookId) => {
+        const parsed = NotebookId.create(notebookId);
+        if (!parsed.ok) return false;
+        const mine = await buildKnowledge(infra, request.subscription).notebooks.findById(
+          parsed.value,
+        );
+        if (mine && !mine.isDeleted) {
+          return request.ctx.isOwner || request.subscriptionRole.canRead();
+        }
+        return (await openShareOf(request.subscription.userId, parsed.value, sharing)) !== null;
+      },
+    ),
+  // A person's tags on a model of the community (#653), beside those on
+  // notebooks: the model is there when the catalog shows it to anybody.
+  listCommunityPersonalTags: (request) =>
+    new ListCommunityPersonalTags(
+      new DynamoPersonalTagStore(request.subscription, infra.db, infra.knowledgeTable),
+    ),
+  setCommunityPersonalTags: (request) =>
+    new SetCommunityPersonalTags(
+      new DynamoPersonalTagStore(request.subscription, infra.db, infra.knowledgeTable),
+      async (publicId) => (await new ReadCatalogModel(catalogReading).execute(publicId)).ok,
+    ),
   // Deleting a notebook takes its shares, both sides (RN-ACC-028).
   deleteNotebook: (request) =>
     new DeleteNotebookAndShares(
@@ -452,6 +523,13 @@ const knowledgeUseCases: KnowledgeUseCases = {
     ),
   putGuidance: (request) => new PutGuidance(buildKnowledge(infra, request.subscription)),
   deleteGuidance: (request) => new DeleteGuidance(buildKnowledge(infra, request.subscription)),
+  // The agent profiles of a notebook (#586).
+  listAgentProfiles: (request) =>
+    new ListAgentProfiles(buildKnowledge(infra, request.subscription)),
+  getAgentProfile: (request) => new GetAgentProfile(buildKnowledge(infra, request.subscription)),
+  putAgentProfile: (request) => new PutAgentProfile(buildKnowledge(infra, request.subscription)),
+  deleteAgentProfile: (request) =>
+    new DeleteAgentProfile(buildKnowledge(infra, request.subscription)),
   getNotebookContext: (request) =>
     new GetNotebookContext(buildKnowledge(infra, request.subscription)),
   setNotebookLimit: (request) =>
@@ -494,6 +572,17 @@ const knowledgeUseCases: KnowledgeUseCases = {
   deleteDashboard: (request) => new DeleteDashboard(buildKnowledge(infra, request.subscription)),
   readDashboardData: (request) =>
     new ReadDashboardData(buildKnowledge(infra, request.subscription)),
+  // The Work sessions of the connector (#577).
+  workRules: WORK_RULES,
+  beginWorkSession: (request) => new BeginWorkSession(buildKnowledge(infra, request.subscription)),
+  addWorkIntent: (request) => new AddWorkIntent(buildKnowledge(infra, request.subscription)),
+  recordWorkCall: (request) => new RecordWorkCall(buildKnowledge(infra, request.subscription)),
+  checkWorkWrite: (request) => new CheckWorkWrite(buildKnowledge(infra, request.subscription)),
+  finishWorkSession: (request) =>
+    new FinishWorkSession(buildKnowledge(infra, request.subscription)),
+  getWorkSession: (request) => new GetWorkSession(buildKnowledge(infra, request.subscription)),
+  listNotebookWorkSessions: (request) =>
+    new ListNotebookWorkSessions(buildKnowledge(infra, request.subscription)),
 };
 
 const auditUseCases: AuditUseCases = {
@@ -510,7 +599,19 @@ const auditUseCases: AuditUseCases = {
     const built = buildAudit(infra, request.subscription);
     return new ReadRevision(built.trail, built.revisions);
   },
+  timeline: (request) => new GetTimeline(request.timelineSources ?? (async () => [])),
 };
+
+/** The notebooks of the Audit page, each read where it lives (#602, ADR-036). */
+const timelineDependencies = timelineDependenciesOf({
+  knowledgeOf: (subscription) => buildKnowledge(infra, subscription),
+  sharing,
+  parse: notebookIdOf,
+  trailOf: (subscription) =>
+    new DynamoAuditTrail(infra.db, infra.auditTable, subscription.subscriptionId),
+  readsOf: (subscription, notebookId, from, to) =>
+    buildDiscovery(infra, subscription).activity.readsOf(notebookId, from, to),
+});
 
 const discoveryUseCases: DiscoveryUseCases = {
   related: (request) => new RelatedNotes(discoveryFor(request.subscription)),
@@ -542,7 +643,9 @@ function notebookWriterFor(request: KnowledgeRequest): NotebookWriter {
     {
       createNotebook: new CreateNotebook(knowledge),
       putGuidance: new PutGuidance(knowledge),
+      putAgentProfile: new PutAgentProfile(knowledge),
       styleNotebook: new StyleNotebook(knowledge),
+      tagNotebook: new TagNotebook(knowledge),
       createFolder: new CreateFolder(knowledge),
       putTemplate: new PutTemplate(knowledge),
       restoreFolderNumber: new RestoreFolderNumber(knowledge),
@@ -728,7 +831,7 @@ const portabilityUseCases: PortabilityUseCases = {
   // reads what it declares from there (#431).
   declareModel: (request) =>
     new DeclareModel(modelDependencies(request), modelCaller(request), (notebookId) =>
-      refreshPublication({ ...modelDependencies(request), catalog }, notebookId),
+      refreshPublicationOf(request.subscription, notebookId),
     ),
   getModel: (request) => new GetModel(modelSources(request)),
   listModels: (request) =>
@@ -753,6 +856,17 @@ const portabilityUseCases: PortabilityUseCases = {
 /** What publishing a model is built from, for one request (#360). */
 function publicationDependencies(request: PortabilityRequest) {
   return { ...modelDependencies(request), catalog, cache: catalogCache };
+}
+
+/**
+ * Says the catalog entry of a model notebook of this subscription again
+ * (#431, #651); a notebook that is no published model is left as it is.
+ */
+function refreshPublicationOf(context: SubscriptionContext, notebookId: string): Promise<void> {
+  return refreshPublication(
+    { models: buildModels(infra, context), notebooks: ownNotebooks(context), catalog },
+    notebookId,
+  );
 }
 
 /** What every use case of a model is built from, for one request (#353). */
@@ -799,7 +913,7 @@ function ownNotebooks(context: SubscriptionContext): OwnNotebooks {
       const knowledge = buildKnowledge(infra, context);
       const notebook = await knowledge.notebooks.findById(parsed.value);
       if (!notebook || notebook.isDeleted) return null;
-      return { name: notebook.name.value, noteCount: notebook.noteCount };
+      return { name: notebook.name.value, noteCount: notebook.noteCount, tags: notebook.tags };
     },
   };
 }
@@ -862,6 +976,7 @@ const app = createApp({
   fileKeeperFor: fileKeeperOf,
   openSharedNotebook: (request, notebookId) =>
     openShared(request, notebookId, { ...sharing, parse: notebookIdOf }),
+  timelineSourcesFor: (request) => timelineSourcesOf(request, timelineDependencies),
   accessUseCases,
   knowledgeUseCases,
   auditUseCases,
@@ -906,6 +1021,16 @@ const app = createApp({
     };
     return { ok: true as const, value: knowledgeRequest };
   },
+  // The Work session a connector's write names (#577).
+  holdsWorkSession: (request, sessionId, profile) =>
+    holdsOpenWorkSession(
+      new DynamoWorkSessionRepository(request.subscription, infra.db, infra.knowledgeTable),
+      WORK_RULES,
+      request.ctx,
+      sessionId,
+      undefined,
+      profile,
+    ),
   canReadNotebook: async (request, notebookId) => {
     const parsed = NotebookId.create(notebookId);
     if (!parsed.ok) return false;

@@ -37,7 +37,14 @@ import type {
   RenameNotebook,
   SetNotebookRoleLimit,
   StyleNotebook,
+  TagNotebook,
 } from '../../../application/notebooks.js';
+import type {
+  ListCommunityPersonalTags,
+  ListPersonalTags,
+  SetCommunityPersonalTags,
+  SetPersonalTags,
+} from '../../../application/personal-tags.js';
 import type {
   CreateFolder,
   DeleteTemplate,
@@ -62,10 +69,13 @@ import {
   NOTE_MESSAGE_MAX_LENGTH,
   noteContextSchema,
   notebookStylePatchSchema,
+  putTagsRequestSchema,
   ulidSchema,
 } from '@memorysmithapp/contracts';
 import { registerTableRoutes, type TableUseCases } from './table-routes.js';
 import { registerDashboardRoutes, type DashboardUseCases } from './dashboard-routes.js';
+import { registerWorkRoutes, type WorkUseCases } from './work-routes.js';
+import { type AgentProfileUseCases, registerAgentProfileRoutes } from './agent-profile-routes.js';
 import {
   fileToDto,
   folderToDto,
@@ -92,12 +102,21 @@ export interface KnowledgeRequest {
 }
 
 export interface KnowledgeUseCases
-  extends TableUseCases<KnowledgeRequest>, DashboardUseCases<KnowledgeRequest> {
+  extends
+    TableUseCases<KnowledgeRequest>,
+    DashboardUseCases<KnowledgeRequest>,
+    WorkUseCases<KnowledgeRequest>,
+    AgentProfileUseCases<KnowledgeRequest> {
   readonly createNotebook: (request: KnowledgeRequest) => CreateNotebook;
   readonly listNotebooks: (request: KnowledgeRequest) => ListNotebooks;
   readonly getNotebook: (request: KnowledgeRequest) => GetNotebook;
   readonly renameNotebook: (request: KnowledgeRequest) => RenameNotebook;
   readonly styleNotebook: (request: KnowledgeRequest) => StyleNotebook;
+  readonly tagNotebook: (request: KnowledgeRequest) => TagNotebook;
+  readonly listPersonalTags: (request: KnowledgeRequest) => ListPersonalTags;
+  readonly setPersonalTags: (request: KnowledgeRequest) => SetPersonalTags;
+  readonly listCommunityPersonalTags: (request: KnowledgeRequest) => ListCommunityPersonalTags;
+  readonly setCommunityPersonalTags: (request: KnowledgeRequest) => SetCommunityPersonalTags;
   readonly deleteNotebook: (request: KnowledgeRequest) => DeleteNotebook;
   readonly putGuidance: (request: KnowledgeRequest) => PutGuidance;
   readonly deleteGuidance: (request: KnowledgeRequest) => DeleteGuidance;
@@ -256,7 +275,7 @@ export function createKnowledgeRoutes(useCases: KnowledgeUseCases): Hono<{ Varia
       return fail(
         c,
         DomainError.validation(
-          "A style takes font (sans, serif); headings, text and tables (left, center, right, justify); hyphenate (true, false); numbering (none, decimal); contentsPages (true, false); properties and contents (the settings of a properties and a contents block: keys, title, fold, place, or headings, figures, tables and attachments, with screen and print groups or none; contents null for none); orientation (portrait, landscape); printTables (wrap, shrink, appendices); and appendixOrientation (portrait, landscape, or null for the document's)",
+          "A style takes font (sans, serif); headings, text and tables (left, center, right, justify); hyphenate (true, false); numbering (none, decimal); contentsPages (true, false); properties and contents (the settings of a properties and a contents block: keys, title, fold, place, or headings, figures, tables, listings, equations and attachments, with screen and print groups or none; contents null for none); orientation (portrait, landscape); printTables (wrap, shrink, appendices); and appendixOrientation (portrait, landscape, or null for the document's)",
           { issues: parsed.error.issues.map((issue) => issue.path.join('.')).join(', ') },
         ),
       );
@@ -271,6 +290,116 @@ export function createKnowledgeRoutes(useCases: KnowledgeUseCases): Hono<{ Varia
       by: author.value,
     });
     return present(c, styled, (style) => ({ style }));
+  });
+
+  /**
+   * The notebook's own tags, set whole (#601, RN-KNW-111), by whoever
+   * administers it. The answer is the tags as they are kept: trimmed, and a
+   * tag written twice whatever its case kept once.
+   */
+  app.put('/notebooks/:v/tags', async (c) => {
+    const request = c.get('knowledge');
+    const author = request.authorship;
+    if (!author.ok) return fail(c, author.error);
+    const notebookId = parseNotebookId(c.req.param('v'));
+    if (!notebookId.ok) return fail(c, notebookId.error);
+    const parsed = putTagsRequestSchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return fail(
+        c,
+        DomainError.validation(parsed.error.issues[0]?.message ?? 'Tags are a list of tags'),
+      );
+    }
+    const tagged = await useCases.tagNotebook(request).execute({
+      ctx: request.ctx,
+      notebookId: notebookId.value,
+      tags: parsed.data.tags,
+      by: author.value,
+    });
+    return present(c, tagged, (tags) => ({ tags: [...tags] }));
+  });
+
+  /**
+   * One person's tags (#601, RN-KNW-112), outside `/notebooks/` on purpose: a
+   * path under it, for a notebook shared with the person, is read under the
+   * subscription that owns the notebook, and these are kept in the person's.
+   */
+  app.get('/personal-tags', async (c) => {
+    const request = c.get('knowledge');
+    const listed = await useCases
+      .listPersonalTags(request)
+      .execute({ userId: request.subscription.userId.value });
+    return present(c, listed, (entries) => entries);
+  });
+
+  app.put('/personal-tags/:v', async (c) => {
+    const request = c.get('knowledge');
+    const author = request.authorship;
+    if (!author.ok) return fail(c, author.error);
+    const notebookId = parseNotebookId(c.req.param('v'));
+    if (!notebookId.ok) return fail(c, notebookId.error);
+    // A person's own words, written from the interface only: an agent sets
+    // the notebook's tags, never somebody's personal ones.
+    if (author.value.agent) {
+      return fail(
+        c,
+        DomainError.forbidden("Personal tags are the person's, written from the interface"),
+      );
+    }
+    const parsed = putTagsRequestSchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return fail(
+        c,
+        DomainError.validation(parsed.error.issues[0]?.message ?? 'Tags are a list of tags'),
+      );
+    }
+    const set = await useCases.setPersonalTags(request).execute({
+      notebookId: notebookId.value.value,
+      tags: parsed.data.tags,
+      by: author.value,
+    });
+    return present(c, set, (tags) => ({ notebookId: notebookId.value.value, tags: [...tags] }));
+  });
+
+  /**
+   * One person's tags on models of the community (#653, RN-KNW-112), by the
+   * public identifier of each: kept in the person's subscription, beside their
+   * tags on notebooks, and never in the catalog.
+   */
+  app.get('/community-tags', async (c) => {
+    const request = c.get('knowledge');
+    const listed = await useCases
+      .listCommunityPersonalTags(request)
+      .execute({ userId: request.subscription.userId.value });
+    return present(c, listed, (entries) => entries);
+  });
+
+  app.put('/community-tags/:p', async (c) => {
+    const request = c.get('knowledge');
+    const author = request.authorship;
+    if (!author.ok) return fail(c, author.error);
+    const publicId = ulidSchema.safeParse(c.req.param('p'));
+    if (!publicId.success) return fail(c, DomainError.validation('Invalid model identifier'));
+    // A person's own words, written from the interface only, as on a notebook.
+    if (author.value.agent) {
+      return fail(
+        c,
+        DomainError.forbidden("Personal tags are the person's, written from the interface"),
+      );
+    }
+    const parsed = putTagsRequestSchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return fail(
+        c,
+        DomainError.validation(parsed.error.issues[0]?.message ?? 'Tags are a list of tags'),
+      );
+    }
+    const set = await useCases.setCommunityPersonalTags(request).execute({
+      publicId: publicId.data,
+      tags: parsed.data.tags,
+      by: author.value,
+    });
+    return present(c, set, (tags) => ({ tags: [...tags] }));
   });
 
   /**
@@ -923,6 +1052,8 @@ export function createKnowledgeRoutes(useCases: KnowledgeUseCases): Hono<{ Varia
   registerTableRoutes(app, useCases, fail);
   // And its Dashboards, drawn from the tables (#368).
   registerDashboardRoutes(app, useCases, fail);
+  registerWorkRoutes(app, useCases, fail);
+  registerAgentProfileRoutes(app, useCases, fail);
 
   return app;
 }

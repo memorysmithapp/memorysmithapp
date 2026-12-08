@@ -84,7 +84,7 @@ export class ServiceLambda extends Construct {
       entry: props.entry,
       handler: 'handler',
       ...(props.functionName ? { functionName: props.functionName } : {}),
-      runtime: Runtime.NODEJS_22_X,
+      runtime: Runtime.NODEJS_24_X,
       architecture: props.architecture ?? Architecture.ARM_64,
       ...(props.layers ? { layers: props.layers } : {}),
       ...(props.ephemeralStorageSize ? { ephemeralStorageSize: props.ephemeralStorageSize } : {}),
@@ -115,7 +115,7 @@ export class ServiceLambda extends Construct {
       },
       bundling: {
         format: 'esm' as never,
-        target: 'node22',
+        target: 'node24',
         sourceMap: true,
         minify: false,
         // The SDK is bundled rather than taken from the runtime, so the

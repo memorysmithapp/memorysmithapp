@@ -84,6 +84,10 @@ export const modelContentsSchema = z.object({
     name: z.string(),
     description: z.string(),
     guidance: z.string().nullable(),
+    /** The roles the notebook declares for its assistant, read whole (#586). */
+    agentProfiles: z
+      .array(z.object({ name: z.string(), description: z.string(), content: z.string() }))
+      .default([]),
   }),
   folders: z.array(
     z.object({
@@ -133,6 +137,8 @@ export const modelChangeSchema = z.object({
   name: z.string().nullable(),
   /** The connector that wrote it, or null for a person in the interface. */
   agent: z.string().nullable(),
+  /** The agent profile the connector wrote as, when it worked as one (#586). */
+  agentProfile: z.string().optional(),
   message: z.string().nullable(),
   /** The model the notebook was created from, by its name then; only on its creation (#446). */
   fromModel: z.string().nullable().default(null),
@@ -180,6 +186,11 @@ export const publicModelSchema = z.object({
   /** When what the catalog says of it was last said again. */
   updatedAt: instantSchema,
   parameters: z.array(parameterDeclarationSchema),
+  /**
+   * The tags of its notebook, its own and never a person's (#651, RN-KNW-111):
+   * what the catalog shows and filters by. An entry said before them has none.
+   */
+  tags: z.array(z.string()).default([]),
 });
 
 /**
@@ -200,7 +211,7 @@ export const publicModelContentsSchema = modelContentsSchema
 
 /** The history of a published model: when and what, never who (#431). */
 export const publicModelHistorySchema = z.object({
-  changes: z.array(modelChangeSchema.omit({ agent: true })),
+  changes: z.array(modelChangeSchema.omit({ agent: true, agentProfile: true })),
   truncated: z.boolean(),
 });
 

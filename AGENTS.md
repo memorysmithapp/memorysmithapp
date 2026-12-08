@@ -99,6 +99,7 @@ Each command with the directory it runs in, what it does, and the date somebody 
 | `pnpm install-account --environment <name> [--check]` | `memorysmithapp-infra` | Checks an installation of somebody else without changing anything, and with no `--check` prepares its account | 2026-11-03 |
 | `pnpm destroy-installation --environment <name> [--preview] [--bootstrap]` | `memorysmithapp-infra` | Takes an installation of somebody else down, and with `--preview` lists what it deletes and changes nothing | 2026-11-03 |
 | `pnpm tools --help`, `pnpm tools <command> --help` | The root | The tools that operate and evaluate the product, and what each takes | 2026-10-25 |
+| `pnpm tools report costs [--month YYYY-MM]`, `pnpm tools report subscriptions [--environment <name>]` | The root | What the account costs, and the accounts of an environment and what each uses; read only | 2026-12-03 |
 
 ## 7. Before calling something done
 

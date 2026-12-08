@@ -23,7 +23,12 @@ import {
 } from './catalog.js';
 import { refreshSteps } from './refresh.js';
 import { DESIGN_NOTEBOOK_SKILL, KEEP_FILES_SKILL, SKILLS, skillIndex } from './skills.js';
-import { UPLOAD_PROBE, type Deployment } from '@memorysmithapp/contracts';
+import {
+  UPLOAD_PROBE,
+  WORK_KIND_SPECS,
+  WORK_KINDS,
+  type Deployment,
+} from '@memorysmithapp/contracts';
 import type { AgentCaller, ConnectorIdentity, NotebookListing } from './gateway.js';
 import { environmentNotice, PRODUCTION_DEFAULT } from './environment.js';
 
@@ -204,6 +209,40 @@ function path(): string {
 }
 
 /**
+ * The Work session every write runs in (#577), with the kinds of work from
+ * the one table the core checks against, so what this says is what the gate
+ * does.
+ */
+function work(): string {
+  return [
+    '## Every write runs in a Work session',
+    '',
+    'Before you write, declare what you are about to do with `begin_work`: the kind of',
+    'work, what the person asked for, and the notebooks it touches. It answers a',
+    'session; pass it as `session` to every write of that work, and to the reads it',
+    'waits on, which is how the session knows they were made. Reading needs no session.',
+    '',
+    'A write the plan does not cover is refused: if the person asked for it, add the',
+    'intent with `add_intent` and go on; a write before the reads of its intent is',
+    'refused naming them. Close the session with `finish_work`, which is never refused:',
+    'a session closed with a step still open is kept as partial, and its answer lists',
+    'what was left, which you tell the person. A person holds at most three open',
+    'sessions, and one with no call for two hours ends by itself.',
+    '',
+    'The kinds of work, the skill each reads first and what it releases:',
+    '',
+    ...WORK_KINDS.map((kind) => {
+      const spec = WORK_KIND_SPECS[kind];
+      return (
+        `- \`${kind}\` — ${spec.summary}` +
+        (spec.skill ? ` Reads the skill \`${spec.skill}\` first.` : '') +
+        ` Releases ${spec.releases.map((tool) => `\`${tool}\``).join(', ')}.`
+      );
+    }),
+  ].join('\n');
+}
+
+/**
  * The index, derived from the registry (RN-AGT-018). A skill that exists is
  * announced; one that does not exist cannot be, because there is no prose copy
  * of this list anywhere. It is the same index the handshake carries
@@ -257,6 +296,7 @@ export function whoAmI(
     list(connector),
     reach(notebooks),
     path(),
+    work(),
     files(uploadsOrigin),
     skills(),
     surface(),

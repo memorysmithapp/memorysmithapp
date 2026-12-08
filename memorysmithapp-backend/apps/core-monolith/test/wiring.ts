@@ -13,6 +13,7 @@ import {
   PICTURE_CATALOGUE,
   modelHistoryFrom,
   serializeNotebookDocument,
+  WORK_RULES,
 } from '../src/composition-root.js';
 import {
   DomainError,
@@ -91,6 +92,8 @@ import {
   InMemoryFileStore,
   InMemoryTableRepository,
   InMemoryDashboardRepository,
+  InMemoryWorkSessionRepository,
+  InMemoryPersonalTagStore,
   InMemoryStorageBudget,
   InMemoryStorageUsage,
   InMemoryDatabase,
@@ -109,8 +112,15 @@ import {
   DeleteNotebook,
   RenameNotebook,
   StyleNotebook,
+  TagNotebook,
   SetNotebookRoleLimit,
 } from '@memorysmithapp/svc-knowledge/application/notebooks';
+import {
+  ListCommunityPersonalTags,
+  ListPersonalTags,
+  SetCommunityPersonalTags,
+  SetPersonalTags,
+} from '@memorysmithapp/svc-knowledge/application/personal-tags';
 import {
   CreateFolder,
   DeleteTemplate,
@@ -159,8 +169,26 @@ import {
   DeleteDashboard,
   ReadDashboardData,
 } from '@memorysmithapp/svc-knowledge/application/dashboards';
+import {
+  DeleteAgentProfile,
+  GetAgentProfile,
+  ListAgentProfiles,
+  PutAgentProfile,
+} from '@memorysmithapp/svc-knowledge/application/agent-profiles';
+import {
+  AddWorkIntent,
+  BeginWorkSession,
+  CheckWorkWrite,
+  FinishWorkSession,
+  GetWorkSession,
+  ListNotebookWorkSessions,
+  RecordWorkCall,
+  holdsOpenWorkSession,
+} from '@memorysmithapp/svc-knowledge/application/work-sessions';
 import { SpreadsheetReader } from '@memorysmithapp/svc-knowledge/adapters/sheets';
 import { InMemoryAuditTrail } from '@memorysmithapp/svc-audit/adapters/trail';
+import { GetTimeline } from '@memorysmithapp/svc-audit/adapters/http';
+import { timelineDependenciesOf, timelineSourcesOf } from '../src/timeline.js';
 import type {
   PortabilityRequest,
   PortabilityUseCases,
@@ -202,6 +230,7 @@ import {
   CreateFromCatalog,
   PublicationOf,
   PublishModel,
+  ReadCatalogModel,
   WithdrawModel,
   refreshPublication,
   type CatalogReading,
@@ -411,6 +440,25 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
     return made;
   };
 
+  // The personal tags of each subscription's people (#601).
+  const personalTagStores = new Map<string, InMemoryPersonalTagStore>();
+  const personalTagsOf = (context: SubscriptionContext): InMemoryPersonalTagStore => {
+    const held = personalTagStores.get(context.subscriptionId.value);
+    if (held) return held;
+    const made = new InMemoryPersonalTagStore();
+    personalTagStores.set(context.subscriptionId.value, made);
+    return made;
+  };
+
+  const workRepositories = new Map<string, InMemoryWorkSessionRepository>();
+  const workRepositoryOf = (context: SubscriptionContext): InMemoryWorkSessionRepository => {
+    const held = workRepositories.get(context.subscriptionId.value);
+    if (held) return held;
+    const made = new InMemoryWorkSessionRepository(context);
+    workRepositories.set(context.subscriptionId.value, made);
+    return made;
+  };
+
   const knowledgeRepos = (context: SubscriptionContext) => {
     const notebooks = new InMemoryNotebookRepository(context, knowledgeDb, events);
     const notes = new InMemoryNoteRepository(context, knowledgeDb, events);
@@ -438,6 +486,9 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
       ),
       sheets: new SpreadsheetReader(),
       dashboards: dashboardRepositoryOf(context),
+      // The Work sessions of the connector (#577), as production checks them.
+      work: workRepositoryOf(context),
+      workRules: WORK_RULES,
       storage,
       // The same list production injects, from the same specification (RN-AGT-025).
       reservedVocabulary: RESERVED_FRONTMATTER_KEYS,
@@ -561,8 +612,32 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
     createNotebook: (request) => new CreateNotebook(knowledgeRepos(request.subscription)),
     listNotebooks: (request) => new ListNotebooks(knowledgeRepos(request.subscription)),
     getNotebook: (request) => new GetNotebook(knowledgeRepos(request.subscription)),
-    renameNotebook: (request) => new RenameNotebook(knowledgeRepos(request.subscription)),
+    // A model notebook renamed or tagged says its catalog entry again (#651).
+    renameNotebook: (request) =>
+      new RenameNotebook(knowledgeRepos(request.subscription), (notebookId) =>
+        refreshPublication({ ...modelsOfContext(request.subscription), catalog }, notebookId.value),
+      ),
     styleNotebook: (request) => new StyleNotebook(knowledgeRepos(request.subscription)),
+    tagNotebook: (request) =>
+      new TagNotebook(knowledgeRepos(request.subscription), (notebookId) =>
+        refreshPublication({ ...modelsOfContext(request.subscription), catalog }, notebookId.value),
+      ),
+    listPersonalTags: (request) => new ListPersonalTags(personalTagsOf(request.subscription)),
+    setPersonalTags: (request) =>
+      new SetPersonalTags(personalTagsOf(request.subscription), async (notebookId) => {
+        const parsed = NotebookId.create(notebookId);
+        if (!parsed.ok) return false;
+        const mine = await knowledgeRepos(request.subscription).notebooks.findById(parsed.value);
+        if (mine && !mine.isDeleted) return true;
+        return (await openShareOf(request.subscription.userId, parsed.value, sharing)) !== null;
+      }),
+    listCommunityPersonalTags: (request) =>
+      new ListCommunityPersonalTags(personalTagsOf(request.subscription)),
+    setCommunityPersonalTags: (request) =>
+      new SetCommunityPersonalTags(
+        personalTagsOf(request.subscription),
+        async (publicId) => (await new ReadCatalogModel(catalogReading).execute(publicId)).ok,
+      ),
     deleteNotebook: (request) =>
       new DeleteNotebookAndShares(
         knowledgeRepos(request.subscription),
@@ -580,6 +655,10 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
       ),
     putGuidance: (request) => new PutGuidance(knowledgeRepos(request.subscription)),
     deleteGuidance: (request) => new DeleteGuidance(knowledgeRepos(request.subscription)),
+    listAgentProfiles: (request) => new ListAgentProfiles(knowledgeRepos(request.subscription)),
+    getAgentProfile: (request) => new GetAgentProfile(knowledgeRepos(request.subscription)),
+    putAgentProfile: (request) => new PutAgentProfile(knowledgeRepos(request.subscription)),
+    deleteAgentProfile: (request) => new DeleteAgentProfile(knowledgeRepos(request.subscription)),
     getNotebookContext: (request) => new GetNotebookContext(knowledgeRepos(request.subscription)),
     setNotebookLimit: (request) => new SetNotebookRoleLimit(knowledgeRepos(request.subscription)),
     clearNotebookLimit: (request) =>
@@ -619,6 +698,15 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
     updateDashboard: (request) => new UpdateDashboard(knowledgeRepos(request.subscription)),
     deleteDashboard: (request) => new DeleteDashboard(knowledgeRepos(request.subscription)),
     readDashboardData: (request) => new ReadDashboardData(knowledgeRepos(request.subscription)),
+    workRules: WORK_RULES,
+    beginWorkSession: (request) => new BeginWorkSession(knowledgeRepos(request.subscription)),
+    addWorkIntent: (request) => new AddWorkIntent(knowledgeRepos(request.subscription)),
+    recordWorkCall: (request) => new RecordWorkCall(knowledgeRepos(request.subscription)),
+    checkWorkWrite: (request) => new CheckWorkWrite(knowledgeRepos(request.subscription)),
+    finishWorkSession: (request) => new FinishWorkSession(knowledgeRepos(request.subscription)),
+    getWorkSession: (request) => new GetWorkSession(knowledgeRepos(request.subscription)),
+    listNotebookWorkSessions: (request) =>
+      new ListNotebookWorkSessions(knowledgeRepos(request.subscription)),
   };
 
   // Audit and Discovery, wired in memory. In production they are fed by the
@@ -646,6 +734,7 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
     notebookHistory: (request) =>
       new GetNotebookHistory(auditTrail, request.subscription.userId.value, request.canRead),
     readRevision: () => new ReadRevision(auditTrail, revisions),
+    timeline: (request) => new GetTimeline(request.timelineSources ?? (async () => [])),
   };
   const auditConsumer = new AuditEventConsumer(new RecordEvents(auditTrail, auditTrail));
 
@@ -859,20 +948,20 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
     modelStores.set(context.subscriptionId.value, made);
     return made;
   };
-  const modelsOf = (request: PortabilityRequest): ModelDependencies => ({
-    models: modelStoreOf(request.subscription),
+  const modelsOfContext = (context: SubscriptionContext): ModelDependencies => ({
+    models: modelStoreOf(context),
     notebooks: {
       own: async (notebookId) => {
         const parsed = NotebookId.create(notebookId);
         if (!parsed.ok) return null;
-        const notebook = await knowledgeRepos(request.subscription).notebooks.findById(
-          parsed.value,
-        );
+        const notebook = await knowledgeRepos(context).notebooks.findById(parsed.value);
         if (!notebook || notebook.isDeleted) return null;
-        return { name: notebook.name.value, noteCount: notebook.noteCount };
+        return { name: notebook.name.value, noteCount: notebook.noteCount, tags: notebook.tags };
       },
     },
   });
+  const modelsOf = (request: PortabilityRequest): ModelDependencies =>
+    modelsOfContext(request.subscription);
   /** Where a request reads a model from, by the same module production uses (#355). */
   const sourcesOf = (request: PortabilityRequest): ModelSources =>
     modelSourcesOf({
@@ -1135,7 +1224,9 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
         {
           createNotebook: new CreateNotebook(knowledgeRepos(request.subscription)),
           putGuidance: new PutGuidance(knowledgeRepos(request.subscription)),
+          putAgentProfile: new PutAgentProfile(knowledgeRepos(request.subscription)),
           styleNotebook: new StyleNotebook(knowledgeRepos(request.subscription)),
+          tagNotebook: new TagNotebook(knowledgeRepos(request.subscription)),
           createFolder: new CreateFolder(knowledgeRepos(request.subscription)),
           putTemplate: new PutTemplate(knowledgeRepos(request.subscription)),
           restoreFolderNumber: new RestoreFolderNumber(knowledgeRepos(request.subscription)),
@@ -1178,6 +1269,18 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
       }),
     openSharedNotebook: (request, notebookId) =>
       openShared(request, notebookId, { ...sharing, parse: notebookIdOf }),
+    timelineSourcesFor: (request) =>
+      timelineSourcesOf(
+        request,
+        timelineDependenciesOf({
+          knowledgeOf: knowledgeRepos,
+          sharing,
+          parse: notebookIdOf,
+          trailOf: () => auditTrail,
+          readsOf: (_subscription, notebookId, from, to) =>
+            discovery.activity.readsOf(notebookId, from, to),
+        }),
+      ),
     accessUseCases,
     knowledgeUseCases,
     auditUseCases,
@@ -1189,6 +1292,15 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
       return parsed.ok ? accountDirectory.nameOf(parsed.value) : null;
     },
     // Discovery holds no notebook, so it asks the context that owns it.
+    holdsWorkSession: (request, sessionId, profile) =>
+      holdsOpenWorkSession(
+        workRepositoryOf(request.subscription),
+        WORK_RULES,
+        request.ctx,
+        sessionId,
+        undefined,
+        profile,
+      ),
     canReadNotebook: async (request, notebookId) => {
       const parsed = (await import('@memorysmithapp/kernel')).NotebookId.create(notebookId);
       if (!parsed.ok) return false;

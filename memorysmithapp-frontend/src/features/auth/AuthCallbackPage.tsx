@@ -8,6 +8,7 @@ import { completeSignIn, readableFailure } from '../../shared/auth/oauth';
 import { clearHandover, clearSignedOut } from './LoginPage';
 import { authConfig, useLiveSession } from '../../shared/auth/session';
 import { BrandHeading } from '../../shared/components/BrandMark';
+import { Button } from '../../shared/components/Button';
 
 export function AuthCallbackPage() {
   const { t } = useTranslation();
@@ -54,9 +55,9 @@ export function AuthCallbackPage() {
         <BrandHeading />
         <p className="login-note">{failure ?? t('auth.completing')}</p>
         {failure ? (
-          <button type="button" className="primary" onClick={() => void navigate('/login')}>
+          <Button variant="primary" onClick={() => void navigate('/login')}>
             {t('auth.tryAgain')}
-          </button>
+          </Button>
         ) : null}
       </div>
     </div>

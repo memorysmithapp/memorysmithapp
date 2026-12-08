@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +12,7 @@ import {
   getCatalogHistory,
   getCatalogModel,
   listModels,
+  listNotebooks,
   searchCatalog,
 } from '../../shared/api/source';
 import { useDocumentTitle } from '../../shared/components/document-title';
@@ -19,9 +20,17 @@ import { useLiveInterval } from '../../shared/api/live';
 import { PageSkeleton, RowsSkeleton, ShelfSkeleton } from '../../shared/components/skeletons';
 import { Tabs } from '../../shared/components/Tabs';
 import { ShelfCard } from '../dashboard/NotebookCard';
+import { TagChips } from '../tags/TagChips';
+import { TagFilter } from '../tags/TagFilter';
+import { answersFilters, filterSuggestions, useCommunityTags, usePersonalTags } from '../tags/tags';
+import { TagsDialog } from '../tags/TagsDialog';
+import { MenuItem } from '../../shared/components/Menu';
+import { useTagFilter } from '../tags/use-tag-filter';
 import { ShelfCorner } from '../dashboard/ShelfCorner';
 import { PageHeading } from '../../shared/components/PageHeading';
 import { OwnershipMark } from '../sharing/OwnershipMark';
+import { orderShelf } from '../../shared/lib/shelf-order';
+import { ShelfControls, useShelfChoice } from '../../shared/components/ShelfControls';
 import { SharedModelBar } from '../models/ModelPage';
 import { ModelContents, ParameterList } from '../models/ModelContents';
 import { ModelHistoryList } from '../models/ModelHistory';
@@ -47,7 +56,9 @@ function useDay(): (instant: string) => string {
  * the models of the person.
  */
 export function CommunityPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  // Cards or a list, in the order the person chose, as the browser keeps it (#600).
+  const [choice, setChoice] = useShelfChoice('community');
   const day = useDay();
   useDocumentTitle(t('community.title'));
   // What I published myself, which its mark says (#418).
@@ -79,9 +90,59 @@ export function CommunityPage() {
     const missing = (mine.data ?? []).flatMap((model) =>
       model.publication && !listed.has(model.publication.publicId) ? [model.publication] : [],
     );
-    if (missing.length === 0) return found.data;
-    return [...found.data, ...missing].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  }, [found.data, mine.data]);
+    return orderShelf(
+      // A list the edge kept from before #651 carries no tags: none, then.
+      [...found.data, ...missing].map((model) => ({ ...model, tags: model.tags ?? [] })),
+      (model) => ({ name: model.name, updatedAt: model.updatedAt, createdAt: model.publishedAt }),
+      choice.order,
+      choice.reversed,
+      intlLocale(i18n.language),
+    );
+  }, [found.data, mine.data, choice.order, choice.reversed, i18n.language]);
+  /**
+   * A published model carries the tags of its notebook, its own only (#651),
+   * and the person keeps theirs on it (#653): on a model of their own, as on
+   * its notebook; on somebody else's, by the model's public identifier. Its
+   * card shows both and the page filters by both, as Notebooks does.
+   */
+  const notebooks = useQuery({ queryKey: queryKeys.notebooks(), queryFn: listNotebooks });
+  const notebookOf = useMemo(() => {
+    const byId = new Map((notebooks.data ?? []).map((notebook) => [notebook.id, notebook]));
+    return new Map(
+      (mine.data ?? []).flatMap((model) => {
+        const notebook = byId.get(model.notebookId);
+        return model.publication && notebook ? [[model.publication.publicId, notebook]] : [];
+      }),
+    );
+  }, [notebooks.data, mine.data]);
+  const personalNotebooks = usePersonalTags();
+  const personalModels = useCommunityTags();
+  const tagsOf = (model: PublicModelDto) => {
+    const notebook = notebookOf.get(model.publicId);
+    return notebook
+      ? { own: notebook.tags, mine: personalNotebooks.get(notebook.id) ?? [] }
+      : { own: model.tags, mine: personalModels.get(model.publicId) ?? [] };
+  };
+  const { filters, match, effective, setFilters } = useTagFilter();
+  const shown =
+    filters.length === 0
+      ? models
+      : models?.filter((model) => {
+          const { own, mine: personal } = tagsOf(model);
+          return answersFilters(filters, own, personal, effective);
+        });
+  const suggestions = filterSuggestions(
+    (models ?? []).flatMap((model) => {
+      const { own, mine: personal } = tagsOf(model);
+      return [...own, ...personal];
+    }),
+    filters,
+    intlLocale(i18n.language),
+  );
+  // The model whose tags are being written, from the ⋯ of its card (#653).
+  const [tagging, setTagging] = useState<PublicModelDto | null>(null);
+  const focusBack = useRef<HTMLElement | null>(null);
+  const taggedNotebook = tagging ? notebookOf.get(tagging.publicId) : undefined;
 
   return (
     <>
@@ -98,45 +159,105 @@ export function CommunityPage() {
         ) : !models || models.length === 0 ? (
           <p className="hint">{t('community.nothing')}</p>
         ) : (
-          <div className="shelf-grid">
-            {models.map((model, index) => {
-              const own = published.has(model.publicId);
-              const to = communityModelAddress(model.publicId);
-              return (
-                <ShelfCard
-                  key={model.publicId}
-                  seed={model.publicId}
-                  strip={index % 2 === 0 ? 'blue' : 'orange'}
-                  name={model.name}
-                  description={model.objective}
-                  byline={t('community.by', { author: model.author })}
-                  meta={t('community.cardMeta', {
-                    language: model.language,
-                    date: day(model.updatedAt),
-                  })}
-                  to={to}
-                  openLabel={t('models.open')}
-                  corner={
-                    <ShelfCorner
-                      title={model.name}
-                      mark={
-                        <OwnershipMark
-                          ownership={own ? 'own' : 'community'}
-                          owner={model.author}
-                          kind="community"
-                        />
-                      }
-                    >
-                      {/* A notebook is created from it in New notebook, the one way (#435). */}
-                      {null}
-                    </ShelfCorner>
-                  }
+          <>
+            <ShelfControls
+              page="community"
+              choice={choice}
+              onChange={setChoice}
+              filter={
+                <TagFilter
+                  filters={filters}
+                  suggestions={suggestions}
+                  onChange={(next) => setFilters(next)}
+                  match={match}
+                  onMatch={(next) => setFilters(filters, next)}
                 />
-              );
-            })}
-          </div>
+              }
+            />
+            {shown?.length === 0 ? (
+              <p className="hint home-empty">
+                {t(effective === 'any' ? 'tags.noModelMatchAny' : 'tags.noModelMatch', {
+                  tags: filters.join(', '),
+                })}
+              </p>
+            ) : null}
+            <div className={choice.view === 'list' ? 'shelf-grid is-list' : 'shelf-grid'}>
+              {(shown ?? []).map((model, index) => {
+                const own = published.has(model.publicId);
+                const to = communityModelAddress(model.publicId);
+                return (
+                  <ShelfCard
+                    key={model.publicId}
+                    seed={model.publicId}
+                    strip={index % 2 === 0 ? 'blue' : 'orange'}
+                    name={model.name}
+                    description={model.objective}
+                    byline={t('community.by', { author: model.author })}
+                    meta={t('community.cardMeta', {
+                      language: model.language,
+                      date: day(model.updatedAt),
+                    })}
+                    to={to}
+                    openLabel={t('models.open')}
+                    tags={<TagChips own={tagsOf(model).own} personal={tagsOf(model).mine} />}
+                    corner={
+                      <ShelfCorner
+                        title={model.name}
+                        mark={
+                          <OwnershipMark
+                            ownership={own ? 'own' : 'community'}
+                            owner={model.author}
+                            kind="community"
+                          />
+                        }
+                      >
+                        {/* A notebook is created from it in New notebook, the one way
+                            (#435); the ⋯ writes its tags, mine on it (#653). */}
+                        {(close) => (
+                          <MenuItem
+                            onSelect={() => {
+                              close();
+                              focusBack.current =
+                                document.activeElement instanceof HTMLElement
+                                  ? document.activeElement
+                                  : null;
+                              setTagging(model);
+                            }}
+                          >
+                            {t('tags.menu')}
+                          </MenuItem>
+                        )}
+                      </ShelfCorner>
+                    }
+                  />
+                );
+              })}
+            </div>
+          </>
         )}
       </section>
+      {tagging ? (
+        taggedNotebook ? (
+          // A model of mine: the tags of its notebook, which are published, and mine.
+          <TagsDialog
+            open
+            onClose={() => setTagging(null)}
+            notebook={taggedNotebook}
+            administers={taggedNotebook.effectiveRole === 'OWNER'}
+            returnFocus={focusBack}
+          />
+        ) : (
+          // Somebody else's: its tags are its author's; mine are kept on it.
+          <TagsDialog
+            open
+            community
+            onClose={() => setTagging(null)}
+            notebook={{ id: tagging.publicId, name: tagging.name, tags: tagging.tags }}
+            administers={false}
+            returnFocus={focusBack}
+          />
+        )
+      ) : null}
     </>
   );
 }
@@ -311,6 +432,14 @@ function ModelFacts({ model, publicId }: { model: PublicModelDto; publicId: stri
         <dd>{language}</dd>
         <dt>{t('community.licenceName')}</dt>
         <dd>CC0 1.0</dd>
+        {(model.tags ?? []).length > 0 ? (
+          <>
+            <dt>{t('tags.label')}</dt>
+            <dd>
+              <TagChips own={model.tags} />
+            </dd>
+          </>
+        ) : null}
         {model.basedOn ? (
           <>
             <dt>{t('model.basedOn')}</dt>

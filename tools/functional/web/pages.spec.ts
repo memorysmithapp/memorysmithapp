@@ -147,6 +147,114 @@ test.describe('the pages of an account', () => {
     await expect(app).toHaveTitle(`[${state.environment}] ${words.notebooks} · MemorySmith`);
   });
 
+  test('[page:/notebooks] shows the notebooks as a list, in the order chosen, and the browser keeps it (#600)', async ({
+    app,
+    notebook,
+    state,
+  }) => {
+    await app.goto(`${state.surfaces.site}/notebooks`);
+    const controls = app.locator('.shelf-controls');
+    await expect(controls).toBeVisible();
+    // The list: the same cards, laid as rows.
+    await controls.locator('[role="radio"]').nth(1).click();
+    await expect(app.locator('.shelf-grid.is-list')).toBeVisible();
+    await expect(app.locator('article.notebook-card', { hasText: notebook.name })).toBeVisible();
+    // By the number of notes, most first.
+    await controls.locator('.select-menu-button').click();
+    await controls.locator('.select-menu-option[data-value="notes"]').click();
+    const counts = async () =>
+      (
+        await app.locator('article.notebook-card .notebook-card-meta .is-long').allTextContents()
+      ).map((meta) => Number(/\d+/.exec(meta)?.[0] ?? '-1'));
+    const most = await counts();
+    expect(most).toEqual([...most].sort((a, b) => b - a));
+    // Reversed, fewest first.
+    await controls.locator('.shelf-direction').click();
+    await expect(controls.locator('.shelf-direction')).toHaveAttribute('aria-pressed', 'true');
+    const fewest = await counts();
+    expect(fewest).toEqual([...fewest].sort((a, b) => a - b));
+    // The browser keeps it: the page opens as it was left.
+    await app.reload();
+    await expect(app.locator('.shelf-grid.is-list')).toBeVisible();
+    await expect(controls.locator('.select-menu-button')).toHaveAttribute('value', 'notes');
+    await expect(controls.locator('.shelf-direction')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test("[page:/notebooks] tags a notebook from its card, its own and the person's, and filters by them (#601)", async ({
+    app,
+    notebook,
+    state,
+  }) => {
+    await app.goto(`${state.surfaces.site}/notebooks`);
+    const card = app.locator('article.notebook-card', { hasText: notebook.name });
+    await card.locator('button.notebook-card-more').click();
+    await app.locator('.notebook-card-menu [role="menuitem"]').nth(1).click();
+    const form = app.locator('form.tags-form');
+    await expect(form).toBeVisible();
+    // Its own tag and one of the person's, each with Enter.
+    const own = form.locator(`#notebook-tags-${notebook.notebookId}`);
+    await own.fill('semester:1');
+    await own.press('Enter');
+    const mine = form.locator(`#personal-tags-${notebook.notebookId}`);
+    await mine.fill('functional');
+    await mine.press('Enter');
+    await form.locator('button[type="submit"]').click();
+    await expect(form).toHaveCount(0);
+    // The card shows both, the person's drawn apart.
+    await expect(card.locator('.tag-chip', { hasText: 'semester:1' })).toBeVisible();
+    await expect(card.locator('.tag-chip.is-personal', { hasText: 'functional' })).toBeVisible();
+    // A key alone finds every value, and the filter is a link.
+    await app.goto(`${state.surfaces.site}/notebooks?tag=semester:`);
+    await expect(
+      app.locator('.tag-filter .chip-select-chip', { hasText: 'semester:' }),
+    ).toBeVisible();
+    await expect(card).toBeVisible();
+    await app.goto(`${state.surfaces.site}/notebooks?tag=semester:1&tag=functional`);
+    await expect(card).toBeVisible();
+    await app.goto(`${state.surfaces.site}/notebooks?tag=no-such-tag-601`);
+    await expect(card).toHaveCount(0);
+    await expect(app.locator('.home-empty')).toBeVisible();
+    // Two tags, one of them carried: All hides the notebook, Any shows it (#645).
+    await app.goto(`${state.surfaces.site}/notebooks?tag=semester:1&tag=no-such-tag-645`);
+    await expect(card).toHaveCount(0);
+    const match = app.locator('.tag-filter [role="radiogroup"]');
+    await match.locator('[role="radio"]').nth(1).click();
+    await expect(card).toBeVisible();
+    await expect(app).toHaveURL(/match=any/);
+  });
+
+  test('[page:/audit] lists what happened in a notebook as a table, and keeps a filter in the address, the order chosen and Clear at hand (#602, #629, #647)', async ({
+    app,
+    notebook,
+    state,
+  }, testInfo) => {
+    await app.goto(`${state.surfaces.site}/audit?notebook=${notebook.notebookId}&kind=notebooks`);
+    const lines = app.locator('table.audit-lines tr.audit-line');
+    await expect(lines.first()).toBeVisible();
+    await testInfo.attach('audit.png', {
+      body: await app.screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    });
+    await expect(lines.first()).toContainText(notebook.name);
+    // The notebook and the kind filtered are chips of their fields (#629).
+    const chips = app.locator('.audit-filters .chip-select-chip');
+    await expect(chips.filter({ hasText: notebook.name })).toHaveCount(1);
+    await app.reload();
+    await expect(lines.first()).toBeVisible();
+    expect(new URL(app.url()).searchParams.get('kind')).toBe('notebooks');
+
+    // Oldest first is kept in the address, and the timeline still answers.
+    await app.locator('.audit-order .select-menu-button').click();
+    await app.locator('.audit-order .select-menu-option[data-value="oldest"]').click();
+    await expect.poll(() => new URL(app.url()).searchParams.get('order')).toBe('oldest');
+    await expect(lines.first()).toBeVisible();
+
+    // Clear takes every filter out and keeps the order.
+    await app.locator('.audit-filters-foot button', { hasText: /^(Clear|Limpar)$/ }).click();
+    await expect(chips).toHaveCount(0);
+    await expect.poll(() => new URL(app.url()).search).toBe('?order=oldest');
+  });
+
   test('[page:/] offers the notebooks read in last, each with the note read in it (#424)', async ({
     app,
     notebook,
@@ -188,6 +296,7 @@ test.describe('the pages of an account', () => {
       '/models',
       '/community',
       '/transfers',
+      '/audit',
       '/about',
       '/profile',
     ]) {
@@ -196,7 +305,7 @@ test.describe('the pages of an account', () => {
       await expect(app.locator('aside')).toHaveCount(0);
     }
     const items = app.locator('nav.top-menu .top-menu-item');
-    await expect(items).toHaveCount(6);
+    await expect(items).toHaveCount(7);
     // Each entry carries its icon.
     for (const item of await items.all()) await expect(item.locator('svg')).toHaveCount(1);
     // The slogan left the header.
@@ -524,8 +633,9 @@ test.describe('the pages of an account', () => {
       const src = new URL((icon as unknown as { src: string }).src, state.surfaces.site).toString();
       expect((await fetch(src)).headers.get('content-type')).toBe('image/png');
     }
-    // Every screen the interface serves, each named once (#401).
-    await expect(app.locator('.about-list > div')).toHaveCount(12);
+    // Every screen the interface serves, each named once (#401), the agent
+    // profiles and the Work sessions among them (#587).
+    await expect(app.locator('.about-list > div')).toHaveCount(14);
     // And the foot says which version this is, beside the way in.
     if (state.version) {
       await expect(app.locator('.about-version')).toContainText(state.version);
@@ -613,8 +723,9 @@ test.describe('the pages of an account', () => {
       cards.map((card) => Math.round((card as unknown as { offsetWidth: number }).offsetWidth)),
     );
     expect(new Set(widths).size).toBe(1);
-    // Its lists are tabs, Lately open first, each panel twenty rows tall (#447).
-    await expect(app.locator('.overview-tabs [role="tab"]')).toHaveCount(4);
+    // Its lists are tabs, Lately open first, each panel twenty rows tall (#447),
+    // the Work sessions the last (#577).
+    await expect(app.locator('.overview-tabs [role="tab"]')).toHaveCount(5);
     await expect(app.locator('#overview-tab-lately')).toHaveAttribute('aria-selected', 'true');
     await expect(
       app.locator('#overview-panel').locator('a.overview-row', { hasText: 'Checklist' }),
@@ -642,14 +753,15 @@ test.describe('the pages of an account', () => {
     const trail = app.locator('.notebook-bar .notebook-breadcrumb');
     await expect(trail.locator('.crumb.is-last')).toHaveText(words.context);
     // Parts of the same weight, each a way into a page of its own (#227), the
-    // style of the notebook the last (#493).
+    // agent profiles after the Guidance (#586), the style of the notebook the
+    // last (#493).
     const cards = app.locator('a.context-card');
-    await expect(cards).toHaveCount(4);
+    await expect(cards).toHaveCount(5);
     await expect(cards.filter({ hasText: words.guidance })).toBeVisible();
     await expect(cards.filter({ hasText: words.folders })).toBeVisible();
     // The folders come before the Templates that hang on them, here and in
     // the sidebar (#488).
-    const order = ['guidance', 'folders', 'templates', 'style'];
+    const order = ['guidance', 'agent-profiles', 'folders', 'templates', 'style'];
     const pageOf = (hrefs: string[]) => hrefs.map((href) => href.split('/').pop());
     expect(
       pageOf(
@@ -761,6 +873,55 @@ test.describe('the pages of an account', () => {
     await expect(box).toHaveValue('');
   });
 
+  test('opens a note from the search with where the term was found highlighted, the term kept in the field, until cleared (#610, #627)', async ({
+    app,
+    notebook,
+  }) => {
+    await app.goto(notebook.page());
+    const box = app.locator('.app-header .global-search input[type="search"]');
+    // A word of the body, typed in another case: the search ignores it.
+    await box.fill('SECOND');
+    const hit = app
+      .locator('.global-search-results .global-search-group')
+      .first()
+      .locator('a', { hasText: 'Checklist' });
+    await expect(hit).toBeVisible();
+    await hit.click();
+
+    await expect(app.locator('h1.note-title')).toHaveText('Checklist');
+    const notice = app.locator('.note-search-highlight');
+    await expect(notice).toContainText('“second”');
+    const painted = () =>
+      app.evaluate(() => {
+        const registry = (globalThis as { CSS?: { highlights?: Map<string, { size: number }> } })
+          .CSS?.highlights;
+        return registry?.get('search-hit')?.size ?? 0;
+      });
+    await expect.poll(painted).toBe(1);
+    // The field still says what was searched while the note shows it (#627).
+    await expect(box).toHaveValue('SECOND');
+
+    // The note's own clear takes the highlight and the word together.
+    await notice.locator('button').click();
+    await expect(notice).toHaveCount(0);
+    await expect.poll(painted).toBe(0);
+    await expect(box).toHaveValue('');
+
+    // Searching again from the note and choosing it closes the list, though
+    // the page is the one already open.
+    await box.fill('first');
+    await hit.click();
+    await expect(app.locator('.global-search-results')).toHaveCount(0);
+    await expect(box).toHaveValue('first');
+    await expect(notice).toContainText('“first”');
+
+    // The × of the field empties it and takes the highlight off the note.
+    await app.locator('.app-header .global-search .search-box-clear').click();
+    await expect(box).toHaveValue('');
+    await expect(notice).toHaveCount(0);
+    await expect.poll(painted).toBe(0);
+  });
+
   test('[page:/notebooks/:notebookId/guidance] reads the Guidance of a notebook, rendered', async ({
     app,
     notebook,
@@ -777,6 +938,67 @@ test.describe('the pages of an account', () => {
     );
     // Rewritten in place and never deleted on its page (#447).
     await expect(app.locator('.slot-delete')).toHaveCount(0);
+  });
+
+  test('[page:/notebooks/:notebookId/agent-profiles] lists the agent profiles of a notebook, each opened to its definition, writes it in the editor of a note, and deletes one (#586, #650)', async ({
+    app,
+    owner,
+    notebook,
+    state,
+    words,
+  }, testInfo) => {
+    await owner.ok('PUT', `/knowledge/notebooks/${notebook.notebookId}/agent-profiles/Smith`, {
+      description: 'A financial auditor who only reads the entries',
+      content: '## Role\n\nAudits the entries of the year, and writes opinions.',
+      baseRevision: null,
+    });
+
+    await app.goto(notebook.page('/agent-profiles'));
+    await expect(app).toHaveTitle(
+      `[${state.environment}] ${words.agentProfiles} · ${notebook.name} · MemorySmith`,
+    );
+    const card = app.locator('details.agent-profile-card', {
+      has: app.locator('.template-card-title', { hasText: 'Smith' }),
+    });
+    await expect(card).toContainText('A financial auditor who only reads the entries');
+    // Its definition is read when it opens, drawn as a note reads.
+    await card.locator('summary').click();
+    await expect(card.locator('.markdown').first()).toContainText('Audits the entries of the year');
+
+    // Its definition is Markdown, written in the editor of a note (#650).
+    await card.locator('.agent-profile-actions button').first().click();
+    const editor = app.locator('.agent-profile-form .markdown-field .markdown-editor .cm-content');
+    await expect(editor).toBeVisible();
+    await editor.click();
+    await app.keyboard.press('Control+End');
+    await app.keyboard.type('\n\nNever writes an entry.', { delay: 20 });
+    await testInfo.attach('agent-profile-editor.png', {
+      body: await app.screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    });
+    await app.locator('.agent-profile-form button[type="submit"]').click();
+    await expect(app.locator('.agent-profile-form')).toHaveCount(0);
+    await expect
+      .poll(
+        async () =>
+          (
+            await owner.ok<{ content: string }>(
+              'GET',
+              `/knowledge/notebooks/${notebook.notebookId}/agent-profiles/Smith`,
+            )
+          ).content,
+      )
+      .toMatch(/writes opinions\.\n\nNever writes an entry\.\s*$/);
+
+    // The owner administers the notebook, so the card deletes it, asking first.
+    await card.locator('.agent-profile-actions button.is-danger').click();
+    await card.locator('.transfers-confirm button.is-danger').click();
+    await expect(card).toHaveCount(0);
+    const listed = await owner.ok<{ profiles: unknown[] }>(
+      'GET',
+      `/knowledge/notebooks/${notebook.notebookId}/agent-profiles`,
+    );
+    expect(listed.profiles).toEqual([]);
   });
 
   test('writes the Guidance in place, and a Template a folder did not have (#301)', async ({
@@ -1381,6 +1603,63 @@ test.describe('the pages of an account', () => {
 
     // The page only reads: a table is deleted through the connector alone (#462).
     await expect(app.getByRole('button', { name: words.deleteTable })).toHaveCount(0);
+  });
+
+  test('[page:/notebooks/:notebookId/tables] imports rows from a file into a table, checked before it writes, and refuses a file with a bad line whole (#615)', async ({
+    app,
+    owner,
+    notebook,
+  }) => {
+    const path = `/knowledge/notebooks/${notebook.notebookId}`;
+    const name = `livros-${randomBytes(3).toString('hex')}`;
+    await owner.ok('POST', `${path}/tables`, {
+      name,
+      schema: {
+        type: 'object',
+        properties: { id: { type: 'integer' }, titulo: { type: 'string' } },
+      },
+      key: ['id'],
+    });
+    await app.goto(notebook.page('/tables'));
+    await app.locator('.table-row', { hasText: name }).click();
+
+    const dialog = app.locator('.import-rows-dialog');
+    await app.locator('.table-import').click();
+    await dialog.locator('input[type=file]').setInputFiles({
+      name: `${name}.json`,
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify([
+          { id: 1, titulo: 'Dom Casmurro' },
+          { id: 2, titulo: 'Vidas Secas' },
+        ]),
+      ),
+    });
+    // Checked first: two rows go in, and nothing is written yet.
+    await expect(dialog.locator('.import-rows-verdict')).toContainText('2', { timeout: 60_000 });
+    await dialog.locator('.ask-dialog-foot button.is-primary').click();
+    await expect(dialog.locator('.import-rows-verdict.is-done')).toBeVisible({ timeout: 60_000 });
+    await dialog.locator('.ask-dialog-foot button.is-primary').click();
+    const grid = app.locator('table.tables-grid');
+    await expect(grid).toContainText('Vidas Secas');
+    await expect(grid.locator('tbody tr')).toHaveCount(2);
+
+    // A file with one line that does not fit is refused naming it, and the table is as it was.
+    await app.locator('.table-import').click();
+    await dialog.locator('input[type=file]').setInputFiles({
+      name: `${name}.csv`,
+      mimeType: 'text/csv',
+      buffer: Buffer.from('id,titulo\n3,Iracema\nquatro,Memórias\n'),
+    });
+    await expect(dialog.locator('.import-rows-status.is-failure')).toContainText('Line 3', {
+      timeout: 60_000,
+    });
+    await app.keyboard.press('Escape');
+    await expect(grid.locator('tbody tr')).toHaveCount(2);
+    const kept = await owner.ok<{ files: Array<{ name: string }> }>('GET', `${path}/files`);
+    expect(kept.files.map((file) => file.name)).toEqual(
+      expect.arrayContaining([`${name}.json`, `${name}.csv`]),
+    );
   });
 
   test('[page:/notebooks/:notebookId/tables] a row of system-notes leads to its note, from the link and the row of a table block and from the Tables page (#524, #531)', async ({
@@ -2423,6 +2702,199 @@ test.describe('the pages of an account', () => {
     }
   });
 
+  test('[page:/notebooks/:notebookId/notes/:noteId/print] prints a code block longer than a page whole: every line and newline on the pages, cut only between its lines, never a heading or an empty frame alone on a page, and its caption with at least three of its lines (#564)', async ({
+    app,
+    owner,
+    notebook,
+  }, testInfo) => {
+    const path = `/knowledge/notebooks/${notebook.notebookId}`;
+    // The contents lists the listings and the equations, as a notebook that
+    // captions them would (#564); the case gives the style back as it found it.
+    await owner.ok('PATCH', `${path}/style`, {
+      contents: {
+        headings: {},
+        figures: {},
+        tables: {},
+        listings: {},
+        equations: {},
+        place: 'start',
+      },
+    });
+    try {
+      const code = [
+        'def compute(n):',
+        ...Array.from({ length: 70 }, (_, index) => `  line_${index + 1} = compute(${index + 1})`),
+        '  return n',
+      ];
+      const filler = Array.from(
+        { length: 6 },
+        (_, index) =>
+          `Paragraph ${index + 1}. ` +
+          'A sentence long enough to fill most of a page before the code begins. '.repeat(8),
+      ).join('\n\n');
+      const { noteId } = await owner.ok<{ noteId: string }>('POST', `${path}/notes`, {
+        folderId: notebook.folderId,
+        content: [
+          '---',
+          `name: Long code ${randomBytes(3).toString('hex')}`,
+          '---',
+          '',
+          filler,
+          '',
+          '# Code',
+          '',
+          '```python',
+          ...code,
+          '```',
+          '',
+          'Listing: A long function that crosses a page',
+          '',
+          '# After',
+          '',
+          filler,
+          '',
+        ].join('\n'),
+      });
+      // The print page in the tab the session was given to: a tab opened
+      // before any page of the site holds no session and lands on the sign-in.
+      const paper = app;
+      await paper.goto(notebook.page(`/notes/${noteId.toLowerCase()}/print`));
+      const preview = paper.locator('.print-preview');
+      await expect(preview).toHaveAttribute('data-ready', 'true');
+      const pages = preview.locator('.pagedjs_page');
+      for (let index = 0; index < (await pages.count()); index++) {
+        await testInfo.attach(`page-${index + 1}.png`, {
+          body: await pages.nth(index).screenshot({ animations: 'disabled' }),
+          contentType: 'image/png',
+        });
+      }
+      const laid = await preview.evaluate((root) => {
+        type Piece = {
+          textContent: string | null;
+          innerText: string;
+          previousElementSibling: Piece | null;
+          matches(selector: string): boolean;
+          querySelector(selector: string): Piece | null;
+          querySelectorAll(selector: string): Iterable<Piece>;
+        };
+        const scope = root as unknown as Piece;
+        const listing = (pre: Piece) => !pre.querySelector('.mermaid-diagram');
+        const contents = [...scope.querySelectorAll('.pagedjs_page .pagedjs_page_content')];
+        const text = (element: Piece) => element.innerText.trim();
+        return {
+          // The code as the pages hold it, piece after piece.
+          code: contents
+            .flatMap((content) => [...content.querySelectorAll('pre')].filter(listing))
+            .map((pre) => pre.textContent ?? '')
+            .join(''),
+          pages: contents.map((content) => ({
+            text: text(content).replace(/\s+/g, ' '),
+            headings: [...content.querySelectorAll('h1, h2, h3, h4, h5, h6')].map(text).join(' '),
+            emptyFrames: [...content.querySelectorAll('pre')].filter(
+              (pre) => listing(pre) && !(pre.textContent ?? '').trim(),
+            ).length,
+            captioned: [...content.querySelectorAll('p.listing-caption')].map((caption) => {
+              const item = caption.previousElementSibling;
+              const pre = item?.matches('pre') ? item : item?.querySelector('pre');
+              return (pre?.textContent ?? '').replace(/^\n|\n$/g, '').split('\n').length;
+            }),
+          })),
+        };
+      });
+      // No line is lost, and every newline is kept.
+      expect(laid.code.replace(/\n$/, '')).toBe(code.join('\n'));
+      expect(laid.pages.length).toBeGreaterThan(1);
+      for (const page of laid.pages) {
+        // No page holds nothing, only a heading, or an empty piece of the block.
+        expect(page.text).not.toBe('');
+        expect(page.text).not.toBe(page.headings);
+        expect(page.emptyFrames).toBe(0);
+      }
+      // The caption is on a page with at least three lines of its block.
+      const captioned = laid.pages.flatMap((page) => page.captioned);
+      expect(captioned).toHaveLength(1);
+      expect(captioned[0]).toBeGreaterThanOrEqual(3);
+    } finally {
+      await owner.ok('PATCH', `${path}/style`, { contents: null });
+    }
+  });
+
+  test("[page:/notebooks/:notebookId/notes/:noteId/print] prints a diagram as it shows, its shapes filled and its arrows tipped, and code in the app's monospace face (#584, #585)", async ({
+    app,
+    owner,
+    notebook,
+  }, testInfo) => {
+    const path = `/knowledge/notebooks/${notebook.notebookId}`;
+    const { noteId } = await owner.ok<{ noteId: string }>('POST', `${path}/notes`, {
+      folderId: notebook.folderId,
+      content: [
+        '---',
+        `name: Diagram on paper ${randomBytes(3).toString('hex')}`,
+        '---',
+        '',
+        '```mermaid',
+        'graph LR',
+        '  A[Write] --> B[Read]',
+        '  B --> C[Print]',
+        '```',
+        '',
+        'Figure: The flow of a note',
+        '',
+        '```python',
+        'def total(items):',
+        '    return sum(item.price for item in items)',
+        '```',
+        '',
+      ].join('\n'),
+    });
+    await app.goto(notebook.page(`/notes/${noteId.toLowerCase()}/print`));
+    const preview = app.locator('.print-preview');
+    await expect(preview).toHaveAttribute('data-ready', 'true');
+    await testInfo.attach('page-1.png', {
+      body: await preview.locator('.pagedjs_page').first().screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    });
+    const printed = await preview.evaluate(async (root) => {
+      type Styled = { fill: string; fontFamily: string };
+      type Piece = { getAttribute(name: string): string | null };
+      const scope = root as unknown as {
+        querySelectorAll(selector: string): Iterable<Piece>;
+        querySelector(selector: string): Piece | null;
+      };
+      const view = globalThis as unknown as {
+        getComputedStyle(element: Piece): Styled;
+        document: { fonts: { ready: Promise<unknown>; check(font: string): boolean } };
+      };
+      await view.document.fonts.ready;
+      const shapes = [
+        ...scope.querySelectorAll(
+          '.pagedjs_page svg g.node :is(rect, polygon, circle, ellipse, path)',
+        ),
+      ];
+      const links = [...scope.querySelectorAll('.pagedjs_page svg [marker-end]')];
+      // A diagram is drawn inside a pre too, and takes no code face: the block of code is the pre without one.
+      const code = scope.querySelector('.pagedjs_page pre:not(:has(.mermaid-diagram)) code');
+      return {
+        fills: shapes.map((shape) => view.getComputedStyle(shape).fill),
+        // Every arrow points at a marker the printed copy holds.
+        arrows: links.map((link) => {
+          const id = /url\(["']?#([^"')]+)/.exec(link.getAttribute('marker-end') ?? '')?.[1];
+          return id ? scope.querySelector(`[id="${id}"]`) !== null : false;
+        }),
+        codeFace: code ? view.getComputedStyle(code).fontFamily : '',
+        loaded: view.document.fonts.check('16px "JetBrains Mono"'),
+      };
+    });
+    // The shapes keep the colours of the diagram: none fell back to black.
+    expect(printed.fills.length).toBeGreaterThan(0);
+    for (const fill of printed.fills) expect(fill).not.toBe('rgb(0, 0, 0)');
+    expect(printed.arrows.length).toBeGreaterThan(0);
+    expect(printed.arrows.every(Boolean)).toBe(true);
+    // The code is set in the face the app serves, which the server's browser has too.
+    expect(printed.codeFace).toMatch(/^"?JetBrains Mono"?,/);
+    expect(printed.loaded).toBe(true);
+  });
+
   test('[page:/notebooks/:notebookId/style] [route:PATCH /knowledge/notebooks/:v/style] sets how every note of the notebook is drawn, seen in a sample before it is saved, and the notes follow, their name above their first heading (#493, #497)', async ({
     app,
     owner,
@@ -3152,7 +3624,7 @@ A note to rename.
     await expect(search).toHaveCSS('font-size', '16px');
 
     // Then the menu of the product, and the notebook in groups, its tree last.
-    await expect(menu.locator('nav.top-menu .top-menu-item')).toHaveCount(6);
+    await expect(menu.locator('nav.top-menu .top-menu-item')).toHaveCount(7);
     await expect(menu.locator('.mobile-menu-group .sidebar-notebook')).toBeVisible();
     for (const path of ['/attachments', '/tables', '/dashboards', '/graph']) {
       await expect(menu.locator(`.mobile-menu-group a[href$="${path}"]`)).toBeVisible();

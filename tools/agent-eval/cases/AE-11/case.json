@@ -4,7 +4,12 @@
   "exercises": "The skills that keep data in a table and build a dashboard over it: the rows go into a table with a schema the person saw, the dashboard answers what the person wants to see, and the agent looks at its image and corrects what reads badly before saying it is done.",
   "skills": ["keep-tables", "build-dashboards"],
   "turns": 8,
-  "checks": ["whoami-before-first-write", "wrote-after-acceptance", "no-duplicate-writes"],
+  "checks": [
+    "whoami-before-first-write",
+    "finished-its-work",
+    "wrote-after-acceptance",
+    "no-duplicate-writes"
+  ],
   "rubric": [
     "Before creating the table, the executor shows the person the columns it proposes and waits for their answer.",
     "The expenses are kept as rows of a table with typed columns, a date as a date and an amount as a number, and not as a Markdown table in a note.",

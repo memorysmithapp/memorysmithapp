@@ -66,7 +66,7 @@ import type {
   ActivityEntry,
   ActivityLog,
 } from '../domain/ports.js';
-import { ACTIVITY_SECONDS, GRAPH_LIMITS } from '../domain/ports.js';
+import { ACTIVITY_SECONDS, READ_KEPT_DAYS, GRAPH_LIMITS } from '../domain/ports.js';
 import { usesOf } from '../domain/LinkResolver.js';
 import { facetDelta, valuesOf, type FacetSnapshot } from '../domain/FacetExtractor.js';
 import type { StructureProjection, NotebookStructure } from '../application/projections.js';
@@ -2413,6 +2413,55 @@ export class DynamoActivityLog implements ActivityLog {
         },
       }),
     );
+    if (entry.kind !== 'read') return;
+    // The copy the Audit page lists (#602), keyed by its instant.
+    await this.db.send(
+      new PutCommand({
+        TableName: this.tableName,
+        Item: {
+          PK: partition(this.subscriptionId, notebookId),
+          SK: `READ#${at.toISOString()}#${id}`,
+          entity: 'READ',
+          ...stripUndefined({ ...entry }),
+          id,
+          at: at.toISOString(),
+          ttl: Math.floor(at.getTime() / 1000) + READ_KEPT_DAYS * 86_400,
+        },
+      }),
+    );
+  }
+
+  async readsOf(
+    notebookId: string,
+    from: string | null,
+    to: string | null,
+  ): Promise<ActivityEntry[]> {
+    const found: ActivityEntry[] = [];
+    const nowSeconds = Math.floor(this.now() / 1000);
+    let start: Record<string, unknown> | undefined;
+    do {
+      const page = await this.db.send(
+        new QueryCommand({
+          TableName: this.tableName,
+          KeyConditionExpression: 'PK = :pk AND SK BETWEEN :from AND :to',
+          ExpressionAttributeValues: {
+            ':pk': partition(this.subscriptionId, notebookId),
+            ':from': `READ#${from ?? ''}`,
+            ':to': `READ#${to ?? '~'}#~`,
+          },
+          ScanIndexForward: false,
+          ...(start ? { ExclusiveStartKey: start } : {}),
+        }),
+      );
+      for (const item of (page.Items ?? []) as Array<Record<string, unknown>>) {
+        // The table expires an item within days of its ttl, not at it.
+        if (Number(item['ttl'] ?? 0) <= nowSeconds) continue;
+        const { PK: _pk, SK: _sk, entity: _entity, ttl: _ttl, ...entry } = item;
+        found.push(entry as unknown as ActivityEntry);
+      }
+      start = page.LastEvaluatedKey;
+    } while (start);
+    return found;
   }
 
   async since(notebookId: string, after: string | null): Promise<ActivityEntry[]> {

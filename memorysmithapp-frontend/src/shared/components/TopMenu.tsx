@@ -2,7 +2,15 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { identifierOf } from '../api/note-address';
 import { useIsModel } from '../api/is-model';
-import { BookIcon, CopyIcon, GlobeIcon, HomeIcon, InfoIcon, TransfersIcon } from './icons';
+import {
+  BookIcon,
+  CopyIcon,
+  GlobeIcon,
+  HistoryIcon,
+  HomeIcon,
+  InfoIcon,
+  TransfersIcon,
+} from './icons';
 
 /**
  * The menu of the product (#418): the second row of the header, only for it,
@@ -55,6 +63,10 @@ export function TopMenu({ layout = 'row' }: { layout?: 'row' | 'list' }) {
       <NavLink to="/transfers" className="top-menu-item">
         <TransfersIcon />
         {t('nav.transfers')}
+      </NavLink>
+      <NavLink to="/audit" className="top-menu-item">
+        <HistoryIcon />
+        {t('nav.audit')}
       </NavLink>
       <NavLink to="/about" className="top-menu-item">
         <InfoIcon />

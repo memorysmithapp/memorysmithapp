@@ -10,7 +10,8 @@ import { useDocumentTitle } from '../../shared/components/document-title';
 import { ActionWord } from '../../shared/components/ActionWord';
 import { PlusIcon } from '../../shared/components/icons';
 import { intlLocale } from '../../i18n/intl-locale';
-import { byName } from '../dashboard/catalogue';
+import { orderShelf, ulidTime } from '../../shared/lib/shelf-order';
+import { ShelfControls, useShelfChoice } from '../../shared/components/ShelfControls';
 import { NewModelDialog } from './NewNotebookDialog';
 import { NotebookActions, type CardParts } from '../dashboard/NotebookActions';
 import { TransferDialogs } from '../portability/StartTransfer';
@@ -21,6 +22,10 @@ import { PageHeading } from '../../shared/components/PageHeading';
 import { ShelfCard, formatDay } from '../dashboard/NotebookCard';
 import { ShelfSkeleton } from '../../shared/components/skeletons';
 import { Button } from '../../shared/components/Button';
+import { TagChips } from '../tags/TagChips';
+import { TagFilter } from '../tags/TagFilter';
+import { answersFilters, filterSuggestions, usePersonalTags } from '../tags/tags';
+import { useTagFilter } from '../tags/use-tag-filter';
 
 /**
  * The notebook models a person reads, in one place (#418, RN-PRT-084): theirs,
@@ -44,9 +49,51 @@ export function ModelsPage() {
   );
   const query = useQuery({ queryKey: queryKeys.models(), queryFn: listModels });
   const state = queryState(query);
+  // Cards or a list, in the order the person chose, as the browser keeps it (#600).
+  const [choice, setChoice] = useShelfChoice('models');
   const models = useMemo(
-    () => (query.data ? byName(query.data, locale) : undefined),
-    [query.data, locale],
+    () =>
+      query.data
+        ? orderShelf(
+            query.data,
+            (model) => ({
+              name: model.name,
+              updatedAt: model.updatedAt,
+              // A model of mine is a notebook of mine, which counts its notes;
+              // one shared as a model answers none, and goes last.
+              noteCount: notebooksById.get(model.notebookId)?.noteCount ?? null,
+              createdAt: ulidTime(model.notebookId),
+            }),
+            choice.order,
+            choice.reversed,
+            locale,
+          )
+        : undefined,
+    [query.data, notebooksById, choice.order, choice.reversed, locale],
+  );
+  // A model of mine is a notebook of mine, and carries its tags and the
+  // person's, which its card shows and the shelf filters by, as Notebooks
+  // does (#648); one shared as a model carries none.
+  const personal = usePersonalTags();
+  const tagsOf = (notebookId: string) => ({
+    own: notebooksById.get(notebookId)?.tags ?? [],
+    mine: personal.get(notebookId) ?? [],
+  });
+  const { filters, match, effective, setFilters } = useTagFilter();
+  const shown =
+    filters.length === 0
+      ? models
+      : models?.filter((model) => {
+          const { own, mine } = tagsOf(model.notebookId);
+          return answersFilters(filters, own, mine, effective);
+        });
+  const suggestions = filterSuggestions(
+    (models ?? []).flatMap((model) => {
+      const { own, mine } = tagsOf(model.notebookId);
+      return [...own, ...mine];
+    }),
+    filters,
+    locale,
   );
   // Which of my models I shared with somebody, which their mark says (#256).
   const mine = (models ?? []).some((model) => model.sharedBy === null);
@@ -82,8 +129,31 @@ export function ModelsPage() {
       {state === 'pending' ? <ShelfSkeleton /> : null}
       {models?.length === 0 ? <p className="hint">{t('models.empty')}</p> : null}
       {models && models.length > 0 ? (
-        <div className="shelf-grid">
-          {models.map((model, index) => {
+        <ShelfControls
+          page="models"
+          choice={choice}
+          onChange={setChoice}
+          filter={
+            <TagFilter
+              filters={filters}
+              suggestions={suggestions}
+              onChange={(next) => setFilters(next)}
+              match={match}
+              onMatch={(next) => setFilters(filters, next)}
+            />
+          }
+        />
+      ) : null}
+      {models && models.length > 0 && shown?.length === 0 ? (
+        <p className="hint home-empty">
+          {t(effective === 'any' ? 'tags.noModelMatchAny' : 'tags.noModelMatch', {
+            tags: filters.join(', '),
+          })}
+        </p>
+      ) : null}
+      {shown && shown.length > 0 ? (
+        <div className={choice.view === 'list' ? 'shelf-grid is-list' : 'shelf-grid'}>
+          {shown.map((model, index) => {
             const parameters = t('models.parameters', { count: model.parameters.length });
             const own = model.sharedBy === null;
             const strip = index % 2 === 0 ? 'blue' : 'orange';
@@ -113,6 +183,14 @@ export function ModelsPage() {
                 to={own ? notebookAddress(model.notebookId) : sharedModelAddress(model.notebookId)}
                 openLabel={t('models.open')}
                 corner={parts.corner}
+                tags={
+                  own ? (
+                    <TagChips
+                      own={tagsOf(model.notebookId).own}
+                      personal={tagsOf(model.notebookId).mine}
+                    />
+                  ) : undefined
+                }
               >
                 {parts.children}
               </ShelfCard>

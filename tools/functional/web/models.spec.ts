@@ -209,7 +209,7 @@ test.describe('notebook models', () => {
         /^\/notebooks\/[0-9a-z]{26}$/,
       );
       await mine.first().locator('button.notebook-card-more').click();
-      await expect(app.getByRole('menuitem')).toHaveCount(3);
+      await expect(app.getByRole('menuitem')).toHaveCount(4);
       await app.keyboard.press('Escape');
     }
     await testInfo.attach('models.png', {
@@ -286,8 +286,9 @@ test.describe('notebook models', () => {
     // Its Context lists what it declares as a model, first of its parts (#422);
     // the Context is a page of its own, under the overview (#417).
     await app.locator('aside#notebook-sidebar a.nav-row[href$="/context"]').click();
-    // The model, the Guidance, the folders, the Templates and the style (#493).
-    await expect(app.locator('a.context-card')).toHaveCount(5);
+    // The model, the Guidance, the agent profiles (#586), the folders, the
+    // Templates and the style (#493).
+    await expect(app.locator('a.context-card')).toHaveCount(6);
     await expect(app.locator('a.context-card').first()).toHaveAttribute('href', /\/model$/);
     await app.goto(modelPage);
 
@@ -384,6 +385,34 @@ test.describe('notebook models', () => {
     const model = listed.find((each) => each.name === modelName);
     expect(model).toBeDefined();
     if (model) await owner.ok('DELETE', `/knowledge/notebooks/${model.notebookId}`);
+  });
+
+  test("[page:/models] shows a model's tags on its card and filters the models by them, all or any (#648)", async ({
+    app,
+    notebook,
+    owner,
+    state,
+  }, testInfo) => {
+    await owner.ok('PUT', `/portability/models/${notebook.notebookId}`, {
+      objective: 'Keep the findings of one review',
+    });
+    await owner.ok('PUT', `/knowledge/notebooks/${notebook.notebookId}/tags`, {
+      tags: ['semester:1'],
+    });
+    const card = app.locator('article.notebook-card', { hasText: notebook.name });
+    await app.goto(`${state.surfaces.site}/models?tag=semester:1`);
+    await expect(card.locator('.tag-chip', { hasText: 'semester:1' })).toBeVisible({
+      timeout: 30_000,
+    });
+    await testInfo.attach('models-tags.png', {
+      body: await app.screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    });
+    await app.goto(`${state.surfaces.site}/models?tag=semester:1&tag=no-such-tag-648`);
+    await expect(card).toHaveCount(0);
+    await expect(app.locator('.shelf-page .home-empty')).toBeVisible();
+    await app.goto(`${state.surfaces.site}/models?tag=semester:1&tag=no-such-tag-648&match=any`);
+    await expect(card).toBeVisible();
   });
 
   test('[page:/notebooks/:notebookId/model/versions/:version] draws a yes-or-no parameter as a box beside its name in New notebook from a model, with Cancel and Create in its footer before and after choosing, and the old address of a version opens the model (#411, #431, #435)', async ({
@@ -710,6 +739,10 @@ test.describe('notebook models', () => {
     const words = COMMUNITY_WORDS[appLocale];
     const model = `/portability/models/${notebook.notebookId}`;
     await owner.ok('PUT', model, { objective: `Keep the findings of ${notebook.name}` });
+    // Its own tag goes with it to the Community (#651).
+    await owner.ok('PUT', `/knowledge/notebooks/${notebook.notebookId}/tags`, {
+      tags: ['case:651'],
+    });
     const profile = await owner.ok<{ name: string; email: string }>('GET', '/access/profile');
     if (!profile.name.trim() || profile.name === profile.email) {
       await owner.ok('PUT', '/access/profile', { name: 'Functional Owner', avatar: 'initials' });
@@ -760,8 +793,25 @@ test.describe('notebook models', () => {
       await expect(card.locator('.ownership-mark[data-ownership="own"]')).toBeVisible({
         timeout: 90_000,
       });
-      // A notebook is created from it in New notebook, so its card has no ⋯ (#435).
-      await expect(card.locator('button.notebook-card-more')).toHaveCount(0);
+      // A notebook is created from it in New notebook (#435); its ⋯ writes
+      // its tags, which on a model of mine are its notebook's (#653).
+      await card.locator('button.notebook-card-more').click();
+      await app.locator('.notebook-card-menu [role="menuitem"]').first().click();
+      const form = app.locator('form.tags-form');
+      await expect(form.locator(`#notebook-tags-${notebook.notebookId}`)).toBeVisible();
+      await expect(form.locator(`#personal-tags-${notebook.notebookId}`)).toBeVisible();
+      await app.keyboard.press('Escape');
+      await expect(form).toHaveCount(0);
+      // Its tag shows on its card, and the page filters by it (#651).
+      await expect(card.locator('.tag-chip', { hasText: 'case:651' })).toBeVisible();
+      await app.goto(`${state.surfaces.site}/community?tag=case:651&tag=no-such-tag-651`);
+      await expect(card).toHaveCount(0);
+      await app.goto(`${state.surfaces.site}/community?tag=case:651`);
+      await expect(card).toBeVisible({ timeout: 90_000 });
+      await testInfo.attach('community-tags.png', {
+        body: await app.screenshot({ animations: 'disabled' }),
+        contentType: 'image/png',
+      });
       // And the search of the header finds it among the community models.
       const field = app.locator('.app-header .global-search input[type="search"]');
       await field.fill(notebook.name);

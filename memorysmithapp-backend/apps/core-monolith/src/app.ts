@@ -13,8 +13,14 @@
 
 import { Hono, type Context, type Next } from 'hono';
 import { etag } from 'hono/etag';
-import { type DomainError, httpStatusFor } from '@memorysmithapp/kernel';
-import { DEPLOYMENT_HEADERS, type Deployment, type HealthDto } from '@memorysmithapp/contracts';
+import { DomainError, httpStatusFor, ok } from '@memorysmithapp/kernel';
+import {
+  DEPLOYMENT_HEADERS,
+  type Deployment,
+  type HealthDto,
+  WORK_PROFILE_HEADER,
+  WORK_SESSION_HEADER,
+} from '@memorysmithapp/contracts';
 import { authenticate, type TokenVerifier } from '@memorysmithapp/svc-access/adapters/auth';
 import {
   createAccessRoutes,
@@ -32,6 +38,7 @@ import {
   createAuditRoutes,
   type AuditRequest,
   type AuditUseCases,
+  type TimelineSource,
 } from '@memorysmithapp/svc-audit/adapters/http';
 import {
   createDiscoveryRoutes,
@@ -51,6 +58,7 @@ import {
 } from '@memorysmithapp/svc-portability/adapters/catalog-http';
 import { annotate, type Channel, webClientOf } from '@memorysmithapp/observability';
 import { operationErrorHandler, operationLog } from '@memorysmithapp/observability/hono';
+import { connectorRouteOf, targetsOf, WRITE_METHODS } from './work-gate.js';
 
 export interface AppDependencies {
   /** The environment, the version and the commit this function was deployed as (23.3). */
@@ -78,6 +86,18 @@ export interface AppDependencies {
    * notebooks it does not own, so the decision comes from whoever does.
    */
   readonly canReadNotebook: (request: KnowledgeRequest, notebookId: string) => Promise<boolean>;
+  /** The notebooks of the Audit page of this person, each read under its own subscription (#602). */
+  readonly timelineSourcesFor?: (request: KnowledgeRequest) => Promise<TimelineSource[]>;
+  /**
+   * Whether the Work session a connector's write names is this person's and
+   * open (#577). Only then is it recorded in the write's authorship.
+   */
+  readonly holdsWorkSession: (
+    request: KnowledgeRequest,
+    sessionId: string,
+    /** The agent profile the connector says the write was made as (#586). */
+    profile: string | null,
+  ) => Promise<{ readonly profile: string | null } | null>;
   /**
    * Whether a notebook still holds a note, live. Audit asks it before answering
    * anything about a note, and only Knowledge can answer: a deleted folder
@@ -138,19 +158,86 @@ function fail(c: Context, error: DomainError): Response {
 }
 
 /**
+ * Whether a token was issued to the app client of the connector proxy, so an
+ * agent holds it, whoever sends it: the same question `ResolveAuthorship` asks
+ * before it looks the connector up.
+ */
+function isConnectorToken(deps: AppDependencies, session: AccessRequest): boolean {
+  return (
+    deps.connectorClientId !== undefined && session.credential.clientId === deps.connectorClientId
+  );
+}
+
+/**
  * Who a request is, told to its log line as soon as it is known: identifiers
  * only, never a name or an address.
  */
 function annotateCaller(deps: AppDependencies, session: AccessRequest): void {
-  const channel: Channel =
-    deps.connectorClientId !== undefined && session.credential.clientId === deps.connectorClientId
-      ? 'mcp'
-      : 'web';
+  const channel: Channel = isConnectorToken(deps, session) ? 'mcp' : 'web';
   annotate({
     userId: session.profile.userId.value,
     channel,
     ...(session.context ? { subscriptionId: session.context.subscriptionId.value } : {}),
   });
+}
+
+/** The methods that only read; every other one may change something. */
+const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/** The routes of the platform's administrators (RN-SUB-016). */
+const PLATFORM_PATH = /^\/access\/platform(?:\/|$)/;
+
+/**
+ * Why a request of the account made with a connector's token may not run, or
+ * null when it may (#646, RN-AGT-086). An assistant never acts on the account,
+ * whatever its Work session: every write under `/access` is the person's, in
+ * the interface. Reading stays open, since the connector reads its identity
+ * and the notebooks shared with the person, and the routes of the platform
+ * answer a connector as they answer anybody who is not its administrator.
+ */
+function accountRefusal(method: string, path: string): DomainError | null {
+  if (PLATFORM_PATH.test(path)) return DomainError.forbidden('Not found');
+  if (READ_METHODS.has(method)) return null;
+  return DomainError.preconditionFailed(
+    'This changes the account, which an agent never does, whatever its Work session: the ' +
+      'person makes it in MemorySmith. Nothing was done.',
+    { reason: 'account' },
+  );
+}
+
+/**
+ * Why a connector's write may not run, or null when it may (#623): its route,
+ * from the map of every route that writes, checked against the Work session
+ * the write names. A route that only reads passes; one the map does not list,
+ * or one no kind of work releases, is refused whatever the session.
+ */
+async function connectorWriteRefusal(
+  c: Context,
+  deps: AppDependencies,
+  request: KnowledgeRequest,
+  sessionId: string | null,
+): Promise<DomainError | null> {
+  const reached = connectorRouteOf(c.req.method, c.req.path);
+  if (reached?.route.gate === 'read') return null;
+  const route = reached?.route.gate === 'write' ? reached.route : null;
+  let body: Record<string, unknown> | null = null;
+  if (route?.body) {
+    // Read once here and kept by the request, so the route reads it again.
+    const parsed: unknown = await c.req.json().catch(() => null);
+    body =
+      typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null;
+  }
+  const targets = route && reached ? targetsOf(route, reached.params, body) : [{ notebook: null }];
+  const gate = deps.knowledgeUseCases.checkWorkWrite(request);
+  for (const target of targets) {
+    const checked = await gate.execute({
+      ctx: request.ctx,
+      sessionId,
+      write: { tools: route?.tools ?? [], ...target },
+    });
+    if (!checked.ok) return checked.error;
+  }
+  return null;
 }
 
 export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }> {
@@ -241,6 +328,14 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
     const session = await authenticate(deps.verifier, c.req.header('authorization'));
     if (!session.ok) return fail(c, session.error);
     annotateCaller(deps, session.value);
+    // A connector's token acts on no account (#646): a write here is refused
+    // whatever its session, and the platform is not there for it even when
+    // its person administers it. The binding of the proxy never reaches this
+    // point: it is answered above, carrying no session of its own.
+    if (isConnectorToken(deps, session.value)) {
+      const refused = accountRefusal(c.req.method, c.req.path);
+      if (refused) return fail(c, refused);
+    }
     // Each load of the web app asks for its session once: its line says which
     // browser opened it, as a family, so a person asked to sign in again can
     // be told apart from one moving between browsers (#526).
@@ -265,8 +360,52 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
       annotateCaller(deps, session.value);
       c.set('access', session.value);
 
-      const resolved = await deps.resolveContext(session.value);
-      if (!resolved.ok) return fail(c, resolved.error);
+      const found = await deps.resolveContext(session.value);
+      if (!found.ok) return fail(c, found.error);
+      // A connector's write names the Work session it was made in (#577): the
+      // session must be this person's and open, and it is then recorded in the
+      // write's authorship, which the audit trail keeps (RN-KNW-104). The
+      // routes of the sessions themselves take none.
+      const named = c.req.header(WORK_SESSION_HEADER)?.trim();
+      let resolved = found;
+      if (
+        named &&
+        !c.req.path.startsWith('/knowledge/work-sessions') &&
+        found.value.authorship.ok &&
+        found.value.authorship.value.agent
+      ) {
+        // The agent profile beside it (#586) is recorded only as an intent of
+        // that session declared it: a name no intent works as records none.
+        const held = await deps.holdsWorkSession(
+          found.value,
+          named,
+          c.req.header(WORK_PROFILE_HEADER)?.trim() || null,
+        );
+        if (!held) {
+          return fail(c, DomainError.notFound('Work session not found'));
+        }
+        resolved = {
+          ok: true,
+          value: {
+            ...found.value,
+            authorship: ok(
+              found.value.authorship.value.inWorkSession(named.toUpperCase(), held.profile),
+            ),
+          },
+        };
+      }
+      // And the write itself is checked against that session's plan (#623,
+      // RN-KNW-101), whatever client sent it: the connector asked the same
+      // question before it called, and a client calling the API directly is
+      // held to the same answer. The interface's writes carry no agent.
+      if (
+        WRITE_METHODS.has(c.req.method) &&
+        found.value.authorship.ok &&
+        found.value.authorship.value.agent
+      ) {
+        const refused = await connectorWriteRefusal(c, deps, found.value, named || null);
+        if (refused) return fail(c, refused);
+      }
       // The connector the proxy bound this token to, by the name it gave itself.
       const authorship = resolved.value.authorship;
       if (authorship.ok && authorship.value.agent) {
@@ -291,6 +430,8 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
         holdsNote: async (notebookId: string, noteId: string) =>
           (await canRead(notebookId)) &&
           (await deps.notebookHoldsNote(request, notebookId, noteId)),
+        timelineSources: async () =>
+          deps.timelineSourcesFor ? deps.timelineSourcesFor(request) : [],
       });
       c.set('discovery', {
         subscription: request.subscription,
@@ -304,6 +445,8 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
             ? {
                 userId: authorship.value.user.value,
                 client: authorship.value.agent.clientName,
+                session: authorship.value.workSession,
+                profile: authorship.value.agentProfile,
               }
             : null,
       });

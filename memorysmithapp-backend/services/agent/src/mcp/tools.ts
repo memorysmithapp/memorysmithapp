@@ -23,11 +23,37 @@ import {
   type NoteOrder,
   notebookStyleOf,
   notebookStylePatchSchema,
+  readTagFilter,
+  TAG_LIMIT,
+  TAG_MAX_LENGTH,
+  readTags,
+  tagsMatchAll,
   type NotebookStyle,
   type NotebookStylePatch,
+  type WorkIntentRequest,
+  type WorkSessionDto,
 } from '@memorysmithapp/contracts';
 import type { DashboardCross } from './gateway.js';
-import { argumentsOf, CATALOG_VERSION, TOOL_CATALOG, toolSignature } from './catalog.js';
+import {
+  argumentsOf,
+  CATALOG_VERSION,
+  SESSION_WRITES,
+  TOOL_CATALOG,
+  toolSignature,
+  WORK_SESSION_TOOLS,
+} from './catalog.js';
+import {
+  createdNotebookOf,
+  finishAnswer,
+  gateRefusal,
+  planAnswer,
+  profileBlock,
+  profileToRead,
+  SESSION_READS,
+  sessionRequired,
+  withProfileRead,
+  workCallOf,
+} from './work.js';
 import { refreshSteps } from './refresh.js';
 import { PRODUCTION_DEFAULT } from './environment.js';
 import { whoAmI } from './whoami.js';
@@ -38,6 +64,7 @@ import {
   type AccessGateway,
   type AgentCaller,
   type AuditGateway,
+  type WorkGateway,
   type DiscoveryGateway,
   type HistoryEntry,
   type KnowledgeGateway,
@@ -83,6 +110,8 @@ export interface Gateways {
   readonly knowledge: KnowledgeGateway;
   readonly discovery: DiscoveryGateway;
   readonly audit: AuditGateway;
+  /** The Work sessions every write runs in (#577). */
+  readonly work: WorkGateway;
 }
 
 function text(value: string, isError = false): ToolResult {
@@ -143,6 +172,21 @@ function canonicalIdentifiers(
   return canonical;
 }
 
+/** An intent of a Work session, from the arguments of begin_work and add_intent. */
+function intentOf(args: Record<string, unknown>): WorkIntentRequest {
+  const notebooks = Array.isArray(args['notebooks'])
+    ? args['notebooks'].filter((each): each is string => typeof each === 'string')
+    : [];
+  return {
+    kind: String(args['kind'] ?? '') as WorkIntentRequest['kind'],
+    description: String(args['description'] ?? ''),
+    notebooks,
+    ...(typeof args['profile'] === 'string' && args['profile'].trim()
+      ? { profile: args['profile'].trim() }
+      : {}),
+  };
+}
+
 /** The language a preview is drawn in, when the call names one (#374). */
 function localeOf(args: Record<string, unknown>): 'en_US' | 'pt_BR' | null {
   const locale = args['locale'];
@@ -166,6 +210,32 @@ function requireString(args: Record<string, unknown>, name: string, tool: string
     });
   }
   return value;
+}
+
+/**
+ * The tags list_notebooks (#601) and search_community_models (#651) filter
+ * by: none when not given, refused when one is no tag.
+ */
+function tagFilterArgument(args: Record<string, unknown>, tool: string): string[] {
+  const value = args['tags'];
+  if (value === undefined || value === null) return [];
+  const written = typeof value === 'string' ? [value] : value;
+  if (!Array.isArray(written) || written.some((each) => typeof each !== 'string')) {
+    throw new GatewayError('VALIDATION', `${tool} takes tags as a list of strings.`, {
+      tags: value,
+    });
+  }
+  return (written as string[]).map((each) => {
+    const filter = readTagFilter(each);
+    if (filter === null) {
+      throw new GatewayError(
+        'VALIDATION',
+        `"${each}" is no tag: a tag is a word or key:value, or a key and a colon alone.`,
+        { tag: each },
+      );
+    }
+    return filter;
+  });
 }
 
 /** How a folder orders its notes: one of the two, or a refusal saying which they are. */
@@ -722,7 +792,8 @@ export function styleSection(style: NotebookStyle): string {
     }; a note's own \`properties\` block wins over it`,
     `- Contents: ${
       style.contents === null
-        ? "none, only a note's own `contents` block draws one"
+        ? "none, only a note's own `contents` block draws one; set_style can give every note one " +
+          'listing its headings, figures, tables, listings, equations or attachments'
         : `\`${JSON.stringify(style.contents)}\`, for every note that writes no \`contents\` block`
     }${style.contentsPages ? '; printed, each list of a contents opens a page, and so does the text after it' : ''}`,
     `- Printed: ${style.orientation}, tables ${style.printTables === 'appendices' ? `as appendices at the end (${appendix})` : style.printTables === 'shrink' ? 'shrunk to the page' : 'wrapping their text'}`,
@@ -869,8 +940,12 @@ const CHECK_NOTICES_PARALLEL = 10;
  * named IS the one the first call wrote (RN-AGT-024).
  */
 function nameTakenAnswer(error: GatewayError, tool: string): string | null {
-  const details = error.details as { code?: string; noteId?: string; name?: string } | undefined;
-  if (details?.code !== 'ALREADY_EXISTS' || !details.noteId) return null;
+  const details = error.details as
+    | { code?: string; noteId?: string; name?: string; notebookId?: string; slug?: string }
+    | undefined;
+  if (details?.code !== 'ALREADY_EXISTS') return null;
+  if (details.notebookId) return notebookNameTakenAnswer(details.notebookId, details.slug, tool);
+  if (!details.noteId) return null;
   // A move carries the name it already has: there is no retry to recognise,
   // only two notes of one name, of which one has to change or stay (RN-AGT-049).
   if (tool === 'move_note') {
@@ -891,6 +966,37 @@ function nameTakenAnswer(error: GatewayError, tool: string): string | null {
   );
 }
 
+/**
+ * The refusal of a notebook name another notebook of the subscription already
+ * holds by its address (#589, RN-AGT-030), as the catalog promises it: which
+ * notebook holds it, and what to do next. For create_notebook it is also what
+ * a retry after a lost answer receives, and there the notebook named IS the
+ * one the first call created.
+ */
+function notebookNameTakenAnswer(
+  notebookId: string,
+  slug: string | undefined,
+  tool: string,
+): string {
+  const taken =
+    `ALREADY_EXISTS: the notebook ${notebookId} already holds this name` +
+    `${slug ? ` (address "${slug}")` : ''}, and a subscription holds one notebook of each address.`;
+  if (tool === 'update_notebook') {
+    return (
+      `${taken} Nothing was renamed. Choose another name, or tell the person that the name ` +
+      'is taken by that notebook.'
+    );
+  }
+  if (tool === 'create_notebook') {
+    return (
+      `${taken} No notebook was created. If that notebook is the one you meant, as it is when ` +
+      'a call retried after its answer was lost lands here, read it with get_notebook_context ' +
+      'and work in it. Otherwise choose another name.'
+    );
+  }
+  return `${taken} No notebook was created. Choose another name for the new one.`;
+}
+
 export class McpToolAdapter {
   constructor(
     private readonly gateways: Gateways,
@@ -904,13 +1010,30 @@ export class McpToolAdapter {
     args: Record<string, unknown>,
     caller: AgentCaller,
   ): Promise<ToolResult> {
+    // A write with no session is told what one is before anything else: a
+    // client that kept an older list never showed the agent the argument.
+    if (SESSION_WRITES.has(name) && (typeof args['session'] !== 'string' || !args['session'])) {
+      return text(sessionRequired(name), true);
+    }
     const outOfCatalogue = this.outOfCatalogue(name, args);
     if (outOfCatalogue) return text(await this.staleList(outOfCatalogue, caller), true);
     try {
-      const canonical = canonicalIdentifiers(args, name);
-      return await this.recorded(name, canonical, caller, () =>
+      const { session, ...rest } = args;
+      const canonical = canonicalIdentifiers(
+        // The session's own tools take it as their subject.
+        (WORK_SESSION_TOOLS as readonly string[]).includes(name) ? args : rest,
+        name,
+      );
+      if (SESSION_WRITES.has(name)) {
+        return await this.inSession(name, canonical, String(session), caller);
+      }
+      const result = await this.recorded(name, canonical, caller, () =>
         this.dispatch(name, canonical, caller),
       );
+      if (typeof session === 'string' && session && SESSION_READS.includes(name)) {
+        return await this.readInSession(name, canonical, session, caller, result);
+      }
+      return result;
     } catch (error) {
       if (error instanceof GatewayError) {
         const taken = nameTakenAnswer(error, name);
@@ -920,6 +1043,115 @@ export class McpToolAdapter {
         return text(`${error.code}: ${error.message}${details}`, true);
       }
       throw error;
+    }
+  }
+
+  /**
+   * A write in its Work session (#577, RN-KNW-101): checked against the plan
+   * before it runs, run with the session forwarded so the trail records it
+   * (RN-KNW-104), and its step recorded once it succeeded. A step that fails
+   * to record never fails the write: the write happened, and the session
+   * would only show the step as still open.
+   */
+  private async inSession(
+    name: string,
+    args: Record<string, unknown>,
+    session: string,
+    caller: AgentCaller,
+  ): Promise<ToolResult> {
+    const work = this.gateways.work;
+    let profile: string | null;
+    try {
+      const checked = await work.record(caller, session, workCallOf('check', name, args));
+      profile = checked.profile ?? null;
+    } catch (error) {
+      if (error instanceof GatewayError) {
+        return text(gateRefusal(error.code, error.message, error.details, session, name), true);
+      }
+      throw error;
+    }
+    // The agent profile of the intent the gate matched rides beside the
+    // session, so the trail records the write as made by it (#586, RN-KNW-107).
+    const inside: AgentCaller = {
+      ...caller,
+      workSession: session,
+      ...(profile ? { agentProfile: profile } : {}),
+    };
+    const result = await this.recorded(name, args, inside, () => this.dispatch(name, args, inside));
+    if (!result.isError) {
+      const created = createdNotebookOf(name, answerOf(result));
+      await work
+        .record(caller, session, workCallOf('done', name, args, created))
+        .catch(() => undefined);
+    }
+    return result;
+  }
+
+  /**
+   * The answer of begin_work and add_intent (#586, RN-AGT-082): the plan, and
+   * the definition of the agent profile each new intent works as, read for the
+   * session so the answer carries it as the system prompt of that work. A
+   * profile that cannot be read leaves its read in the plan, for the agent.
+   */
+  private async plan(session: WorkSessionDto, from: number, caller: AgentCaller): Promise<string> {
+    let current = session;
+    const blocks: string[] = [];
+    for (let index = from; index < session.intents.length; index++) {
+      const wanted = profileToRead(current, index);
+      if (!wanted) continue;
+      try {
+        const profile = await this.gateways.knowledge.agentProfile(
+          caller,
+          wanted.notebook,
+          wanted.name,
+        );
+        await this.gateways.work.record(
+          caller,
+          session.sessionId,
+          workCallOf('read', 'get_agent_profile', {
+            notebook: wanted.notebook,
+            name: profile.name,
+          }),
+        );
+        current = withProfileRead(current, index);
+        blocks.push(profileBlock(profile.name, wanted.notebook, profile.content).join('\n'));
+      } catch (error) {
+        if (!(error instanceof GatewayError)) throw error;
+      }
+    }
+    return planAnswer(current, this.uploadsOrigin, from, blocks);
+  }
+
+  /**
+   * A read made for a session, recorded once it answered (RN-AGT-075). A read
+   * the session could not record still answers, saying why, so the agent
+   * learns it before a write waits on it.
+   */
+  private async readInSession(
+    name: string,
+    args: Record<string, unknown>,
+    session: string,
+    caller: AgentCaller,
+    result: ToolResult,
+  ): Promise<ToolResult> {
+    if (result.isError) return result;
+    try {
+      await this.gateways.work.record(caller, session, workCallOf('read', name, args));
+      return result;
+    } catch (error) {
+      if (!(error instanceof GatewayError)) throw error;
+      return {
+        ...result,
+        content: [
+          ...result.content,
+          {
+            type: 'text',
+            text:
+              `The Work session ${session} did not record this read: ${error.code}: ${error.message} ` +
+              'A write that waits on it will be refused until a session records it.',
+          },
+        ],
+      };
     }
   }
 
@@ -955,6 +1187,8 @@ export class McpToolAdapter {
       dashboard: typeof args['dashboard'] === 'string' ? args['dashboard'] : undefined,
       fileId: typeof args['file'] === 'string' ? args['file'] : undefined,
       person: personOf(caller),
+      // The agent profile the gate made the write as (#586), shown beside the client.
+      profile: caller.agentProfile,
     };
     // Each record is answered for the moment it starts: a read's runs beside
     // the tool, and a refusal that arrived before anything awaited it was an
@@ -1119,6 +1353,40 @@ export class McpToolAdapter {
         return text(whoAmI(caller, connector, notebooks, this.deployment, this.uploadsOrigin));
       }
 
+      // The Work session every write runs in (#577, RN-AGT-075).
+      case 'begin_work': {
+        const session = await this.gateways.work.begin(caller, intentOf(args));
+        return text(await this.plan(session, 0, caller));
+      }
+
+      case 'add_intent': {
+        const session = await this.gateways.work.addIntent(
+          caller,
+          String(args['session']),
+          intentOf(args),
+        );
+        return text(await this.plan(session, session.intents.length - 1, caller));
+      }
+
+      case 'finish_work': {
+        const session = await this.gateways.work.finish(caller, String(args['session']), {
+          result: args['result'] === 'given-up' ? 'given-up' : 'done',
+          summary: String(args['summary'] ?? ''),
+        });
+        // What the session wrote is what the trail recorded of it (RN-KNW-104);
+        // a notebook whose activity cannot be read is left out, never a refusal.
+        const notebooks = [...new Set(session.intents.flatMap((intent) => intent.notebooks))];
+        const written = await Promise.all(
+          notebooks.map(async (notebook) => ({
+            notebook,
+            entries: (
+              await audit.activity(caller, notebook, session.startedAt).catch(() => [])
+            ).filter((entry) => entry.workSession === session.sessionId),
+          })),
+        );
+        return text(finishAnswer(session, written));
+      }
+
       case 'get_skill': {
         const wanted = requireString(args, 'name', 'get_skill');
         const skill = skillNamed(wanted);
@@ -1133,7 +1401,21 @@ export class McpToolAdapter {
       }
 
       case 'list_notebooks': {
-        const notebooks = await knowledge.listNotebooks(caller);
+        const filters = tagFilterArgument(args, 'list_notebooks');
+        const all = await knowledge.listNotebooks(caller);
+        if (filters.length > 0) {
+          // A notebook answers a tag as one of its own or as one of the person's (#601).
+          const tagged = all.filter((notebook) =>
+            tagsMatchAll(filters, [...notebook.tags, ...notebook.personalTags]),
+          );
+          return tagged.length > 0
+            ? json(tagged)
+            : text(
+                `No notebook this connector reaches carries ${filters.map((each) => `\`${each}\``).join(' and ')}. ` +
+                  'Call list_notebooks with no tags to see every notebook and its tags.',
+              );
+        }
+        const notebooks = all;
         if (notebooks.length === 0) {
           // Said to a connector that can create one: sending it to somebody
           // else is how an agent stopped to ask who manages its connection.
@@ -1154,6 +1436,19 @@ export class McpToolAdapter {
           description: requireString(args, 'description', 'create_notebook'),
         });
         return json(created);
+      }
+
+      case 'update_notebook': {
+        // The notebook as it now is, the way update_folder answers its folder (RN-AGT-074).
+        const notebookId = requireString(args, 'notebook', 'update_notebook');
+        const name =
+          changedText(args, 'name', 'update_notebook') ??
+          requireString(args, 'name', 'update_notebook');
+        await knowledge.renameNotebook(caller, { notebookId, name });
+        const listed = (await knowledge.listNotebooks(caller)).find(
+          (notebook) => notebook.notebookId === notebookId,
+        );
+        return json(listed ?? { notebookId, name });
       }
 
       case 'delete_notebook': {
@@ -1215,6 +1510,58 @@ export class McpToolAdapter {
         );
       }
 
+      // The agent profiles of a notebook (#586, RN-AGT-082).
+      case 'list_agent_profiles': {
+        const notebook = requireString(args, 'notebook', 'list_agent_profiles');
+        const profiles = await knowledge.agentProfiles(caller, notebook);
+        if (profiles.length === 0) {
+          return text(
+            `The notebook ${notebook} declares no agent profile. Whoever administers it declares ` +
+              'one with set_agent_profile, passing baseRevision: null.',
+          );
+        }
+        return json({ profiles });
+      }
+
+      case 'get_agent_profile':
+        return json(
+          await knowledge.agentProfile(
+            caller,
+            requireString(args, 'notebook', 'get_agent_profile'),
+            requireString(args, 'name', 'get_agent_profile'),
+          ),
+        );
+
+      case 'set_agent_profile': {
+        const written = await knowledge.setAgentProfile(
+          caller,
+          requireString(args, 'notebook', 'set_agent_profile'),
+          requireString(args, 'name', 'set_agent_profile'),
+          {
+            description: requireString(args, 'description', 'set_agent_profile'),
+            content: requireString(args, 'content', 'set_agent_profile'),
+            baseRevision: revisionArgument(args, 'set_agent_profile'),
+          },
+        );
+        return json(written);
+      }
+
+      case 'delete_agent_profile': {
+        const notebook = requireString(args, 'notebook', 'delete_agent_profile');
+        const asked = requireString(args, 'name', 'delete_agent_profile');
+        // The answer names the profile as the notebook declared it, not as it
+        // was typed: the name is matched whatever its case (#592).
+        const declared = (await knowledge.agentProfiles(caller, notebook)).find(
+          (profile) => profile.name.toLowerCase() === asked.toLowerCase(),
+        );
+        const name = declared?.name ?? asked;
+        await knowledge.deleteAgentProfile(caller, notebook, name);
+        return text(
+          `The notebook ${notebook} no longer declares the agent profile ${name}. Its guidance ` +
+            'and its notes are untouched, and what was written as it keeps its name in the trail.',
+        );
+      }
+
       case 'create_folder': {
         const parent = typeof args['parent'] === 'string' ? args['parent'] : undefined;
         const after = optionalAnchor(args);
@@ -1229,6 +1576,27 @@ export class McpToolAdapter {
             : { noteOrder: noteOrderArgument(args, 'create_folder') }),
         });
         return json(folder);
+      }
+
+      case 'set_tags': {
+        const notebook = requireString(args, 'notebook', 'set_tags');
+        const written = args['tags'];
+        if (!Array.isArray(written) || written.some((each) => typeof each !== 'string')) {
+          throw new GatewayError('VALIDATION', 'set_tags takes tags as a list of strings.', {
+            tags: written ?? null,
+          });
+        }
+        const read = readTags(written as string[]);
+        if (!read.ok) {
+          throw new GatewayError(
+            'VALIDATION',
+            read.why === 'too-many'
+              ? `A notebook carries at most ${TAG_LIMIT} tags.`
+              : `"${read.tag ?? ''}" is no tag: a tag is a word or key:value, with one colon and no comma, up to ${TAG_MAX_LENGTH} characters.`,
+            { tag: read.tag ?? null },
+          );
+        }
+        return json({ tags: await knowledge.setTags(caller, notebook, read.tags) });
       }
 
       case 'set_style':
@@ -1943,10 +2311,12 @@ export class McpToolAdapter {
         return json({ withdrawn: true });
 
       case 'search_community_models':
+        // Each model answers with its tags, and those asked are every one answering (#651).
         return json({
           models: await knowledge.searchCommunity(caller, {
             text: optionalString(args, 'query') ?? '',
             language: optionalString(args, 'language') ?? null,
+            tags: tagFilterArgument(args, 'search_community_models'),
           }),
         });
 

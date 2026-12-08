@@ -15,12 +15,16 @@ import { TransferDialogs } from '../portability/StartTransfer';
 import { NotebookActions } from './NotebookActions';
 import { PageHeading } from '../../shared/components/PageHeading';
 import { NewNotebookDialog } from '../models/NewNotebookDialog';
-import { byName } from './catalogue';
+import { orderShelf, ulidTime } from '../../shared/lib/shelf-order';
+import { ShelfControls, useShelfChoice } from '../../shared/components/ShelfControls';
 import { useIncomingShares, useOwnShares } from '../sharing/shares';
 import { AcceptedShareCard, PendingShareCard } from '../sharing/SharedNotebookCards';
 import type { IncomingShareDto } from '@memorysmithapp/contracts';
 import type { NotebookSummary } from '../../shared/types/api';
 import { Button } from '../../shared/components/Button';
+import { TagFilter } from '../tags/TagFilter';
+import { answersFilters, filterSuggestions, usePersonalTags } from '../tags/tags';
+import { useTagFilter } from '../tags/use-tag-filter';
 
 /** One card of the row: a notebook of mine, or one shared with me (#256). */
 type Entry =
@@ -47,10 +51,12 @@ export function NotebooksPage() {
   const [exporting, setExporting] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   useDocumentTitle(t('nav.notebooks'));
-  const notebooks = useMemo(
-    () => (query.data ? byName(query.data, locale) : undefined),
-    [query.data, locale],
-  );
+  // Cards or a list, in the order the person chose, as the browser keeps it (#600).
+  const [choice, setChoice] = useShelfChoice('notebooks');
+  // The tags the shelf is filtered by, all or any, in the address (#601, #645).
+  const { filters, match, effective, setFilters } = useTagFilter();
+  const personal = usePersonalTags();
+  const notebooks = query.data;
   /**
    * The notebooks shared with me appear here, among mine, by the same order,
    * and in the picker of an export under their own tab — never in the space,
@@ -80,13 +86,13 @@ export function NotebooksPage() {
   );
   /**
    * The grid waits for both lists and draws them at once (#420): the shared
-   * ones take their place among mine by name, so arriving later they pushed
-   * the cards already on the screen. A list of shares that failed does not
-   * hold mine back.
+   * ones take their place among mine in the order chosen, so arriving later
+   * they pushed the cards already on the screen. A list of shares that failed
+   * does not hold mine back.
    */
   const entries = useMemo((): Entry[] | undefined => {
     if (!notebooks || incoming.isPending || models.isPending) return undefined;
-    return byName<Entry>(
+    return orderShelf<Entry>(
       [
         ...notebooks
           .filter((notebook) => !modelIds.has(notebook.id.toLowerCase()))
@@ -101,15 +107,66 @@ export function NotebooksPage() {
             share,
           })),
       ],
+      (entry) =>
+        entry.kind === 'own'
+          ? {
+              name: entry.name,
+              updatedAt: entry.notebook.updatedAt,
+              noteCount: entry.notebook.noteCount,
+              createdAt: ulidTime(entry.notebook.id),
+            }
+          : {
+              name: entry.name,
+              updatedAt: entry.share.updatedAt,
+              noteCount: entry.share.noteCount,
+              createdAt: ulidTime(entry.share.notebookId),
+            },
+      choice.order,
+      choice.reversed,
       locale,
     );
-  }, [notebooks, incoming.isPending, incoming.data, models.isPending, modelIds, locale]);
+  }, [
+    notebooks,
+    incoming.isPending,
+    incoming.data,
+    models.isPending,
+    modelIds,
+    locale,
+    choice.order,
+    choice.reversed,
+  ]);
+
+  // The tags each card carries: the notebook's, and the person's on it (#601).
+  const tagsOf = (entry: Entry): { own: string[]; mine: string[] } => {
+    const id = entry.kind === 'own' ? entry.notebook.id : entry.share.notebookId;
+    return {
+      own: entry.kind === 'own' ? entry.notebook.tags : (entry.share.tags ?? []),
+      mine: personal.get(id) ?? [],
+    };
+  };
+  const shown =
+    filters.length === 0
+      ? entries
+      : entries?.filter((entry) => {
+          // A share still waiting carries nothing to filter by.
+          if (entry.kind === 'shared' && entry.share.state === 'pending') return false;
+          const { own, mine } = tagsOf(entry);
+          return answersFilters(filters, own, mine, effective);
+        });
+  const suggestions = filterSuggestions(
+    (entries ?? []).flatMap((entry) => {
+      const { own, mine } = tagsOf(entry);
+      return [...own, ...mine];
+    }),
+    filters,
+    locale,
+  );
 
   return (
     <section className="page shelf-page">
       <PageHeading
         title={t('nav.notebooks')}
-        count={entries?.length}
+        count={shown?.length}
         help={{ page: 'notebooks', text: t('notebooks.help') }}
         action={
           // A notebook, blank or from a model (#359); a new model starts on
@@ -123,8 +180,26 @@ export function NotebooksPage() {
           </Button>
         }
       />
-      <div className="shelf-grid">
-        {entries?.map((entry, index) => {
+      <ShelfControls
+        page="notebooks"
+        choice={choice}
+        onChange={setChoice}
+        // Always on the page, so the filter is found before a tag is given
+        // (#631), and first in the row of the shelf's controls (#640).
+        filter={
+          entries && entries.length > 0 ? (
+            <TagFilter
+              filters={filters}
+              suggestions={suggestions}
+              onChange={(next) => setFilters(next)}
+              match={match}
+              onMatch={(next) => setFilters(filters, next)}
+            />
+          ) : undefined
+        }
+      />
+      <div className={choice.view === 'list' ? 'shelf-grid is-list' : 'shelf-grid'}>
+        {shown?.map((entry, index) => {
           const strip = index % 2 === 0 ? 'blue' : 'orange';
           if (entry.kind === 'own') {
             return (
@@ -154,6 +229,13 @@ export function NotebooksPage() {
         <ShelfSkeleton />
       ) : null}
       {entries?.length === 0 && <p className="hint home-empty">{t('dashboard.noNotebooks')}</p>}
+      {entries && entries.length > 0 && shown?.length === 0 ? (
+        <p className="hint home-empty">
+          {t(filters.length > 1 && match === 'any' ? 'tags.noMatchAny' : 'tags.noMatch', {
+            tags: filters.join(', '),
+          })}
+        </p>
+      ) : null}
 
       <NewNotebookDialog open={creating} onClose={() => setCreating(false)} />
       <TransferDialogs

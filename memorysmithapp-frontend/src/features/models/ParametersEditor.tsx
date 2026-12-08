@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { ParameterTypeDto } from '@memorysmithapp/contracts';
 import type { ParameterDraft } from './model-form';
+import { SelectMenu } from '../../shared/components/SelectMenu';
 
 const TYPES: readonly ParameterTypeDto[] = ['text', 'list', 'boolean', 'date'];
 
@@ -33,21 +34,15 @@ export function ParameterFields({
           onChange={(event) => set({ name: event.target.value })}
         />
       </label>
-      <label className="field parameter-type">
+      <div className="field parameter-type">
         <span className="field-label">{t('model.parameterType')}</span>
-        <select
+        <SelectMenu<ParameterTypeDto>
+          label={t('model.parameterType')}
           value={draft.type}
-          onChange={(event) =>
-            set({ type: event.target.value as ParameterTypeDto, defaultText: '' })
-          }
-        >
-          {TYPES.map((type) => (
-            <option key={type} value={type}>
-              {t(`model.type.${type}`)}
-            </option>
-          ))}
-        </select>
-      </label>
+          onChange={(type) => set({ type, defaultText: '' })}
+          options={TYPES.map((type) => ({ value: type, label: t(`model.type.${type}`) }))}
+        />
+      </div>
       <label className="field parameter-description">
         <span className="field-label">{t('model.parameterDescription')}</span>
         <textarea
@@ -73,7 +68,22 @@ export function ParameterFields({
         />
         <span>{t('model.parameterRequired')}</span>
       </label>
-      {draft.required ? null : (
+      {draft.required ? null : draft.type === 'boolean' ? (
+        // A div, not a label, around a list that opens (#642).
+        <div className="field parameter-default">
+          <span className="field-label">{t('model.parameterDefault')}</span>
+          <SelectMenu
+            label={t('model.parameterDefault')}
+            value={draft.defaultText}
+            onChange={(defaultText) => set({ defaultText })}
+            options={[
+              { value: '', label: '—' },
+              { value: 'true', label: t('note.propertyTrue') },
+              { value: 'false', label: t('note.propertyFalse') },
+            ]}
+          />
+        </div>
+      ) : (
         <label className="field parameter-default">
           <span className="field-label">{t('model.parameterDefault')}</span>
           {draft.type === 'list' ? (
@@ -83,15 +93,6 @@ export function ParameterFields({
               placeholder={t('model.listHint')}
               onChange={(event) => set({ defaultText: event.target.value })}
             />
-          ) : draft.type === 'boolean' ? (
-            <select
-              value={draft.defaultText}
-              onChange={(event) => set({ defaultText: event.target.value })}
-            >
-              <option value="">—</option>
-              <option value="true">{t('note.propertyTrue')}</option>
-              <option value="false">{t('note.propertyFalse')}</option>
-            </select>
           ) : (
             <input
               type={draft.type === 'date' ? 'date' : 'text'}

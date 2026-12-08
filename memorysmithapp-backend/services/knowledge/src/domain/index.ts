@@ -9,6 +9,24 @@ export { Folder } from './notebook/Folder.js';
 export { FolderTree } from './notebook/FolderTree.js';
 export { Note } from './note/Note.js';
 export {
+  WorkSession,
+  isWorkSessionId,
+  skillRead,
+  contextRead,
+  templateRead,
+  profileRead,
+  type WorkIntentProfile,
+  type WorkIntentDeclaration,
+  type WorkRules,
+  type WorkKindRule,
+  type WorkStepRule,
+  type WorkSessionSnapshot,
+  type WorkIntent,
+  type WorkSessionResult,
+  type WorkSessionStatus,
+  type WorkStepView,
+} from './work/WorkSession.js';
+export {
   NoteContexts,
   type ContextNotice,
   type ContextPart,
@@ -18,6 +36,11 @@ export {
 export { ContentSlot, type ContentSlotRole } from './content-slot/ContentSlot.js';
 export { Guidance } from './content-slot/Guidance.js';
 export { Template } from './content-slot/Template.js';
+export {
+  AgentProfile,
+  agentProfileDescription,
+  agentProfileName,
+} from './content-slot/AgentProfile.js';
 export {
   FolderDescription,
   FolderName,

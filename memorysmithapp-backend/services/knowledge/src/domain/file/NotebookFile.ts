@@ -20,7 +20,7 @@
  * Which types exist and whether the bytes support the one declared is not
  * decided here: it is a list the product publishes and the composition root
  * injects (`FileTypes`), checked by the use case before a byte is stored
- * (RN-KNW-075). The aggregate never sees bytes, and the domain of a context
+ * (RN-KNW-113). The aggregate never sees bytes, and the domain of a context
  * imports the kernel and nothing else.
  */
 
@@ -39,12 +39,35 @@ import {
   type Result,
 } from '@memorysmithapp/kernel';
 import { filePath, fileTags } from '../values.js';
+import { shownNameRefusal } from '../shown-name.js';
 
 const MAX_NAME = 512;
 const MAX_DESCRIPTION = 500;
 
 /** The four delimiters of the form that addresses it (SPEC.md §5.3). */
 const UNADDRESSABLE = /[#[\]|]/;
+
+/**
+ * The name a file is kept under, trimmed and NFC, or why it cannot be: also
+ * asked when an upload is declared, so a name that cannot be kept is refused
+ * before any byte is sent (#624).
+ */
+export function checkFileName(raw: string): Result<string, DomainError> {
+  const name = raw.normalize('NFC').trim();
+  if (name.length === 0) return err(DomainError.validation('A file needs a name'));
+  if (name.length > MAX_NAME)
+    return err(DomainError.validation(`A name of a file goes up to ${MAX_NAME} characters`));
+  if (UNADDRESSABLE.test(name)) {
+    return err(
+      DomainError.validation(
+        'A name carrying #, [, ] or | cannot be addressed by a link, and a file exists to be addressed',
+      ),
+    );
+  }
+  const unshown = shownNameRefusal(name, 'A name of a file');
+  if (unshown) return err(DomainError.validation(unshown));
+  return ok(name);
+}
 
 export class NotebookFile {
   private readonly events: DomainEvent[] = [];
@@ -77,17 +100,8 @@ export class NotebookFile {
     contentRef: ContentRef;
     by: Authorship;
   }): Result<NotebookFile, DomainError> {
-    const name = input.name.normalize('NFC').trim();
-    if (name.length === 0) return err(DomainError.validation('A file needs a name'));
-    if (name.length > MAX_NAME)
-      return err(DomainError.validation(`A name of a file goes up to ${MAX_NAME} characters`));
-    if (UNADDRESSABLE.test(name)) {
-      return err(
-        DomainError.validation(
-          'A name carrying #, [, ] or | cannot be addressed by a link, and a file exists to be addressed',
-        ),
-      );
-    }
+    const name = checkFileName(input.name);
+    if (!name.ok) return name;
     if (input.description.length > MAX_DESCRIPTION) {
       return err(DomainError.validation(`A description goes up to ${MAX_DESCRIPTION} characters`));
     }
@@ -100,7 +114,7 @@ export class NotebookFile {
       input.id,
       input.subscriptionId,
       input.notebookId,
-      name,
+      name.value,
       input.description.trim(),
       input.mimeType.trim().toLowerCase(),
       tags.value,

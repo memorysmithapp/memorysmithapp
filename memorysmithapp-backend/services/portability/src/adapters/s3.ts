@@ -43,6 +43,7 @@ import type { ArchiveStore } from '../application/ExportNotebook.js';
 import type { StagedEntry, UploadedArchive, UploadStore } from '../application/ImportNotebook.js';
 import type { PartStore } from '../application/Uploads.js';
 import { DEFLATED, STORED, dataStartOf, readDirectory, readText, type RangeSource } from './zip.js';
+import { dispositionNamed } from '@memorysmithapp/kernel';
 
 /**
  * The size of each part an archive goes to the store in (RN-PRT-093): what
@@ -317,22 +318,8 @@ export function attachmentNamed(name: string): string {
   return dispositionNamed('attachment', name);
 }
 
-/**
- * The same header for a file the browser shows rather than saves (#522): a
- * PDF opened in a tab keeps the note's name when it is saved from there.
- */
-export function dispositionNamed(kind: 'inline' | 'attachment', name: string): string {
-  const plain = name
-    .normalize('NFD')
-    .replace(/\p{M}+/gu, '')
-    .replace(/[^\x20-\x7e]/g, '_')
-    .replace(/["\\]/g, '');
-  const encoded = encodeURIComponent(name).replace(
-    /['()*]/g,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-  return `${kind}; filename="${plain}"; filename*=UTF-8''${encoded}`;
-}
+/** Built in the kernel, so a file of a notebook is downloaded under the same header (#625). */
+export { dispositionNamed };
 
 function filenameOf(key: string): string {
   return key.split('/').pop() ?? 'export.zip';
