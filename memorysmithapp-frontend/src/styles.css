@@ -2291,6 +2291,10 @@
   border-radius: var(--radius-xl);
   background: var(--surface);
 }
+/* A definition has no properties: the editor offers none to add (#650). */
+.markdown-field .edit-add-properties {
+  display: none;
+}
 .template-card > summary {
   min-height: 50px;
   display: flex;

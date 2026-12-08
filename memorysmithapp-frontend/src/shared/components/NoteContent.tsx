@@ -768,6 +768,8 @@ const SUGGESTIONS = 12;
  * `{{parameters}}` stay as written.
  */
 export function ReadOnlyMarkdown({ markdown }: { markdown: string }) {
+  // The renderer's stylesheets, which only a note brought before (#650).
+  use(readingStyles());
   const { t, i18n } = useTranslation();
   const theme = usePreferences((state) => state.theme);
   const paper = usePreferences((state) => state.paper);
@@ -801,6 +803,9 @@ export function MarkdownField({
   markdown: string;
   onChange: (markdown: string) => void;
 }) {
+  // The editor's stylesheets, which only a note brought before: without
+  // them its bar and its text were drawn bare (#650).
+  use(readingStyles());
   const { t, i18n } = useTranslation();
   const theme = usePreferences((state) => state.theme);
   const paper = usePreferences((state) => state.paper);
