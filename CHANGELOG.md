@@ -11,6 +11,8 @@ issues each entry cites.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-07
+
 ### Added
 
 - **A model of the Community is tagged from the ⋯ of its card.** On a model of yours the ⋯ writes the tags of its notebook, which are the ones published, and yours; on somebody else's it keeps tags of your own on it, which nobody else sees and the catalog never carries. The card shows both, and the filter of the Community finds a model by either (#653).
@@ -1317,7 +1319,8 @@ Search by meaning left the version, with the whole vector index: the explanation
 
 - The HMAC key signing the `state` of the CIMD proxy moved from a Lambda environment variable to Secrets Manager, read at runtime. As an environment variable the value sat in clear text.
 
-[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.22.0...v0.23.0
