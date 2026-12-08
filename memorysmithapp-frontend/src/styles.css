@@ -740,9 +740,8 @@
   left: 14px;
 }
 .global-search .search-box input:focus {
-  /* The field keeps its edge with the focus: the caret in it says so, with
-     no ring and no darker edge (#418, #422). */
-  border-color: var(--border);
+  /* The focus of every field, one thin border in the ink, no ring (#652). */
+  border-color: var(--text);
   box-shadow: none;
 }
 .search-box-key {
