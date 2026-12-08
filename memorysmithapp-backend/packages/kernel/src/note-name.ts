@@ -26,6 +26,24 @@ import { frontmatterOf } from './frontmatter.js';
 const UNADDRESSABLE = /[#[\]|]/;
 
 /**
+ * A name nobody can read is no name either (§5.3, RN-KNW-116): one with a
+ * control character, which is not text; one with a control of the direction
+ * of text, which draws what follows it reversed so that one name passes for
+ * another in a listing; and one with no character a person sees once white
+ * space and invisible format characters are set aside, a zero-width space
+ * alone. An invisible character between visible ones is kept: the joiner of
+ * an emoji (U+200D) belongs to the character it draws.
+ */
+// eslint-disable-next-line no-control-regex
+const CONTROL = /\p{Cc}/u;
+const TURNS_DIRECTION = /[‪-‮⁦-⁩]/u;
+const UNSEEN = /[\p{Cf}\p{Z}\s]/gu;
+
+function unreadable(name: string): boolean {
+  return CONTROL.test(name) || TURNS_DIRECTION.test(name) || name.replace(UNSEEN, '') === '';
+}
+
+/**
  * The frontmatter key that names a note (§6.5). It is here because this is
  * where it is read, and it is exported because the facet extractor has to know
  * which key it must never turn into an attribute (RN-DSC-050).
@@ -43,7 +61,8 @@ export const NAME_KEY = 'name';
  * **There is no chain.** A `name:` that is absent, empty or of any other shape
  * — a list, a nested block — means the note has no name, and nothing falls
  * through to a heading (RN-KNW-039). A name carrying one of the four
- * delimiters is no name either (RN-KNW-036). None of it is ever an error: this
+ * delimiters is no name either (RN-KNW-036), nor is one nobody can read
+ * (RN-KNW-116). None of it is ever an error: this
  * product never validates content (§6.5).
  *
  * NFC is not a fold: `Ação` exists as two byte sequences that render
@@ -55,6 +74,6 @@ export function noteName(body: string): string | null {
   const entry = frontmatterOf(body)[NAME_KEY];
   if (!entry || entry.written !== 'scalar') return null;
   const name = (entry.values[0] ?? '').normalize('NFC').trim();
-  if (name.length === 0 || UNADDRESSABLE.test(name)) return null;
+  if (name.length === 0 || UNADDRESSABLE.test(name) || unreadable(name)) return null;
   return name;
 }

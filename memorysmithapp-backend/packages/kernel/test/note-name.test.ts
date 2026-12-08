@@ -79,6 +79,34 @@ describe('noteName: a name of the wrong shape is no name, and never an error', (
   });
 });
 
+describe('noteName: a name nobody can read is no name (RN-KNW-116)', () => {
+  const named = (name: string) => noteName(`---\nname: "${name}"\n---\n\nThe body.\n`);
+
+  it('is no name when it holds no character a person sees', () => {
+    expect(named('​')).toBeNull();
+    expect(named('​ ⁠')).toBeNull();
+  });
+
+  it.each([
+    ['a bell', 'Ata\u0007'],
+    ['a delete', 'Ata\u007F'],
+    ['a C1 control', 'Ata\u0085'],
+  ])('is no name when it carries a control character, %s', (_, name) => {
+    expect(named(name)).toBeNull();
+  });
+
+  it.each([0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069])(
+    'is no name when it carries a control of the direction of text, %x',
+    (turn) => {
+      expect(named(`Ata${String.fromCodePoint(turn)}1`)).toBeNull();
+    },
+  );
+
+  it('keeps an invisible character between visible ones: the joiner of an emoji', () => {
+    expect(named('família 👨‍👩')).toBe('família 👨‍👩');
+  });
+});
+
 describe('noteName: what is true of a name once it is read', () => {
   it('normalises to NFC, so one note is not two', () => {
     const decomposed = 'Ação'.normalize('NFD');
