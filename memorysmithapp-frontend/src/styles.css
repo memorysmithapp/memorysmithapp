@@ -9304,11 +9304,14 @@ button.attachment-thumb:focus-visible {
 .select-menu-button:hover {
   border-color: var(--text-soft);
 }
+/* A field that chooses — a closed list, a field of chips, the tag editor —
+   takes the focus as one thin border in the ink, as a button's edge, never
+   the accent with a ring (#649). */
 .select-menu-button:focus-visible,
 .select-menu-button.is-open {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--text);
+  box-shadow: none;
 }
 .select-menu-value {
   overflow: hidden;
@@ -9489,7 +9492,7 @@ button.attachment-thumb:focus-visible {
   background: var(--surface);
 }
 .tag-editor-box:focus-within {
-  border-color: var(--accent);
+  border-color: var(--text);
 }
 .tag-editor-box input {
   flex: 1 1 120px;
@@ -9636,8 +9639,14 @@ button.attachment-thumb:focus-visible {
   cursor: text;
 }
 .chip-select-field:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--text);
+  box-shadow: none;
+}
+/* The input inside draws no focus of its own: the field draws it (#649). */
+.tag-editor-box input:focus-visible,
+.chip-select-input:focus-visible {
+  border: 0;
+  box-shadow: none;
 }
 .chip-select-chips {
   display: contents;
