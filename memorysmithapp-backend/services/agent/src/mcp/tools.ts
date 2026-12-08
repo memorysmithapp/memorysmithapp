@@ -212,13 +212,16 @@ function requireString(args: Record<string, unknown>, name: string, tool: string
   return value;
 }
 
-/** The tags list_notebooks filters by (#601): none when not given, refused when one is no tag. */
-function tagFilterArgument(args: Record<string, unknown>): string[] {
+/**
+ * The tags list_notebooks (#601) and search_community_models (#651) filter
+ * by: none when not given, refused when one is no tag.
+ */
+function tagFilterArgument(args: Record<string, unknown>, tool: string): string[] {
   const value = args['tags'];
   if (value === undefined || value === null) return [];
   const written = typeof value === 'string' ? [value] : value;
   if (!Array.isArray(written) || written.some((each) => typeof each !== 'string')) {
-    throw new GatewayError('VALIDATION', 'list_notebooks takes tags as a list of strings.', {
+    throw new GatewayError('VALIDATION', `${tool} takes tags as a list of strings.`, {
       tags: value,
     });
   }
@@ -1398,7 +1401,7 @@ export class McpToolAdapter {
       }
 
       case 'list_notebooks': {
-        const filters = tagFilterArgument(args);
+        const filters = tagFilterArgument(args, 'list_notebooks');
         const all = await knowledge.listNotebooks(caller);
         if (filters.length > 0) {
           // A notebook answers a tag as one of its own or as one of the person's (#601).
@@ -2308,10 +2311,12 @@ export class McpToolAdapter {
         return json({ withdrawn: true });
 
       case 'search_community_models':
+        // Each model answers with its tags, and those asked are every one answering (#651).
         return json({
           models: await knowledge.searchCommunity(caller, {
             text: optionalString(args, 'query') ?? '',
             language: optionalString(args, 'language') ?? null,
+            tags: tagFilterArgument(args, 'search_community_models'),
           }),
         });
 

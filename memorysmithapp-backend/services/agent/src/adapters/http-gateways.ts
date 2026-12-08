@@ -691,11 +691,13 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   /** The catalog is read on its public route, as anybody reads it (#360). */
   async searchCommunity(
     caller: AgentCaller,
-    query: { text: string; language: string | null },
+    query: { text: string; language: string | null; tags: readonly string[] },
   ): Promise<PublicModelDto[]> {
     const params = new URLSearchParams();
     if (query.text) params.set('q', query.text);
     if (query.language) params.set('language', query.language);
+    // Every tag asked, once each, which a model answers all of (#651).
+    for (const tag of query.tags) params.append('tag', tag);
     const suffix = params.size > 0 ? `?${params.toString()}` : '';
     return (
       await callApi<{ models: PublicModelDto[] }>(this.origin, caller, `/public/catalog${suffix}`)

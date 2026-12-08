@@ -11,6 +11,7 @@
  */
 
 import { Hono, type Context } from 'hono';
+import { readTagFilter, tagsMatchAll } from '@memorysmithapp/contracts';
 import { DomainError, httpStatusFor } from '@memorysmithapp/kernel';
 import type {
   ReadCatalogContents,
@@ -63,9 +64,25 @@ export function createPublicCatalogRoutes(useCases: PublicCatalogUseCases): Hono
     if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE)) {
       return fail(c, DomainError.validation(`A page holds from 1 to ${MAX_PAGE} models`));
     }
+    // Every tag asked, `tag=` once each (#651): a model answers every one, and
+    // a key and a colon alone answers every value of the key.
+    const filters: string[] = [];
+    for (const written of c.req.queries('tag') ?? []) {
+      const filter = readTagFilter(written);
+      if (filter === null) {
+        return fail(
+          c,
+          DomainError.validation(
+            `"${written}" is no tag: a tag is a word or key:value, or a key and a colon alone`,
+          ),
+        );
+      }
+      filters.push(filter);
+    }
     const found = await useCases.search().execute({
       text: c.req.query('q') ?? '',
       language,
+      tagged: filters.length > 0 ? (tags) => tagsMatchAll(filters, tags) : undefined,
       limit,
       cursor: c.req.query('cursor') ?? null,
     });

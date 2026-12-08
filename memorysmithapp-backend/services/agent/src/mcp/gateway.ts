@@ -702,7 +702,7 @@ export interface KnowledgeGateway {
   withdrawModel(caller: AgentCaller, notebookId: string): Promise<void>;
   searchCommunity(
     caller: AgentCaller,
-    query: { text: string; language: string | null },
+    query: { text: string; language: string | null; tags: readonly string[] },
   ): Promise<PublicModelDto[]>;
   /** A published model, as the catalog shows it, read whole as it stands now (#431). */
   communityContents(caller: AgentCaller, publicId: string): Promise<PublicModelContentsDto>;

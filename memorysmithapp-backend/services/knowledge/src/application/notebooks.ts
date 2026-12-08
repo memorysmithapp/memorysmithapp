@@ -203,7 +203,14 @@ export class GetNotebook {
 }
 
 export class RenameNotebook {
-  constructor(private readonly deps: NotebookDependencies) {}
+  constructor(
+    private readonly deps: NotebookDependencies,
+    /**
+     * What else says the notebook again once it is renamed: the entry of a
+     * published model, which the community reads (#651).
+     */
+    private readonly renamed: (notebookId: NotebookId) => Promise<void> = async () => undefined,
+  ) {}
 
   async execute(input: {
     ctx: RequestContext;
@@ -237,7 +244,9 @@ export class RenameNotebook {
     if (!renamed.ok) return renamed;
 
     const saved = await this.deps.notebooks.save(notebook.value);
-    return saved.ok ? ok() : err(saved.error);
+    if (!saved.ok) return err(saved.error);
+    await this.renamed(input.notebookId);
+    return ok();
   }
 }
 
@@ -277,7 +286,14 @@ export class StyleNotebook {
  * are.
  */
 export class TagNotebook {
-  constructor(private readonly deps: NotebookDependencies) {}
+  constructor(
+    private readonly deps: NotebookDependencies,
+    /**
+     * What else says the notebook again once its tags change: the entry of a
+     * published model, which carries them (#651).
+     */
+    private readonly tagged: (notebookId: NotebookId) => Promise<void> = async () => undefined,
+  ) {}
 
   async execute(input: {
     ctx: RequestContext;
@@ -305,7 +321,9 @@ export class TagNotebook {
     if (notebook.value.tags === before) return ok(before);
 
     const saved = await this.deps.notebooks.save(notebook.value);
-    return saved.ok ? ok(notebook.value.tags) : err(saved.error);
+    if (!saved.ok) return err(saved.error);
+    await this.tagged(input.notebookId);
+    return ok(notebook.value.tags);
   }
 }
 

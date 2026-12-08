@@ -458,9 +458,17 @@ const knowledgeUseCases: KnowledgeUseCases = {
   createNotebook: (request) => new CreateNotebook(buildKnowledge(infra, request.subscription)),
   listNotebooks: (request) => new ListNotebooks(buildKnowledge(infra, request.subscription)),
   getNotebook: (request) => new GetNotebook(buildKnowledge(infra, request.subscription)),
-  renameNotebook: (request) => new RenameNotebook(buildKnowledge(infra, request.subscription)),
+  // A model notebook renamed or tagged says its entry in the community again,
+  // which shows its name and its own tags (#651).
+  renameNotebook: (request) =>
+    new RenameNotebook(buildKnowledge(infra, request.subscription), (notebookId) =>
+      refreshPublicationOf(request.subscription, notebookId.value),
+    ),
   styleNotebook: (request) => new StyleNotebook(buildKnowledge(infra, request.subscription)),
-  tagNotebook: (request) => new TagNotebook(buildKnowledge(infra, request.subscription)),
+  tagNotebook: (request) =>
+    new TagNotebook(buildKnowledge(infra, request.subscription), (notebookId) =>
+      refreshPublicationOf(request.subscription, notebookId.value),
+    ),
   // A person's tags live in their own subscription (#601), whatever subscription
   // the notebook is of: one of theirs they read, or one shared with them.
   listPersonalTags: (request) =>
@@ -809,7 +817,7 @@ const portabilityUseCases: PortabilityUseCases = {
   // reads what it declares from there (#431).
   declareModel: (request) =>
     new DeclareModel(modelDependencies(request), modelCaller(request), (notebookId) =>
-      refreshPublication({ ...modelDependencies(request), catalog }, notebookId),
+      refreshPublicationOf(request.subscription, notebookId),
     ),
   getModel: (request) => new GetModel(modelSources(request)),
   listModels: (request) =>
@@ -834,6 +842,17 @@ const portabilityUseCases: PortabilityUseCases = {
 /** What publishing a model is built from, for one request (#360). */
 function publicationDependencies(request: PortabilityRequest) {
   return { ...modelDependencies(request), catalog, cache: catalogCache };
+}
+
+/**
+ * Says the catalog entry of a model notebook of this subscription again
+ * (#431, #651); a notebook that is no published model is left as it is.
+ */
+function refreshPublicationOf(context: SubscriptionContext, notebookId: string): Promise<void> {
+  return refreshPublication(
+    { models: buildModels(infra, context), notebooks: ownNotebooks(context), catalog },
+    notebookId,
+  );
 }
 
 /** What every use case of a model is built from, for one request (#353). */
@@ -880,7 +899,7 @@ function ownNotebooks(context: SubscriptionContext): OwnNotebooks {
       const knowledge = buildKnowledge(infra, context);
       const notebook = await knowledge.notebooks.findById(parsed.value);
       if (!notebook || notebook.isDeleted) return null;
-      return { name: notebook.name.value, noteCount: notebook.noteCount };
+      return { name: notebook.name.value, noteCount: notebook.noteCount, tags: notebook.tags };
     },
   };
 }

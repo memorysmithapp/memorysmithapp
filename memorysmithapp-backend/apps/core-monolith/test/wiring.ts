@@ -609,9 +609,16 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
     createNotebook: (request) => new CreateNotebook(knowledgeRepos(request.subscription)),
     listNotebooks: (request) => new ListNotebooks(knowledgeRepos(request.subscription)),
     getNotebook: (request) => new GetNotebook(knowledgeRepos(request.subscription)),
-    renameNotebook: (request) => new RenameNotebook(knowledgeRepos(request.subscription)),
+    // A model notebook renamed or tagged says its catalog entry again (#651).
+    renameNotebook: (request) =>
+      new RenameNotebook(knowledgeRepos(request.subscription), (notebookId) =>
+        refreshPublication({ ...modelsOfContext(request.subscription), catalog }, notebookId.value),
+      ),
     styleNotebook: (request) => new StyleNotebook(knowledgeRepos(request.subscription)),
-    tagNotebook: (request) => new TagNotebook(knowledgeRepos(request.subscription)),
+    tagNotebook: (request) =>
+      new TagNotebook(knowledgeRepos(request.subscription), (notebookId) =>
+        refreshPublication({ ...modelsOfContext(request.subscription), catalog }, notebookId.value),
+      ),
     listPersonalTags: (request) => new ListPersonalTags(personalTagsOf(request.subscription)),
     setPersonalTags: (request) =>
       new SetPersonalTags(personalTagsOf(request.subscription), async (notebookId) => {
@@ -931,20 +938,20 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
     modelStores.set(context.subscriptionId.value, made);
     return made;
   };
-  const modelsOf = (request: PortabilityRequest): ModelDependencies => ({
-    models: modelStoreOf(request.subscription),
+  const modelsOfContext = (context: SubscriptionContext): ModelDependencies => ({
+    models: modelStoreOf(context),
     notebooks: {
       own: async (notebookId) => {
         const parsed = NotebookId.create(notebookId);
         if (!parsed.ok) return null;
-        const notebook = await knowledgeRepos(request.subscription).notebooks.findById(
-          parsed.value,
-        );
+        const notebook = await knowledgeRepos(context).notebooks.findById(parsed.value);
         if (!notebook || notebook.isDeleted) return null;
-        return { name: notebook.name.value, noteCount: notebook.noteCount };
+        return { name: notebook.name.value, noteCount: notebook.noteCount, tags: notebook.tags };
       },
     },
   });
+  const modelsOf = (request: PortabilityRequest): ModelDependencies =>
+    modelsOfContext(request.subscription);
   /** Where a request reads a model from, by the same module production uses (#355). */
   const sourcesOf = (request: PortabilityRequest): ModelSources =>
     modelSourcesOf({

@@ -11,6 +11,9 @@
  * entry, and every change its owner makes reaches them (#431). Its author
  * withdraws it, which deletes the entry, and the model answers as missing
  * from then on.
+ *
+ * The entry carries the tags of the model notebook, its own and never a
+ * person's (#651): the catalog shows them, and a search finds a model by them.
  */
 
 import type { ParameterDeclaration } from './NotebookModel.js';
@@ -37,6 +40,8 @@ export interface CatalogEntry {
   readonly updatedAt: string;
   /** What the model declares, which a notebook created from it fills in. */
   readonly parameters: readonly ParameterDeclaration[];
+  /** The notebook's own tags, said again with the rest of the entry (#651). */
+  readonly tags: readonly string[];
 }
 
 /**
@@ -56,6 +61,7 @@ export interface PublicModel {
   readonly publishedAt: string;
   readonly updatedAt: string;
   readonly parameters: readonly ParameterDeclaration[];
+  readonly tags: readonly string[];
 }
 
 export function publicViewOf(entry: CatalogEntry): PublicModel {
@@ -72,17 +78,40 @@ export function publicViewOf(entry: CatalogEntry): PublicModel {
     publishedAt: entry.publishedAt,
     updatedAt: entry.updatedAt,
     parameters: entry.parameters,
+    tags: entry.tags,
   };
 }
 
-/** Whether an entry answers a search: every word in what the catalog is searched by (#358). */
+/**
+ * Whether the tags of an entry answer the tags a search asks (#651). The
+ * filter is built where the tags are read, by the one module that compares
+ * them, and the domain only asks it.
+ */
+export type TagFilter = (tags: readonly string[]) => boolean;
+
+/**
+ * Whether an entry answers a search: every word in what the catalog is
+ * searched by (#358), its tags among them, and every tag asked (#651).
+ */
 export function matches(
   entry: CatalogEntry,
-  query: { readonly text: string; readonly language: string | null },
+  query: {
+    readonly text: string;
+    readonly language: string | null;
+    readonly tagged?: TagFilter | undefined;
+  },
 ): boolean {
   if (query.language && !sameLanguage(entry.language, query.language)) return false;
+  if (query.tagged && !query.tagged(entry.tags)) return false;
   const haystack = fold(
-    [entry.name, entry.objective, entry.description, entry.audience, entry.authorName].join(' '),
+    [
+      entry.name,
+      entry.objective,
+      entry.description,
+      entry.audience,
+      entry.authorName,
+      ...entry.tags,
+    ].join(' '),
   );
   return fold(query.text)
     .split(/\s+/)

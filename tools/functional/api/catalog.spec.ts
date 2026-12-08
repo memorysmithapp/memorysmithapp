@@ -120,4 +120,48 @@ test.describe('the community catalog', () => {
       await other.call('DELETE', `/knowledge/notebooks/${notebookId}`);
     }
   });
+
+  test("[route:PUT /knowledge/notebooks/:v/tags] [route:GET /public/catalog] a published model carries its notebook's own tags, said again when they change, and is found by them (#651)", async ({
+    other,
+    anonymous,
+  }) => {
+    const marker = `tagged${randomBytes(4).toString('hex')}`;
+    await other.ok('PUT', '/access/profile', { name: 'Functional Author', avatar: 'initials' });
+    const notebookId = await modelOf(other, `Findings ${marker}`);
+
+    try {
+      const published = await other.ok<PublicModel & { tags: string[] }>(
+        'PUT',
+        `/portability/models/${notebookId}/publication`,
+        { language: 'en', acceptLicence: true },
+      );
+      expect(published.tags).toEqual([]);
+
+      // Tagged once published: the entry says the tags again, with nothing published again.
+      await other.ok('PUT', `/knowledge/notebooks/${notebookId}/tags`, {
+        tags: [`case:${marker}`],
+      });
+      const found = await eventually(
+        'the model to be found by its tag',
+        () =>
+          anonymous.ok<{ models: Array<PublicModel & { tags: string[] }> }>(
+            'GET',
+            `/public/catalog?tag=case:${marker}`,
+          ),
+        (answer) => answer.models.length > 0,
+      );
+      expect(found.models.map((each) => [each.publicId, each.tags])).toEqual([
+        [published.publicId, [`case:${marker}`]],
+      ]);
+      // Every tag asked has to answer: one it does not carry finds it nowhere.
+      const unmatched = await anonymous.ok<{ models: PublicModel[] }>(
+        'GET',
+        `/public/catalog?tag=case:${marker}&tag=other:${marker}`,
+      );
+      expect(unmatched.models).toEqual([]);
+    } finally {
+      await other.call('DELETE', `/portability/models/${notebookId}/publication`);
+      await other.call('DELETE', `/knowledge/notebooks/${notebookId}`);
+    }
+  });
 });

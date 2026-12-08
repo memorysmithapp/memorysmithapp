@@ -36,9 +36,14 @@ import type { Transfer, TransferStore } from '../domain/Transfer.js';
 import type { StartImport } from './Transfers.js';
 import { fillText, referenceReport, resolveValues } from '../domain/ParameterFilling.js';
 
-/** A notebook of THIS subscription, never one reached through a share. */
+/**
+ * A notebook of THIS subscription, never one reached through a share, with
+ * its own tags, which its entry in the catalog carries (#651).
+ */
 export interface OwnNotebooks {
-  own(notebookId: string): Promise<{ name: string; noteCount: number } | null>;
+  own(
+    notebookId: string,
+  ): Promise<{ name: string; noteCount: number; tags: readonly string[] } | null>;
 }
 
 /** Who asks, as the model needs to know it. */

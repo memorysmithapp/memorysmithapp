@@ -3495,7 +3495,7 @@ describe('notebook models through the connector (#353, #354, #359, #431)', () =>
     expect(published).toEqual([
       ['01JBQ2X00000000000000000V1', { language: 'pt-BR', acceptLicence: false }],
     ]);
-    expect(searched).toEqual([{ text: 'condomínio', language: 'pt' }]);
+    expect(searched).toEqual([{ text: 'condomínio', language: 'pt', tags: [] }]);
   });
 
   it('creates a notebook from a community model and waits for it, as from a model of its own', async () => {
@@ -3919,6 +3919,34 @@ describe('tags (#601)', () => {
     );
     expect(refused.isError).toBe(true);
     expect(asked).toHaveLength(1);
+  });
+
+  it('searches the community by tags, every one answering, and shows the tags of each model (#651)', async () => {
+    const searched: unknown[] = [];
+    const adapter = gateways({
+      knowledge: {
+        searchCommunity: async (_caller: unknown, query: unknown) => {
+          searched.push(query);
+          return [{ publicId: '01JBQ2X00000000000000000P1', tags: ['area:procurement'] }];
+        },
+      },
+    });
+    const found = await adapter.call(
+      'search_community_models',
+      { tags: [' Area : ', 'school'] },
+      caller,
+    );
+    expect(found.isError).toBe(false);
+    expect(searched).toEqual([{ text: '', language: null, tags: ['Area:', 'school'] }]);
+    expect(JSON.parse(found.content[0]?.text ?? '{}')).toEqual({
+      models: [{ publicId: '01JBQ2X00000000000000000P1', tags: ['area:procurement'] }],
+    });
+    const refused = await adapter.call('search_community_models', { tags: ['a:b:c'] }, caller);
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]?.text).toContain('is no tag');
+    const notAList = await adapter.call('search_community_models', { tags: [1] }, caller);
+    expect(notAList.content[0]?.text).toContain('search_community_models takes tags');
+    expect(searched).toHaveLength(1);
   });
 });
 

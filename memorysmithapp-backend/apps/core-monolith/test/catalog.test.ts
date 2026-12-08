@@ -288,6 +288,51 @@ describe('publishing a model to the community (#360)', () => {
     expect(model.objective).toBe('Follow the procurement and the contracts of one public body');
   });
 
+  it("carries its notebook's own tags, never a person's, and is found by them (#651)", async () => {
+    await call(OWNER.token, `/knowledge/notebooks/${notebookId}/tags`, {
+      method: 'PUT',
+      body: { tags: ['area:procurement'] },
+    });
+    const { publicId, tags } = await json<{ publicId: string; tags: string[] }>(
+      await publish(OWNER.token, notebookId),
+    );
+    expect(tags).toEqual(['area:procurement']);
+
+    // Its tags changed, and its name: the entry says them again.
+    await call(OWNER.token, `/knowledge/notebooks/${notebookId}/tags`, {
+      method: 'PUT',
+      body: { tags: ['area:public-sector', 'school'] },
+    });
+    await call(OWNER.token, `/knowledge/notebooks/${notebookId}`, {
+      method: 'PATCH',
+      body: { name: 'Licitações públicas {{orgao}}' },
+    });
+    // A personal tag is the person's own, and reaches no catalog.
+    const personal = await call(OWNER.token, `/knowledge/personal-tags/${notebookId}`, {
+      method: 'PUT',
+      body: { tags: ['mine'] },
+    });
+    expect(personal.status).toBe(200);
+    const read = await json<{ name: string; tags: string[] }>(
+      await call(null, `/public/catalog/${publicId}`),
+    );
+    expect(read).toMatchObject({
+      name: 'Licitações públicas {{orgao}}',
+      tags: ['area:public-sector', 'school'],
+    });
+
+    const found = async (query: string) =>
+      (
+        await json<{ models: Array<{ publicId: string }> }>(
+          await call(null, `/public/catalog?${query}`),
+        )
+      ).models.map((model) => model.publicId);
+    expect(await found('tag=area:&tag=School')).toEqual([publicId]);
+    expect(await found('q=public-sector')).toEqual([publicId]);
+    expect(await found('tag=area:procurement')).toEqual([]);
+    expect(await found('tag=mine')).toEqual([]);
+  });
+
   it('hides the models of a subscription that grants no access', async () => {
     const { publicId } = await json<{ publicId: string }>(await publish(OWNER.token, notebookId));
     await call(OPERATOR, `/access/platform/subscriptions/${ownerSubscription}/suspend`, {

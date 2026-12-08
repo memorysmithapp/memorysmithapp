@@ -118,6 +118,8 @@ function entryOf(item: Item): CatalogEntry {
     publishedAt,
     updatedAt: String(item['updatedAt'] ?? newest?.['createdAt'] ?? publishedAt),
     parameters: declared.map(parameterOf),
+    // An entry said before #651 carries no tags.
+    tags: Array.isArray(item['tags']) ? item['tags'].map(String) : [],
   };
 }
 

@@ -186,6 +186,11 @@ export const publicModelSchema = z.object({
   /** When what the catalog says of it was last said again. */
   updatedAt: instantSchema,
   parameters: z.array(parameterDeclarationSchema),
+  /**
+   * The tags of its notebook, its own and never a person's (#651, RN-KNW-111):
+   * what the catalog shows and filters by. An entry said before them has none.
+   */
+  tags: z.array(z.string()).default([]),
 });
 
 /**

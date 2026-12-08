@@ -1955,12 +1955,22 @@ const DEFINITIONS: readonly ToolDefinition[] = [
     title: 'Search the community models',
     description:
       'Finds the models published to the community, by every word given in their name, ' +
-      'objective, description, audience or author, and by language. Each answers its public ' +
-      'identifier, what it is for, its author and its parameters. Offer one ' +
-      'before designing a notebook from scratch, when it fits what the person wants.',
+      'objective, description, audience, author or tags, by language, and by tags. Each ' +
+      'answers its public identifier, what it is for, its author, its parameters and `tags`, ' +
+      "its notebook's own. A tag is a word or key:value (`school`, `environment:production`), " +
+      'compared whatever its case. Pass `tags` to find only the models that carry every one ' +
+      'of them; a key and a colon alone (`environment:`) matches every value of the key. ' +
+      'Offer one before designing a notebook from scratch, when it fits what the person wants.',
     inputSchema: object({
       query: { type: 'string', description: 'Optional: words to find.' },
       language: { type: 'string', description: 'Optional: a BCP 47 tag, such as pt or en.' },
+      tags: {
+        type: 'array',
+        items: { type: 'string' },
+        description:
+          'Optional. Only the models that carry every one of these tags: a tag, or a key ' +
+          'and a colon alone for every value of the key.',
+      },
     }),
     annotations: { readOnlyHint: true },
   },
