@@ -9755,34 +9755,17 @@ button.attachment-thumb:focus-visible {
   padding: 6px 8px;
   color: var(--text-soft);
 }
-.audit-lines {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.audit-line {
-  display: grid;
-  grid-template-columns: minmax(130px, auto) minmax(0, 1fr);
-  gap: 2px 14px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
-}
-.audit-line:last-child {
-  border-bottom: 0;
-}
-.audit-line > p {
-  grid-column: 2;
-  margin: 0;
-}
-.audit-line-when {
-  grid-row: 1 / span 3;
+/* The lines of the Audit page, a table as every list of the product (#647):
+   what happened takes the width, then the notebook, when and who, in the
+   soft text; on a phone each line stacks as a note of a folder. */
+.audit-lines .audit-line-where,
+.audit-lines .audit-line-who {
+  white-space: normal;
+  min-width: 9rem;
   color: var(--text-soft);
-  font-size: var(--text-2xs);
 }
-.audit-line-where,
-.audit-line-who {
+.audit-lines .audit-line-when {
   color: var(--text-soft);
-  font-size: var(--text-sm);
 }
 /* The note and the notebook of a line still open, but read as words, in the
    colour of their line, never as blue links; the pointer and the hover say
@@ -9800,19 +9783,10 @@ button.attachment-thumb:focus-visible {
   border-radius: var(--radius-xs);
   box-shadow: var(--focus-ring);
 }
-.audit-more {
-  display: flex;
-  justify-content: center;
-  margin-top: 12px;
-}
 @media (max-width: 640px) {
-  .audit-line {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .audit-line > p,
-  .audit-line-when {
-    grid-column: 1;
-    grid-row: auto;
+  .audit-lines .audit-line-where,
+  .audit-lines .audit-line-who {
+    min-width: 0;
   }
 }
 .shelf-grid.is-list .notebook-card-text .tag-chips {

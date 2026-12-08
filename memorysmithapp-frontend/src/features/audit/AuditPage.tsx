@@ -14,6 +14,7 @@ import { notebookAddress } from '../../shared/api/note-address';
 import { useDocumentTitle } from '../../shared/components/document-title';
 import { PageHeading } from '../../shared/components/PageHeading';
 import { Button } from '../../shared/components/Button';
+import { LIST_PAGE, ListPager } from '../../shared/components/ListPager';
 import { ChipSelect } from '../../shared/components/ChipSelect';
 import { CloseIcon } from '../../shared/components/icons';
 import { SelectMenu } from '../../shared/components/SelectMenu';
@@ -45,23 +46,37 @@ export function AuditPage() {
   const [params, setParams] = useSearchParams();
   const filters = useMemo(() => filtersOf(params), [params]);
   const query = serverQueryOf(filters);
+  // Twenty lines a page, as every list of the product (#647): the server reads
+  // one page at a time and says whether there is a next, never how many.
+  const asked = `${query}${query ? '&' : ''}limit=${LIST_PAGE}`;
   const timeline = useInfiniteQuery({
-    queryKey: queryKeys.auditTimeline(query),
+    queryKey: queryKeys.auditTimeline(asked),
     queryFn: ({ pageParam }) =>
       getAuditTimeline(
-        pageParam
-          ? `${query}${query ? '&' : ''}${cursorParamOf(filters)}=${encodeURIComponent(pageParam)}`
-          : query,
+        pageParam ? `${asked}&${cursorParamOf(filters)}=${encodeURIComponent(pageParam)}` : asked,
       ),
     initialPageParam: '',
     getNextPageParam: (last) => last.next ?? undefined,
   });
+  // Every line read so far: what the form offers to narrow by, and which
+  // items a later line deleted.
   const lines = useMemo(
     () => timeline.data?.pages.flatMap((page) => page.lines) ?? [],
     [timeline.data],
   );
   const notebooks = timeline.data?.pages[0]?.notebooks ?? [];
   const apply = (next: AuditFilters) => setParams(paramsOf(next));
+  // The page shown, kept with the query it pages: another filter or order
+  // starts again from the first.
+  const [paged, setPaged] = useState({ query: asked, page: 1 });
+  const loaded = timeline.data?.pages.length ?? 0;
+  const page = Math.max(1, Math.min(paged.query === asked ? paged.page : 1, loaded));
+  const pages = loaded + (timeline.hasNextPage ? 1 : 0);
+  const rows = timeline.data?.pages[page - 1]?.lines ?? [];
+  const turn = (next: number) => {
+    if (next > loaded && timeline.hasNextPage) void timeline.fetchNextPage();
+    setPaged({ query: asked, page: next });
+  };
 
   return (
     <section className="page audit-page">
@@ -84,123 +99,147 @@ export function AuditPage() {
       ) : (
         <>
           <AuditLines
-            lines={lines}
+            lines={rows}
+            read={lines}
             notebooks={notebooks}
             onSession={(session) => apply({ ...filters, session })}
             onProfile={(profile) => apply({ ...filters, profile })}
           />
-          {timeline.hasNextPage ? (
-            <div className="audit-more">
-              <Button
-                variant="quiet"
-                disabled={timeline.isFetchingNextPage}
-                onClick={() => void timeline.fetchNextPage()}
-              >
-                {timeline.isFetchingNextPage ? t('audit.loading') : t('audit.more')}
-              </Button>
-            </div>
-          ) : null}
+          <ListPager
+            page={page}
+            pages={pages}
+            total={null}
+            shown={rows.length}
+            onPage={turn}
+            holdNext={timeline.isFetchingNextPage}
+          />
         </>
       )}
     </section>
   );
 }
 
+/**
+ * The lines of a page, drawn as every list of the product is, the table of a
+ * folder's list (#647): what happened and what it is about, the notebook,
+ * when, and who; on a phone each line stacks its cells under their labels.
+ */
 function AuditLines({
   lines,
+  read,
   notebooks,
   onSession,
   onProfile,
 }: {
   lines: readonly TimelineLineDto[];
+  /** Every line read so far, which says what a later line deleted. */
+  read: readonly TimelineLineDto[];
   notebooks: readonly TimelineNotebookDto[];
   onSession: (session: string) => void;
   onProfile: (profile: string) => void;
 }) {
   const { t, i18n } = useTranslation();
+  // Short, with its time, as a history says when (#437).
   const when = new Intl.DateTimeFormat(intlLocale(i18n.language), {
-    dateStyle: 'medium',
+    dateStyle: 'short',
     timeStyle: 'short',
   });
   const byId = new Map(notebooks.map((notebook) => [notebook.notebookId, notebook]));
-  const deleted = deletedSubjects(lines);
+  const deleted = deletedSubjects(read);
   return (
-    <ol className="row-card audit-lines" aria-label={t('audit.lines')}>
-      {lines.map((line) => {
-        const notebook = byId.get(line.notebookId);
-        const gone = notebook?.deleted ?? false;
-        const subject = subjectAddress(line, { notebook: gone, deleted });
-        const name = nameOf(line);
-        const person = line.you ? t('noteAuthor.you') : t('noteAuthor.person');
-        return (
-          <li key={line.id} className="audit-line">
-            <time dateTime={line.at} className="audit-line-when">
-              {when.format(new Date(line.at))}
-            </time>
-            <p className="audit-line-what">
-              <strong>{kindLabel(line.kind, t)}</strong>
-              {name ? (
-                <> {subject ? <Link to={subject}>{name}</Link> : <span>{name}</span>}</>
-              ) : subject && line.subject !== 'NOTEBOOK' ? (
-                <>
-                  {' '}
-                  <Link to={subject}>{t('audit.open')}</Link>
-                </>
-              ) : null}
-            </p>
-            <p className="audit-line-where">
-              {notebook && !gone ? (
-                <Link to={notebookAddress(line.notebookId)}>{notebook.name}</Link>
-              ) : (
-                <span>
-                  {notebook?.name ?? line.notebookId}
-                  {gone ? ` ${t('audit.deletedNotebook')}` : ''}
-                </span>
-              )}
-            </p>
-            <p className="audit-line-who">
-              {line.agent ? (
-                line.profile ? (
-                  // The profile, like the session, narrows the timeline to
-                  // itself (#631): the form keeps no field for either.
-                  <Trans
-                    i18nKey="audit.byAgentAs"
-                    values={{ agent: line.agent, profile: line.profile, person }}
-                    components={{
-                      profile: (
+    <div className="folder-notes audit-table">
+      <div className="tables-grid-scroll">
+        <table className="tables-grid folder-notes-table audit-lines" aria-label={t('audit.lines')}>
+          <thead>
+            <tr>
+              <th scope="col">{t('audit.columns.what')}</th>
+              <th scope="col">{t('audit.columns.notebook')}</th>
+              <th scope="col">{t('audit.columns.when')}</th>
+              <th scope="col">{t('audit.columns.who')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((line) => {
+              const notebook = byId.get(line.notebookId);
+              const gone = notebook?.deleted ?? false;
+              const subject = subjectAddress(line, { notebook: gone, deleted });
+              const name = nameOf(line);
+              const person = line.you ? t('noteAuthor.you') : t('noteAuthor.person');
+              return (
+                <tr key={line.id} className="audit-line">
+                  <td className="folder-notes-name audit-line-what">
+                    <strong>{kindLabel(line.kind, t)}</strong>
+                    {name ? (
+                      <> {subject ? <Link to={subject}>{name}</Link> : <span>{name}</span>}</>
+                    ) : subject && line.subject !== 'NOTEBOOK' ? (
+                      <>
+                        {' '}
+                        <Link to={subject}>{t('audit.open')}</Link>
+                      </>
+                    ) : null}
+                  </td>
+                  <td data-label={t('audit.columns.notebook')} className="audit-line-where">
+                    {notebook && !gone ? (
+                      <Link to={notebookAddress(line.notebookId)}>{notebook.name}</Link>
+                    ) : (
+                      <span>
+                        {notebook?.name ?? line.notebookId}
+                        {gone ? ` ${t('audit.deletedNotebook')}` : ''}
+                      </span>
+                    )}
+                  </td>
+                  <td data-label={t('audit.columns.when')} className="audit-line-when">
+                    <time dateTime={line.at}>{when.format(new Date(line.at))}</time>
+                  </td>
+                  <td
+                    data-label={t('audit.columns.who')}
+                    className={line.agent ? 'audit-line-who is-agent' : 'audit-line-who'}
+                  >
+                    {line.agent ? (
+                      line.profile ? (
+                        // The profile, like the session, narrows the timeline to
+                        // itself (#631): the form keeps no field for either.
+                        <Trans
+                          i18nKey="audit.byAgentAs"
+                          values={{ agent: line.agent, profile: line.profile, person }}
+                          components={{
+                            profile: (
+                              <button
+                                type="button"
+                                className="audit-line-chip audit-line-profile"
+                                onClick={() => onProfile(line.profile ?? '')}
+                                title={t('audit.onlyProfile')}
+                              />
+                            ),
+                          }}
+                        />
+                      ) : (
+                        t('audit.byAgent', { agent: line.agent, person })
+                      )
+                    ) : (
+                      t('audit.byPerson', { person })
+                    )}
+                    {line.session ? (
+                      <>
+                        {' · '}
                         <button
                           type="button"
-                          className="audit-line-chip audit-line-profile"
-                          onClick={() => onProfile(line.profile ?? '')}
-                          title={t('audit.onlyProfile')}
-                        />
-                      ),
-                    }}
-                  />
-                ) : (
-                  t('audit.byAgent', { agent: line.agent, person })
-                )
-              ) : (
-                t('audit.byPerson', { person })
-              )}
-              {line.session ? (
-                <>
-                  {' · '}
-                  <button
-                    type="button"
-                    className="audit-line-chip audit-line-session"
-                    onClick={() => onSession(line.session ?? '')}
-                    title={t('audit.onlySession')}
-                  >
-                    {t('audit.session', { session: line.session.slice(-6) })}
-                  </button>
-                </>
-              ) : null}
-            </p>
-          </li>
-        );
-      })}
-    </ol>
+                          className="audit-line-chip audit-line-session"
+                          onClick={() => onSession(line.session ?? '')}
+                          title={t('audit.onlySession')}
+                        >
+                          {t('audit.session', { session: line.session.slice(-6) })}
+                        </button>
+                      </>
+                    ) : null}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 

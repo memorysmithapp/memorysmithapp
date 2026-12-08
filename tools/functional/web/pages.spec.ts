@@ -223,14 +223,18 @@ test.describe('the pages of an account', () => {
     await expect(app).toHaveURL(/match=any/);
   });
 
-  test('[page:/audit] lists what happened in a notebook and keeps a filter in the address, the order chosen and Clear at hand (#602, #629)', async ({
+  test('[page:/audit] lists what happened in a notebook as a table, and keeps a filter in the address, the order chosen and Clear at hand (#602, #629, #647)', async ({
     app,
     notebook,
     state,
-  }) => {
+  }, testInfo) => {
     await app.goto(`${state.surfaces.site}/audit?notebook=${notebook.notebookId}&kind=notebooks`);
-    const lines = app.locator('.audit-line');
+    const lines = app.locator('table.audit-lines tr.audit-line');
     await expect(lines.first()).toBeVisible();
+    await testInfo.attach('audit.png', {
+      body: await app.screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    });
     await expect(lines.first()).toContainText(notebook.name);
     // The notebook and the kind filtered are chips of their fields (#629).
     const chips = app.locator('.audit-filters .chip-select-chip');

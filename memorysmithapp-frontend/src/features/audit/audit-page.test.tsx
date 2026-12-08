@@ -143,7 +143,7 @@ describe('the Audit page', () => {
 
   it('reads the filters from the address and asks the server for their kinds', async () => {
     await mount('/audit?kind=notes-created&who=agent:Claude');
-    expect(api.timeline).toHaveBeenCalledWith('who=agent%3AClaude&kind=NoteCreated');
+    expect(api.timeline).toHaveBeenCalledWith('who=agent%3AClaude&kind=NoteCreated&limit=20');
     const chips = [...host.querySelectorAll('.chip-select-chip')].map((each) => each.textContent);
     expect(chips).toEqual(['Notes created']);
   });
@@ -154,7 +154,7 @@ describe('the Audit page', () => {
       host.querySelector<HTMLButtonElement>('.audit-line-session')?.click();
     });
     expect(new URLSearchParams(where).get('session')).toBe('01J8X2K9QZ3M4N5P6R7S8T9V0S');
-    expect(api.timeline).toHaveBeenLastCalledWith('session=01J8X2K9QZ3M4N5P6R7S8T9V0S');
+    expect(api.timeline).toHaveBeenLastCalledWith('session=01J8X2K9QZ3M4N5P6R7S8T9V0S&limit=20');
   });
 
   it('narrows to a profile from its line, says so as a chip, and its × takes it out (#631)', async () => {
@@ -262,15 +262,18 @@ describe('the Audit page', () => {
         ?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     });
     expect(new URLSearchParams(where).get('order')).toBe('oldest');
-    expect(api.timeline).toHaveBeenLastCalledWith('order=oldest');
-    for (let tries = 0; tries < 50 && !host.querySelector('.audit-more button'); tries++) {
+    expect(api.timeline).toHaveBeenLastCalledWith('order=oldest&limit=20');
+    // The pager of the product, its Next the second button (#647).
+    const next = () =>
+      host.querySelectorAll<HTMLButtonElement>('.tables-grid-pages button')[1] ?? null;
+    for (let tries = 0; tries < 50 && !next(); tries++) {
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 10));
       });
     }
-    await act(async () => host.querySelector<HTMLButtonElement>('.audit-more button')?.click());
+    await act(async () => next()?.click());
     expect(api.timeline).toHaveBeenLastCalledWith(
-      `order=oldest&after=${encodeURIComponent('2026-12-03T12:00:00.000Z|e3')}`,
+      `order=oldest&limit=20&after=${encodeURIComponent('2026-12-03T12:00:00.000Z|e3')}`,
     );
   });
 });
