@@ -111,7 +111,8 @@ export class KnowledgeKeys {
   /**
    * The personal tags of one person (#601), in a partition of their own in
    * the person's subscription: one item per notebook they tagged, under
-   * `NOTEBOOK#{v}`, so their whole listing is one Query.
+   * `NOTEBOOK#{v}`, and one per model of the community they tagged, under
+   * `MODEL#{publicId}` (#653), so each listing is one Query on its prefix.
    */
   personalTags(userId: string): string {
     return `S#${this.subscriptionId.value}#PTAGS#${userId}`;
@@ -119,6 +120,10 @@ export class KnowledgeKeys {
 
   personalTagsOf(notebookId: string): string {
     return `NOTEBOOK#${notebookId}`;
+  }
+
+  personalTagsOfModel(publicId: string): string {
+    return `MODEL#${publicId}`;
   }
 
   work(): string {

@@ -4,12 +4,14 @@
  *
  * Two kinds carry the same form. The notebook's own tags are written by
  * whoever administers it and seen by everybody who reaches it; a personal tag
- * is one person's, on any notebook they reach, and seen by them alone
- * (RN-KNW-111, RN-KNW-112). This module is the one place both kinds are read,
- * compared and filtered, by the services, the connector and the interface.
+ * is one person's, on any notebook they reach or any model of the community
+ * (#653), and seen by them alone (RN-KNW-111, RN-KNW-112). This module is the
+ * one place both kinds are read, compared and filtered, by the services, the
+ * connector and the interface.
  */
 
 import { z } from 'zod';
+import { ulidSchema } from './common.js';
 
 /** The longest tag, key and value together. */
 export const TAG_MAX_LENGTH = 64;
@@ -127,3 +129,14 @@ export const personalTagsSchema = z.object({
   tags: z.array(z.string()),
 });
 export type PersonalTagsDto = z.infer<typeof personalTagsSchema>;
+
+/**
+ * One person's tags on one model of the community (#653, RN-KNW-112), by its
+ * public identifier, as the listing of their tags on community models answers
+ * it: seen by them alone, and never by the catalog.
+ */
+export const communityPersonalTagsSchema = z.object({
+  publicId: ulidSchema,
+  tags: z.array(z.string()),
+});
+export type CommunityPersonalTagsDto = z.infer<typeof communityPersonalTagsSchema>;

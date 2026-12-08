@@ -368,3 +368,72 @@ describe('publishing a model to the community (#360)', () => {
     expect((await call(null, `/public/catalog/${publicId}`)).status).toBe(200);
   });
 });
+
+describe("a person's own tags on a model of the community (#653, RN-KNW-112)", () => {
+  const tagOn = (token: string, publicId: string, tags: unknown): Promise<Response> =>
+    call(token, `/knowledge/community-tags/${publicId}`, { method: 'PUT', body: { tags } });
+
+  it('are kept by the public identifier, seen by nobody else, and never reach the catalog', async () => {
+    await call(OWNER.token, `/knowledge/notebooks/${notebookId}/tags`, {
+      method: 'PUT',
+      body: { tags: ['area:procurement'] },
+    });
+    const { publicId } = await json<{ publicId: string }>(await publish(OWNER.token, notebookId));
+
+    // Read in either case, as the web writes identifiers in its addresses.
+    const set = await tagOn(STRANGER.token, publicId.toLowerCase(), [
+      ' Study : Later ',
+      'study:later',
+    ]);
+    expect(set.status).toBe(200);
+    expect(await json(set)).toEqual({ tags: ['Study:Later'] });
+    expect(await json(await call(STRANGER.token, '/knowledge/community-tags'))).toEqual([
+      { publicId, tags: ['Study:Later'] },
+    ]);
+    // Apart from the person's tags on notebooks, and nobody else's.
+    expect(await json(await call(STRANGER.token, '/knowledge/personal-tags'))).toEqual([]);
+    expect(await json(await call(OWNER.token, '/knowledge/community-tags'))).toEqual([]);
+    const read = await json<{ tags: string[] }>(await call(null, `/public/catalog/${publicId}`));
+    expect(read.tags).toEqual(['area:procurement']);
+    const found = await json<{ models: unknown[] }>(
+      await call(null, '/public/catalog?tag=study:later'),
+    );
+    expect(found.models).toEqual([]);
+
+    // Its owner may keep their own on it too, apart from the model's.
+    expect((await tagOn(OWNER.token, publicId, ['mine'])).status).toBe(200);
+    expect(await json(await call(OWNER.token, '/knowledge/community-tags'))).toEqual([
+      { publicId, tags: ['mine'] },
+    ]);
+
+    // None forgets the model.
+    const cleared = await tagOn(STRANGER.token, publicId, []);
+    expect(cleared.status).toBe(200);
+    expect(await json(cleared)).toEqual({ tags: [] });
+    expect(await json(await call(STRANGER.token, '/knowledge/community-tags'))).toEqual([]);
+  });
+
+  it('refuse what is no tag, and what is no identifier', async () => {
+    const { publicId } = await json<{ publicId: string }>(await publish(OWNER.token, notebookId));
+    expect((await tagOn(STRANGER.token, publicId, ['a:b:c'])).status).toBe(400);
+    expect((await tagOn(STRANGER.token, 'not-a-model', ['college'])).status).toBe(400);
+  });
+
+  it('answer a model that is not there, or withdrawn, as if it never were (INV-09)', async () => {
+    const unknown = await tagOn(STRANGER.token, '01JZZZZZZZZZZZZZZZZZZZZZZZ', ['college']);
+    expect(unknown.status).toBe(404);
+    const { publicId } = await json<{ publicId: string }>(await publish(OWNER.token, notebookId));
+    expect((await tagOn(STRANGER.token, publicId, ['college'])).status).toBe(200);
+    await call(OWNER.token, `/portability/models/${notebookId}/publication`, { method: 'DELETE' });
+    expect((await tagOn(STRANGER.token, publicId, ['college'])).status).toBe(404);
+  });
+
+  it('answer a model of a subscription that grants no access as if it were not there', async () => {
+    const { publicId } = await json<{ publicId: string }>(await publish(OWNER.token, notebookId));
+    await call(OPERATOR, `/access/platform/subscriptions/${ownerSubscription}/suspend`, {
+      method: 'POST',
+      body: {},
+    });
+    expect((await tagOn(STRANGER.token, publicId, ['college'])).status).toBe(404);
+  });
+});

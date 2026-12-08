@@ -988,9 +988,13 @@ export class InMemoryWorkSessionRepository implements WorkSessionRepository {
   }
 }
 
-/** The personal tags of a subscription's people (#601), as `DynamoPersonalTagStore` keeps them. */
+/**
+ * The personal tags of a subscription's people (#601), on notebooks and on
+ * models of the community (#653), as `DynamoPersonalTagStore` keeps them.
+ */
 export class InMemoryPersonalTagStore implements PersonalTagStore {
   private readonly byPerson = new Map<string, Map<string, string[]>>();
+  private readonly onModelsByPerson = new Map<string, Map<string, string[]>>();
 
   async listOf(userId: string): Promise<{ notebookId: string; tags: string[] }[]> {
     return [...(this.byPerson.get(userId) ?? new Map<string, string[]>())].map(
@@ -999,9 +1003,28 @@ export class InMemoryPersonalTagStore implements PersonalTagStore {
   }
 
   async put(userId: string, notebookId: string, tags: readonly string[]): Promise<void> {
-    const mine = this.byPerson.get(userId) ?? new Map<string, string[]>();
-    if (tags.length === 0) mine.delete(notebookId);
-    else mine.set(notebookId, [...tags]);
-    this.byPerson.set(userId, mine);
+    InMemoryPersonalTagStore.set(this.byPerson, userId, notebookId, tags);
+  }
+
+  async listModelsOf(userId: string): Promise<{ publicId: string; tags: string[] }[]> {
+    return [...(this.onModelsByPerson.get(userId) ?? new Map<string, string[]>())].map(
+      ([publicId, tags]) => ({ publicId, tags: [...tags] }),
+    );
+  }
+
+  async putOnModel(userId: string, publicId: string, tags: readonly string[]): Promise<void> {
+    InMemoryPersonalTagStore.set(this.onModelsByPerson, userId, publicId, tags);
+  }
+
+  private static set(
+    held: Map<string, Map<string, string[]>>,
+    userId: string,
+    id: string,
+    tags: readonly string[],
+  ): void {
+    const mine = held.get(userId) ?? new Map<string, string[]>();
+    if (tags.length === 0) mine.delete(id);
+    else mine.set(id, [...tags]);
+    held.set(userId, mine);
   }
 }

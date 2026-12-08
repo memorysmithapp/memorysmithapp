@@ -164,4 +164,68 @@ test.describe('the community catalog', () => {
       await other.call('DELETE', `/knowledge/notebooks/${notebookId}`);
     }
   });
+
+  test("[route:GET /knowledge/community-tags] [route:PUT /knowledge/community-tags/:p] a person keeps their own tags on somebody else's model, seen by nobody else and never in the catalog (#653)", async ({
+    other,
+    owner,
+    anonymous,
+  }) => {
+    const marker = `mine${randomBytes(4).toString('hex')}`;
+    await other.ok('PUT', '/access/profile', { name: 'Functional Author', avatar: 'initials' });
+    const notebookId = await modelOf(other, `Findings ${marker}`);
+    let publicId: string | null = null;
+
+    try {
+      const published = await other.ok<PublicModel>(
+        'PUT',
+        `/portability/models/${notebookId}/publication`,
+        { language: 'en', acceptLicence: true },
+      );
+      publicId = published.publicId;
+      const path = `/knowledge/community-tags/${publicId}`;
+
+      const set = await owner.ok<{ tags: string[] }>('PUT', path, {
+        tags: [` Case : ${marker} `, `case:${marker}`],
+      });
+      expect(set.tags).toEqual([`Case:${marker}`]);
+      const mine = await owner.ok<Array<{ publicId: string; tags: string[] }>>(
+        'GET',
+        '/knowledge/community-tags',
+      );
+      expect(mine).toContainEqual({ publicId, tags: [`Case:${marker}`] });
+
+      // Nobody else's, its author's included, and the catalog never carries them.
+      const theirs = await other.ok<Array<{ publicId: string }>>(
+        'GET',
+        '/knowledge/community-tags',
+      );
+      expect(theirs.some((each) => each.publicId === publicId)).toBe(false);
+      const read = await anonymous.ok<{ tags: string[] }>('GET', `/public/catalog/${publicId}`);
+      expect(read.tags).toEqual([]);
+      const found = await anonymous.ok<{ models: PublicModel[] }>(
+        'GET',
+        `/public/catalog?tag=case:${marker}`,
+      );
+      expect(found.models).toEqual([]);
+
+      // A model nobody published is not there.
+      expect(
+        (
+          await owner.call('PUT', '/knowledge/community-tags/01J0000000000000000000000Z', {
+            tags: ['x'],
+          })
+        ).status,
+      ).toBe(404);
+
+      // None forgets the model.
+      const cleared = await owner.ok<{ tags: string[] }>('PUT', path, { tags: [] });
+      expect(cleared.tags).toEqual([]);
+      const after = await owner.ok<Array<{ publicId: string }>>('GET', '/knowledge/community-tags');
+      expect(after.some((each) => each.publicId === publicId)).toBe(false);
+    } finally {
+      if (publicId) await owner.call('PUT', `/knowledge/community-tags/${publicId}`, { tags: [] });
+      await other.call('DELETE', `/portability/models/${notebookId}/publication`);
+      await other.call('DELETE', `/knowledge/notebooks/${notebookId}`);
+    }
+  });
 });

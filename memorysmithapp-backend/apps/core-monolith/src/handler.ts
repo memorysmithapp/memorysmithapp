@@ -74,7 +74,9 @@ import {
   TagNotebook,
 } from '@memorysmithapp/svc-knowledge/application/notebooks';
 import {
+  ListCommunityPersonalTags,
   ListPersonalTags,
+  SetCommunityPersonalTags,
   SetPersonalTags,
 } from '@memorysmithapp/svc-knowledge/application/personal-tags';
 import { DynamoPersonalTagStore } from '@memorysmithapp/svc-knowledge/adapters/personal-tags';
@@ -234,6 +236,7 @@ import {
   CreateFromCatalog,
   PublicationOf,
   PublishModel,
+  ReadCatalogModel,
   WithdrawModel,
   refreshPublication,
   type CatalogReading,
@@ -489,6 +492,17 @@ const knowledgeUseCases: KnowledgeUseCases = {
         }
         return (await openShareOf(request.subscription.userId, parsed.value, sharing)) !== null;
       },
+    ),
+  // A person's tags on a model of the community (#653), beside those on
+  // notebooks: the model is there when the catalog shows it to anybody.
+  listCommunityPersonalTags: (request) =>
+    new ListCommunityPersonalTags(
+      new DynamoPersonalTagStore(request.subscription, infra.db, infra.knowledgeTable),
+    ),
+  setCommunityPersonalTags: (request) =>
+    new SetCommunityPersonalTags(
+      new DynamoPersonalTagStore(request.subscription, infra.db, infra.knowledgeTable),
+      async (publicId) => (await new ReadCatalogModel(catalogReading).execute(publicId)).ok,
     ),
   // Deleting a notebook takes its shares, both sides (RN-ACC-028).
   deleteNotebook: (request) =>

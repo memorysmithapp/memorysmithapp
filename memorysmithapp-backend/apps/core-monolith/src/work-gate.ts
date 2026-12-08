@@ -91,6 +91,11 @@ export const CONNECTOR_ROUTES: readonly ConnectorRoute[] = [
   write('PATCH', `${NB}/style`, ['set_style']),
   write('PUT', `${NB}/tags`, ['set_tags']),
   person('PUT', '/knowledge/personal-tags/:v', "The person's own tags on a notebook (#601)."),
+  person(
+    'PUT',
+    '/knowledge/community-tags/:p',
+    "The person's own tags on a model of the community (#653).",
+  ),
   write('PUT', `${NB}/guidance`, ['set_guidance']),
   write('DELETE', `${NB}/guidance`, ['delete_guidance']),
   write('PUT', `${NB}/agent-profiles/:p`, ['set_agent_profile']),

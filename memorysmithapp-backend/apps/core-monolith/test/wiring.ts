@@ -116,7 +116,9 @@ import {
   SetNotebookRoleLimit,
 } from '@memorysmithapp/svc-knowledge/application/notebooks';
 import {
+  ListCommunityPersonalTags,
   ListPersonalTags,
+  SetCommunityPersonalTags,
   SetPersonalTags,
 } from '@memorysmithapp/svc-knowledge/application/personal-tags';
 import {
@@ -228,6 +230,7 @@ import {
   CreateFromCatalog,
   PublicationOf,
   PublishModel,
+  ReadCatalogModel,
   WithdrawModel,
   refreshPublication,
   type CatalogReading,
@@ -628,6 +631,13 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
         if (mine && !mine.isDeleted) return true;
         return (await openShareOf(request.subscription.userId, parsed.value, sharing)) !== null;
       }),
+    listCommunityPersonalTags: (request) =>
+      new ListCommunityPersonalTags(personalTagsOf(request.subscription)),
+    setCommunityPersonalTags: (request) =>
+      new SetCommunityPersonalTags(
+        personalTagsOf(request.subscription),
+        async (publicId) => (await new ReadCatalogModel(catalogReading).execute(publicId)).ok,
+      ),
     deleteNotebook: (request) =>
       new DeleteNotebookAndShares(
         knowledgeRepos(request.subscription),

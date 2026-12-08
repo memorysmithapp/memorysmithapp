@@ -39,7 +39,12 @@ import type {
   StyleNotebook,
   TagNotebook,
 } from '../../../application/notebooks.js';
-import type { ListPersonalTags, SetPersonalTags } from '../../../application/personal-tags.js';
+import type {
+  ListCommunityPersonalTags,
+  ListPersonalTags,
+  SetCommunityPersonalTags,
+  SetPersonalTags,
+} from '../../../application/personal-tags.js';
 import type {
   CreateFolder,
   DeleteTemplate,
@@ -110,6 +115,8 @@ export interface KnowledgeUseCases
   readonly tagNotebook: (request: KnowledgeRequest) => TagNotebook;
   readonly listPersonalTags: (request: KnowledgeRequest) => ListPersonalTags;
   readonly setPersonalTags: (request: KnowledgeRequest) => SetPersonalTags;
+  readonly listCommunityPersonalTags: (request: KnowledgeRequest) => ListCommunityPersonalTags;
+  readonly setCommunityPersonalTags: (request: KnowledgeRequest) => SetCommunityPersonalTags;
   readonly deleteNotebook: (request: KnowledgeRequest) => DeleteNotebook;
   readonly putGuidance: (request: KnowledgeRequest) => PutGuidance;
   readonly deleteGuidance: (request: KnowledgeRequest) => DeleteGuidance;
@@ -352,6 +359,47 @@ export function createKnowledgeRoutes(useCases: KnowledgeUseCases): Hono<{ Varia
       by: author.value,
     });
     return present(c, set, (tags) => ({ notebookId: notebookId.value.value, tags: [...tags] }));
+  });
+
+  /**
+   * One person's tags on models of the community (#653, RN-KNW-112), by the
+   * public identifier of each: kept in the person's subscription, beside their
+   * tags on notebooks, and never in the catalog.
+   */
+  app.get('/community-tags', async (c) => {
+    const request = c.get('knowledge');
+    const listed = await useCases
+      .listCommunityPersonalTags(request)
+      .execute({ userId: request.subscription.userId.value });
+    return present(c, listed, (entries) => entries);
+  });
+
+  app.put('/community-tags/:p', async (c) => {
+    const request = c.get('knowledge');
+    const author = request.authorship;
+    if (!author.ok) return fail(c, author.error);
+    const publicId = ulidSchema.safeParse(c.req.param('p'));
+    if (!publicId.success) return fail(c, DomainError.validation('Invalid model identifier'));
+    // A person's own words, written from the interface only, as on a notebook.
+    if (author.value.agent) {
+      return fail(
+        c,
+        DomainError.forbidden("Personal tags are the person's, written from the interface"),
+      );
+    }
+    const parsed = putTagsRequestSchema.safeParse(await c.req.json().catch(() => ({})));
+    if (!parsed.success) {
+      return fail(
+        c,
+        DomainError.validation(parsed.error.issues[0]?.message ?? 'Tags are a list of tags'),
+      );
+    }
+    const set = await useCases.setCommunityPersonalTags(request).execute({
+      publicId: publicId.data,
+      tags: parsed.data.tags,
+      by: author.value,
+    });
+    return present(c, set, (tags) => ({ tags: [...tags] }));
   });
 
   /**
