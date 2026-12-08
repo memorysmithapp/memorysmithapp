@@ -121,8 +121,8 @@ export function AuditPage() {
 
 /**
  * The lines of a page, drawn as every list of the product is, the table of a
- * folder's list (#647): what happened and what it is about, the notebook,
- * when, and who; on a phone each line stacks its cells under their labels.
+ * folder's list (#647): the notebook, when, what happened and what it is
+ * about, and who; on a phone each line stacks its cells under their labels.
  */
 function AuditLines({
   lines,
@@ -152,9 +152,9 @@ function AuditLines({
         <table className="tables-grid folder-notes-table audit-lines" aria-label={t('audit.lines')}>
           <thead>
             <tr>
-              <th scope="col">{t('audit.columns.what')}</th>
               <th scope="col">{t('audit.columns.notebook')}</th>
               <th scope="col">{t('audit.columns.when')}</th>
+              <th scope="col">{t('audit.columns.what')}</th>
               <th scope="col">{t('audit.columns.who')}</th>
             </tr>
           </thead>
@@ -167,17 +167,6 @@ function AuditLines({
               const person = line.you ? t('noteAuthor.you') : t('noteAuthor.person');
               return (
                 <tr key={line.id} className="audit-line">
-                  <td className="folder-notes-name audit-line-what">
-                    <strong>{kindLabel(line.kind, t)}</strong>
-                    {name ? (
-                      <> {subject ? <Link to={subject}>{name}</Link> : <span>{name}</span>}</>
-                    ) : subject && line.subject !== 'NOTEBOOK' ? (
-                      <>
-                        {' '}
-                        <Link to={subject}>{t('audit.open')}</Link>
-                      </>
-                    ) : null}
-                  </td>
                   <td data-label={t('audit.columns.notebook')} className="audit-line-where">
                     {notebook && !gone ? (
                       <Link to={notebookAddress(line.notebookId)}>{notebook.name}</Link>
@@ -190,6 +179,17 @@ function AuditLines({
                   </td>
                   <td data-label={t('audit.columns.when')} className="audit-line-when">
                     <time dateTime={line.at}>{when.format(new Date(line.at))}</time>
+                  </td>
+                  <td data-label={t('audit.columns.what')} className="audit-line-what">
+                    <strong>{kindLabel(line.kind, t)}</strong>
+                    {name ? (
+                      <> {subject ? <Link to={subject}>{name}</Link> : <span>{name}</span>}</>
+                    ) : subject && line.subject !== 'NOTEBOOK' ? (
+                      <>
+                        {' '}
+                        <Link to={subject}>{t('audit.open')}</Link>
+                      </>
+                    ) : null}
                   </td>
                   <td
                     data-label={t('audit.columns.who')}

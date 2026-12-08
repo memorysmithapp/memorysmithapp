@@ -9778,8 +9778,14 @@ button.attachment-thumb:focus-visible {
   color: var(--text-soft);
 }
 /* The lines of the Audit page, a table as every list of the product (#647):
-   what happened takes the width, then the notebook, when and who, in the
-   soft text; on a phone each line stacks as a note of a folder. */
+   the notebook, when, what happened and who, each as wide as it holds, what
+   happened the widest but never the whole row; on a phone each line stacks
+   as a note of a folder. */
+.audit-lines .audit-line-what {
+  width: 40%;
+  min-width: 14rem;
+  white-space: normal;
+}
 .audit-lines .audit-line-where,
 .audit-lines .audit-line-who {
   white-space: normal;
@@ -9806,8 +9812,10 @@ button.attachment-thumb:focus-visible {
   box-shadow: var(--focus-ring);
 }
 @media (max-width: 640px) {
+  .audit-lines .audit-line-what,
   .audit-lines .audit-line-where,
   .audit-lines .audit-line-who {
+    width: auto;
     min-width: 0;
   }
 }
