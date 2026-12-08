@@ -1882,6 +1882,7 @@
     "intro": "The roles an assistant works as in this notebook. The Guidance holds for every one of them; each profile adds its role, what it knows, how it behaves and where it stops. A Work session names the profile it works as: the only one is taken on its own, and with several the assistant chooses.",
     "empty": "This notebook declares no agent profile yet.",
     "new": "New agent profile",
+    "newShort": "New profile",
     "name": "Name",
     "nameHint": "One word: a letter, then letters, digits or hyphens. A name is not changed later.",
     "description": "Description",

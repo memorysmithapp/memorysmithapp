@@ -15,6 +15,7 @@ issues each entry cites.
 
 - **A note whose name nobody can read has no name.** A `name:` that is only a zero-width space, or that carries a control character or a control of the direction of text, which drew one name as another in a listing, now leaves the note unnamed, as a name carrying `#`, `[`, `]` or `|` already did: it is stored, rendered and searchable, and no link reaches it by that name. A name with an emoji joined by U+200D is kept. The reading page, the editor and the assistant's notices take MemorySmith Markdown 0.15 (#655).
 - **The Definition of an agent profile is written on the paper.** Its box was white around an editor drawn on the paper, two backgrounds in one field; the box is now the paper the editor draws on, as is the box of the stored definition shown beside a conflict, in the light and the dark theme (#656).
+- **A new agent profile starts from the bar of the page.** *New profile* is no longer a blue button after the last profile: it sits at the right of the breadcrumb line, white with a border like *History* and *Generate PDF* on a note, with its label on a computer and its icon alone on a phone, and the form of the new profile opens at the top of the page (#657).
 
 ## [0.26.0] - 2026-12-07
 
