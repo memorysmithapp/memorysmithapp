@@ -214,6 +214,13 @@ test.describe('the pages of an account', () => {
     await app.goto(`${state.surfaces.site}/notebooks?tag=no-such-tag-601`);
     await expect(card).toHaveCount(0);
     await expect(app.locator('.home-empty')).toBeVisible();
+    // Two tags, one of them carried: All hides the notebook, Any shows it (#645).
+    await app.goto(`${state.surfaces.site}/notebooks?tag=semester:1&tag=no-such-tag-645`);
+    await expect(card).toHaveCount(0);
+    const match = app.locator('.tag-filter [role="radiogroup"]');
+    await match.locator('[role="radio"]').nth(1).click();
+    await expect(card).toBeVisible();
+    await expect(app).toHaveURL(/match=any/);
   });
 
   test('[page:/audit] lists what happened in a notebook and keeps a filter in the address, the order chosen and Clear at hand (#602, #629)', async ({

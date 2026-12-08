@@ -4,7 +4,7 @@
  */
 
 import { useQuery } from '@tanstack/react-query';
-import { tagKey, tagsMatchAll } from '@memorysmithapp/contracts';
+import { tagKey, tagMatches, tagsMatchAll } from '@memorysmithapp/contracts';
 import { listPersonalTags } from '../../shared/api/source';
 import { queryKeys } from '../../shared/api/query-keys';
 
@@ -14,13 +14,27 @@ export function usePersonalTags(): ReadonlyMap<string, string[]> {
   return new Map((query.data ?? []).map((entry) => [entry.notebookId, entry.tags]));
 }
 
-/** Whether a notebook answers every filter, by a tag of its own or one of the person's. */
+/** Whether a notebook must carry every tag chosen, or one of them is enough (#645). */
+export type TagMatch = 'all' | 'any';
+
+/** The match an address asks for: `match=any`, and all otherwise. */
+export function tagMatchOf(written: string | null): TagMatch {
+  return written === 'any' ? 'any' : 'all';
+}
+
+/**
+ * Whether a notebook answers the filters, by a tag of its own or one of the
+ * person's: every one of them, or, when the person chose Any (#645), one.
+ */
 export function answersFilters(
   filters: readonly string[],
   own: readonly string[],
   personal: readonly string[],
+  match: TagMatch = 'all',
 ): boolean {
-  return tagsMatchAll(filters, [...own, ...personal]);
+  const tags = [...own, ...personal];
+  if (match === 'any') return filters.some((filter) => tags.some((tag) => tagMatches(filter, tag)));
+  return tagsMatchAll(filters, tags);
 }
 
 /**

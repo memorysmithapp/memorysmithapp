@@ -2,6 +2,8 @@ import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { readTagFilter, tagKey } from '@memorysmithapp/contracts';
 import { ChipSelect } from '../../shared/components/ChipSelect';
+import { Segmented } from '../../shared/components/Segmented';
+import type { TagMatch } from './tags';
 
 /**
  * The filter of the shelf by tags (#601): each tag chosen narrows the list,
@@ -15,10 +17,15 @@ export function TagFilter({
   filters,
   suggestions,
   onChange,
+  match = 'all',
+  onMatch,
 }: {
   filters: readonly string[];
   suggestions: readonly string[];
   onChange: (filters: string[]) => void;
+  /** Every tag chosen, or any of them (#645); asked only while two or more are. */
+  match?: TagMatch;
+  onMatch?: (match: TagMatch) => void;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -61,6 +68,17 @@ export function TagFilter({
         empty={suggestions.length === 0 ? t('tags.noneYet') : undefined}
         invalid={refused}
       />
+      {filters.length > 1 && onMatch ? (
+        <Segmented<TagMatch>
+          label={t('tags.match')}
+          value={match}
+          onChange={onMatch}
+          options={[
+            { value: 'all', label: t('tags.matchAll') },
+            { value: 'any', label: t('tags.matchAny') },
+          ]}
+        />
+      ) : null}
       {filters.length > 0 ? (
         <button type="button" className="link-button" onClick={() => onChange([])}>
           {t('tags.clearFilters')}

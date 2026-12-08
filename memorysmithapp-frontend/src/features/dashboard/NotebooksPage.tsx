@@ -24,7 +24,13 @@ import type { NotebookSummary } from '../../shared/types/api';
 import { Button } from '../../shared/components/Button';
 import { useSearchParams } from 'react-router-dom';
 import { TagFilter } from '../tags/TagFilter';
-import { answersFilters, filterSuggestions, usePersonalTags } from '../tags/tags';
+import {
+  answersFilters,
+  filterSuggestions,
+  usePersonalTags,
+  tagMatchOf,
+  type TagMatch,
+} from '../tags/tags';
 
 /** One card of the row: a notebook of mine, or one shared with me (#256). */
 type Entry =
@@ -59,12 +65,17 @@ export function NotebooksPage() {
    */
   const [search, setSearch] = useSearchParams();
   const filters = search.getAll('tag');
-  const setFilters = (next: string[]) =>
+  // All the tags chosen, or any of them (#645), kept in the address with them;
+  // taking the filters out takes it back to All.
+  const match = tagMatchOf(search.get('match'));
+  const setFilters = (next: string[], nextMatch: TagMatch = match) =>
     setSearch(
       (current) => {
         const params = new URLSearchParams(current);
         params.delete('tag');
+        params.delete('match');
         for (const filter of next) params.append('tag', filter);
+        if (next.length > 1 && nextMatch === 'any') params.set('match', 'any');
         return params;
       },
       { replace: true },
@@ -165,7 +176,7 @@ export function NotebooksPage() {
           // A share still waiting carries nothing to filter by.
           if (entry.kind === 'shared' && entry.share.state === 'pending') return false;
           const { own, mine } = tagsOf(entry);
-          return answersFilters(filters, own, mine);
+          return answersFilters(filters, own, mine, filters.length > 1 ? match : 'all');
         });
   const suggestions = filterSuggestions(
     (entries ?? []).flatMap((entry) => {
@@ -202,7 +213,13 @@ export function NotebooksPage() {
         // (#631), and first in the row of the shelf's controls (#640).
         filter={
           entries && entries.length > 0 ? (
-            <TagFilter filters={filters} suggestions={suggestions} onChange={setFilters} />
+            <TagFilter
+              filters={filters}
+              suggestions={suggestions}
+              onChange={(next) => setFilters(next)}
+              match={match}
+              onMatch={(next) => setFilters(filters, next)}
+            />
           ) : undefined
         }
       />
@@ -238,7 +255,11 @@ export function NotebooksPage() {
       ) : null}
       {entries?.length === 0 && <p className="hint home-empty">{t('dashboard.noNotebooks')}</p>}
       {entries && entries.length > 0 && shown?.length === 0 ? (
-        <p className="hint home-empty">{t('tags.noMatch', { tags: filters.join(', ') })}</p>
+        <p className="hint home-empty">
+          {t(filters.length > 1 && match === 'any' ? 'tags.noMatchAny' : 'tags.noMatch', {
+            tags: filters.join(', '),
+          })}
+        </p>
       ) : null}
 
       <NewNotebookDialog open={creating} onClose={() => setCreating(false)} />

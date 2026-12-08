@@ -1930,6 +1930,10 @@
     "filterWritten": "Filtrar por “{{tag}}”",
     "noneYet": "Nenhum caderno tem tag ainda. Dê uma pelo ⋯ do card, em Tags.",
     "clearFilters": "Limpar",
+    "match": "Quais tags",
+    "matchAll": "Todas as tags",
+    "matchAny": "Qualquer tag",
+    "noMatchAny": "Nenhum caderno tem alguma destas tags: {{tags}}.",
     "filterRefused": "Isso não é uma tag: uma palavra, chave:valor, ou chave: sozinha.",
     "noMatch": "Nenhum caderno tem {{tags}}.",
     "refusal": {

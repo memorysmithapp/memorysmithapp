@@ -1927,6 +1927,10 @@
     "filterWritten": "Filter by “{{tag}}”",
     "noneYet": "No notebook has a tag yet. Give one from a card’s ⋯, under Tags.",
     "clearFilters": "Clear",
+    "match": "Which tags",
+    "matchAll": "All tags",
+    "matchAny": "Any tag",
+    "noMatchAny": "No notebook carries any of these tags: {{tags}}.",
     "filterRefused": "That is no tag: a word, key:value, or key: alone.",
     "noMatch": "No notebook carries {{tags}}.",
     "refusal": {
