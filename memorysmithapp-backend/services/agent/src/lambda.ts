@@ -14,10 +14,11 @@ import { buildConnectorBinder, buildToolAdapter, deploymentOf } from './main/com
 const config = loadConfig();
 
 /**
- * The composition root of svc-agent. In the modular monolith the gateways run
- * the use cases in process; when the contexts become separate deployables they
- * call the internal API over HTTP with IAM auth, and only this line changes
- * (ADR-005).
+ * The composition root of svc-agent. The tool adapter reaches the core over
+ * HTTPS with the caller's own token (ADR-005). The one call signed with the
+ * IAM credentials of this function is the connector binding at /token, a
+ * route of Access only this role may reach, which records which connector a
+ * token was issued to and reaches no content (ADR-009).
  */
 export const handler = handle(
   createApp(
