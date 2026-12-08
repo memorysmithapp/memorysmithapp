@@ -27,6 +27,7 @@ issues each entry cites.
 
 ### Changed
 
+- **The definition of an agent profile is written in the editor of a note.** It is Markdown, and the dialog of a profile now offers the editor every note has, opening in edit mode with its switch to see it as it will read, in place of a bare text box (#650).
 - **A field that chooses takes the focus as one thin border in the ink, as a button.** The tag filter, the tag editor of the Tags dialog, the notebooks and kinds of the Audit page and every closed list no longer draw two blue borders, one inside the other, when they take the focus or open (#649).
 - **The Audit page lists its lines as every list of the product, twenty a page.** The lines are a table — what happened, the notebook, when and who — as the history of a notebook is, and the pager of the product turns the pages, saying which lines it shows, instead of a *Show older* button that kept growing the page; the profile and the session of a line still narrow the timeline (#647).
 - **The tag filter of the Notebooks page chooses between all the tags and any of them.** With two tags or more chosen, *All tags* lists the notebooks that carry every one, as before, and *Any tag* those that carry at least one, so `semester:1` and `semester:2` together show both semesters; the choice stays in the address with the tags, and a link carries it (#645).

@@ -39,6 +39,19 @@ vi.mock('../../shared/api/source', () => ({
   deleteAgentProfile: vi.fn(),
 }));
 
+// The editor of a note draws the definition (#650); here a box stands in for
+// it, holding what the form gives it and handing back what is typed.
+vi.mock('../../shared/components/NoteContent', () => ({
+  ReadOnlyMarkdown: ({ markdown }: { markdown: string }) => <div>{markdown}</div>,
+  MarkdownField: ({
+    markdown,
+    onChange,
+  }: {
+    markdown: string;
+    onChange: (markdown: string) => void;
+  }) => <textarea value={markdown} onChange={(event) => onChange(event.target.value)} />,
+}));
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let ProfileForm: typeof ProfileFormType;

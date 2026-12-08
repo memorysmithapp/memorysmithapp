@@ -789,6 +789,49 @@ export function ReadOnlyMarkdown({ markdown }: { markdown: string }) {
 }
 
 /**
+ * Markdown written in a form, with the editor of a note (#650): the
+ * definition of an agent profile, which belongs to no note. It opens in edit
+ * mode, its switch showing it as it will be read; it attaches no file and
+ * suggests no `[[link]]`, and every change goes to the form, which saves it.
+ */
+export function MarkdownField({
+  markdown,
+  onChange,
+}: {
+  markdown: string;
+  onChange: (markdown: string) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const theme = usePreferences((state) => state.theme);
+  const paper = usePreferences((state) => state.paper);
+  const strings = useMemo(() => noteStrings(t, intlLocale(i18n.language)), [t, i18n.language]);
+  const [mode, setMode] = useState<NoteMode>('edit');
+  return (
+    <div className="markdown-field">
+      <NoteBody
+        markdown={markdown}
+        resolve={() => null}
+        reaches={() => 0}
+        loadNote={async () => null}
+        renderLink={(link) => <span className={link.className}>{link.children}</span>}
+        writable={false}
+        actions={false}
+        buttons="icon"
+        strings={strings}
+        theme={READING_THEME}
+        scheme={effectiveTheme(theme, paper)}
+        editable
+        mode={mode}
+        onModeChange={setMode}
+        onChange={(next) => {
+          onChange(next);
+        }}
+      />
+    </div>
+  );
+}
+
+/**
  * The names of notes that start with what was typed, then those that hold it,
  * each group in the order of the notebook; compared after NFC and without
  * regard to case, so *ata* finds *Ata 12*.

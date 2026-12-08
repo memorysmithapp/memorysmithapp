@@ -2280,8 +2280,17 @@
   border-radius: var(--radius-xl);
   background: var(--surface);
 }
-.agent-profile-form .field textarea {
-  font-family: var(--font-mono, ui-monospace, monospace);
+/* Markdown written in a form (#650): the editor of a note in a box of the
+   form's fields, which grows with what is written up to a height and then
+   scrolls inside. */
+.markdown-field {
+  min-height: 12rem;
+  max-height: 32rem;
+  overflow-y: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
 }
 .template-card > summary {
   min-height: 50px;

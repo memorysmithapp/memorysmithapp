@@ -940,13 +940,13 @@ test.describe('the pages of an account', () => {
     await expect(app.locator('.slot-delete')).toHaveCount(0);
   });
 
-  test('[page:/notebooks/:notebookId/agent-profiles] lists the agent profiles of a notebook, each opened to its definition, and deletes one (#586)', async ({
+  test('[page:/notebooks/:notebookId/agent-profiles] lists the agent profiles of a notebook, each opened to its definition, writes it in the editor of a note, and deletes one (#586, #650)', async ({
     app,
     owner,
     notebook,
     state,
     words,
-  }) => {
+  }, testInfo) => {
     await owner.ok('PUT', `/knowledge/notebooks/${notebook.notebookId}/agent-profiles/Smith`, {
       description: 'A financial auditor who only reads the entries',
       content: '## Role\n\nAudits the entries of the year, and writes opinions.',
@@ -964,6 +964,31 @@ test.describe('the pages of an account', () => {
     // Its definition is read when it opens, drawn as a note reads.
     await card.locator('summary').click();
     await expect(card.locator('.markdown').first()).toContainText('Audits the entries of the year');
+
+    // Its definition is Markdown, written in the editor of a note (#650).
+    await card.locator('.agent-profile-actions button').first().click();
+    const editor = app.locator('.agent-profile-form .markdown-field .markdown-editor .cm-content');
+    await expect(editor).toBeVisible();
+    await editor.click();
+    await app.keyboard.press('Control+End');
+    await app.keyboard.type('\n\nNever writes an entry.', { delay: 20 });
+    await testInfo.attach('agent-profile-editor.png', {
+      body: await app.screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    });
+    await app.locator('.agent-profile-form button[type="submit"]').click();
+    await expect(app.locator('.agent-profile-form')).toHaveCount(0);
+    await expect
+      .poll(
+        async () =>
+          (
+            await owner.ok<{ content: string }>(
+              'GET',
+              `/knowledge/notebooks/${notebook.notebookId}/agent-profiles/Smith`,
+            )
+          ).content,
+      )
+      .toMatch(/writes opinions\.\n\nNever writes an entry\.\s*$/);
 
     // The owner administers the notebook, so the card deletes it, asking first.
     await card.locator('.agent-profile-actions button.is-danger').click();

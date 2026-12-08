@@ -15,7 +15,7 @@ import {
 import { ActionWord } from '../../shared/components/ActionWord';
 import { Button } from '../../shared/components/Button';
 import { ChevronRightIcon, PencilIcon, PlusIcon, TrashIcon } from '../../shared/components/icons';
-import { ReadOnlyMarkdown } from '../../shared/components/NoteContent';
+import { MarkdownField, ReadOnlyMarkdown } from '../../shared/components/NoteContent';
 import { TemplateSkeleton } from '../../shared/components/skeletons';
 import { useDocumentTitle } from '../../shared/components/document-title';
 import { NotebookBar, contextCrumbs } from '../structure/NotebookBreadcrumb';
@@ -237,6 +237,9 @@ export function ProfileForm({
   // save was refused because it changed elsewhere.
   const [base, setBase] = useState<string | null>(existing?.revision ?? null);
   const [stored, setStored] = useState<StoredProfile | null>(null);
+  // Taking the stored profile replaces the definition from outside the
+  // editor, which then starts again from it (#650).
+  const [replaced, setReplaced] = useState(0);
   const problem = profileDraftProblem(draft, existing ? [] : taken);
 
   const save = async (over: string | null = base) => {
@@ -284,6 +287,7 @@ export function ProfileForm({
     setDraft({ name: stored.name, description: stored.description, content: stored.content });
     setBase(stored.revision);
     setStored(null);
+    setReplaced((count) => count + 1);
   };
 
   return (
@@ -318,15 +322,15 @@ export function ProfileForm({
           />
         </label>
       </div>
-      <div className="field">
-        <label>
-          <span className="field-label">{t('agentProfiles.definition')}</span>
-          <textarea
-            rows={14}
-            value={draft.content}
-            onChange={(event) => setDraft({ ...draft, content: event.target.value })}
-          />
-        </label>
+      {/* Markdown, written in the editor of a note (#650); a div, not a
+          label, around an editor that is no single control. */}
+      <div className="field agent-profile-definition">
+        <span className="field-label">{t('agentProfiles.definition')}</span>
+        <MarkdownField
+          key={replaced}
+          markdown={draft.content}
+          onChange={(content) => setDraft((current) => ({ ...current, content }))}
+        />
       </div>
       {failure ? <p className="field-hint is-wrong">{failure}</p> : null}
       {stored ? (
