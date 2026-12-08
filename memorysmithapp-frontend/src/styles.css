@@ -729,10 +729,10 @@
   margin: 0;
 }
 .global-search .search-box input {
-  /* White, as everything else in the header, and round at both ends, as the
-     avatar and the bell beside it are (#422). */
+  /* White, as everything else in the header, and rounded as every other
+     field of the product, no longer a pill (#652). */
   background: var(--surface);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-lg);
   padding-left: 38px;
   padding-right: 64px;
 }
@@ -3510,8 +3510,8 @@ body:has(.markdown dialog[open]) .app-main {
 }
 .search-box input:focus {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: var(--focus-ring);
+  border-color: var(--text);
+  box-shadow: none;
 }
 .search-empty {
   font-size: var(--text-xs);
@@ -5494,8 +5494,8 @@ button.attachment-thumb:focus-visible {
 }
 .transfer-field input:focus-visible {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--text);
+  box-shadow: none;
 }
 .transfer-field input[aria-invalid='true'] {
   border-color: var(--danger);
@@ -6518,8 +6518,8 @@ button.attachment-thumb:focus-visible {
 }
 .field input:focus-visible {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--text);
+  box-shadow: none;
 }
 .field input[aria-invalid='true'] {
   border-color: var(--danger);
@@ -6799,8 +6799,8 @@ button.attachment-thumb:focus-visible {
 }
 .transfer-field textarea:focus-visible {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--text);
+  box-shadow: none;
 }
 .transfer-field textarea[aria-invalid='true'],
 .transfer-field input[aria-invalid='true'] {
@@ -7912,8 +7912,8 @@ button.attachment-thumb:focus-visible {
 }
 .field textarea:focus-visible {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--text);
+  box-shadow: none;
 }
 .model-page {
   max-width: 48rem;
@@ -9278,8 +9278,8 @@ button.attachment-thumb:focus-visible {
   textarea
 ):focus-visible {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--text);
+  box-shadow: none;
 }
 :where(input, select, textarea):disabled {
   opacity: 0.6;
@@ -9315,7 +9315,8 @@ button.attachment-thumb:focus-visible {
 }
 /* A field that chooses — a closed list, a field of chips, the tag editor —
    takes the focus as one thin border in the ink, as a button's edge, never
-   the accent with a ring (#649). */
+   the accent with a ring (#649); a field that is written in does the same
+   (#652). */
 .select-menu-button:focus-visible,
 .select-menu-button.is-open {
   outline: none;
