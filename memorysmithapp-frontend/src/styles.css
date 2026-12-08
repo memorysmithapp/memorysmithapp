@@ -2099,6 +2099,15 @@
   line-height: 1.4;
   color: var(--text-soft);
 }
+/* The hint beside a title never takes the title's room: a title grows from
+   nothing, so a hint as wide as the head left it none and drew over it
+   (#658). Beside the title it keeps half the head at most and wraps there. */
+.template-card > summary > .template-card-hint {
+  max-width: 50%;
+}
+.template-card > summary:has(> .template-card-hint) {
+  padding-block: 8px;
+}
 .folder-empty {
   margin: 14px 0 0;
   color: var(--text-soft);
@@ -2362,6 +2371,18 @@
   .template-card > summary {
     min-height: 52px;
     padding: 0 6px 0 14px;
+  }
+  /* On a phone half a head is too narrow to read: the hint goes under the
+     title, aligned with it past the chevron (#658). */
+  .template-card > summary:has(> .template-card-hint) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    padding-block: 10px;
+  }
+  .template-card > summary > .template-card-hint {
+    flex-basis: 100%;
+    max-width: none;
+    padding-left: calc(16px + 10px);
   }
   .template-card-link {
     height: 44px;
