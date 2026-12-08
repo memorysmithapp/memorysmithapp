@@ -158,19 +158,51 @@ function fail(c: Context, error: DomainError): Response {
 }
 
 /**
+ * Whether a token was issued to the app client of the connector proxy, so an
+ * agent holds it, whoever sends it: the same question `ResolveAuthorship` asks
+ * before it looks the connector up.
+ */
+function isConnectorToken(deps: AppDependencies, session: AccessRequest): boolean {
+  return (
+    deps.connectorClientId !== undefined && session.credential.clientId === deps.connectorClientId
+  );
+}
+
+/**
  * Who a request is, told to its log line as soon as it is known: identifiers
  * only, never a name or an address.
  */
 function annotateCaller(deps: AppDependencies, session: AccessRequest): void {
-  const channel: Channel =
-    deps.connectorClientId !== undefined && session.credential.clientId === deps.connectorClientId
-      ? 'mcp'
-      : 'web';
+  const channel: Channel = isConnectorToken(deps, session) ? 'mcp' : 'web';
   annotate({
     userId: session.profile.userId.value,
     channel,
     ...(session.context ? { subscriptionId: session.context.subscriptionId.value } : {}),
   });
+}
+
+/** The methods that only read; every other one may change something. */
+const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/** The routes of the platform's administrators (RN-SUB-016). */
+const PLATFORM_PATH = /^\/access\/platform(?:\/|$)/;
+
+/**
+ * Why a request of the account made with a connector's token may not run, or
+ * null when it may (#646, RN-AGT-086). An assistant never acts on the account,
+ * whatever its Work session: every write under `/access` is the person's, in
+ * the interface. Reading stays open, since the connector reads its identity
+ * and the notebooks shared with the person, and the routes of the platform
+ * answer a connector as they answer anybody who is not its administrator.
+ */
+function accountRefusal(method: string, path: string): DomainError | null {
+  if (PLATFORM_PATH.test(path)) return DomainError.forbidden('Not found');
+  if (READ_METHODS.has(method)) return null;
+  return DomainError.preconditionFailed(
+    'This changes the account, which an agent never does, whatever its Work session: the ' +
+      'person makes it in MemorySmith. Nothing was done.',
+    { reason: 'account' },
+  );
 }
 
 /**
@@ -296,6 +328,14 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
     const session = await authenticate(deps.verifier, c.req.header('authorization'));
     if (!session.ok) return fail(c, session.error);
     annotateCaller(deps, session.value);
+    // A connector's token acts on no account (#646): a write here is refused
+    // whatever its session, and the platform is not there for it even when
+    // its person administers it. The binding of the proxy never reaches this
+    // point: it is answered above, carrying no session of its own.
+    if (isConnectorToken(deps, session.value)) {
+      const refused = accountRefusal(c.req.method, c.req.path);
+      if (refused) return fail(c, refused);
+    }
     // Each load of the web app asks for its session once: its line says which
     // browser opened it, as a family, so a person asked to sign in again can
     // be told apart from one moving between browsers (#526).
