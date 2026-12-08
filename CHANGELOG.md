@@ -14,6 +14,7 @@ issues each entry cites.
 ### Fixed
 
 - **A note whose name nobody can read has no name.** A `name:` that is only a zero-width space, or that carries a control character or a control of the direction of text, which drew one name as another in a listing, now leaves the note unnamed, as a name carrying `#`, `[`, `]` or `|` already did: it is stored, rendered and searchable, and no link reaches it by that name. A name with an emoji joined by U+200D is kept. The reading page, the editor and the assistant's notices take MemorySmith Markdown 0.15 (#655).
+- **The Definition of an agent profile is written on the paper.** Its box was white around an editor drawn on the paper, two backgrounds in one field; the box is now the paper the editor draws on, as is the box of the stored definition shown beside a conflict, in the light and the dark theme (#656).
 
 ## [0.26.0] - 2026-12-07
 

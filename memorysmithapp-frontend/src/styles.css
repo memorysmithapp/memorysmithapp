@@ -2277,11 +2277,12 @@
   padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
-  background: var(--surface);
+  background: var(--bg);
 }
 /* Markdown written in a form (#650): the editor of a note in a box of the
    form's fields, which grows with what is written up to a height and then
-   scrolls inside. */
+   scrolls inside. The box is the paper the editor draws on, so the two are
+   one surface (#656). */
 .markdown-field {
   min-height: 12rem;
   max-height: 32rem;
@@ -2289,7 +2290,7 @@
   padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
-  background: var(--surface);
+  background: var(--bg);
 }
 /* A definition has no properties: the editor offers none to add (#650). */
 .markdown-field .edit-add-properties {
