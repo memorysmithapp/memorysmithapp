@@ -25,7 +25,8 @@ test('an agent writes by the Guidance and the Template in a Work session, a pers
   const agent = await connectAgent(state.surfaces.mcp, connector.accessToken);
   try {
     // The agent declares its work, then reads before it writes, in the
-    // session: the Guidance, the folder, its Template (#577).
+    // session: the skill write-notes (#659), the Guidance, the folder, its
+    // Template (#577).
     const session = sessionOf(
       await beginWork(agent, {
         kind: 'write-notes',
@@ -34,6 +35,8 @@ test('an agent writes by the Guidance and the Template in a Work session, a pers
       }),
     );
     expect(session).not.toBeNull();
+    const skill = await callTool(agent, 'get_skill', { name: 'write-notes', session });
+    expect(skill.isError).toBeFalsy();
     const context = await callTool(agent, 'get_notebook_context', {
       notebook: notebook.notebookId,
       session,

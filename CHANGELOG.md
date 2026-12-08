@@ -11,6 +11,20 @@ issues each entry cites.
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-08
+
+### Changed
+
+- **A new agent profile starts from the bar of the page.** *New profile* is no longer a blue button after the last profile: it sits at the right of the breadcrumb line, white with a border like *History* and *Generate PDF* on a note, with its label on a computer and its icon alone on a phone, and the form of the new profile opens at the top of the page (#657).
+
+### Fixed
+
+- **A note whose name nobody can read has no name.** A `name:` that is only a zero-width space, or that carries a control character or a control of the direction of text, which drew one name as another in a listing, now leaves the note unnamed, as a name carrying `#`, `[`, `]` or `|` already did: it is stored, rendered and searchable, and no link reaches it by that name. A name with an emoji joined by U+200D is kept. The reading page, the editor and the assistant's notices take MemorySmith Markdown 0.15 (#655).
+- **The Definition of an agent profile is written on the paper.** Its box was white around an editor drawn on the paper, two backgrounds in one field; the box is now the paper the editor draws on, as is the box of the stored definition shown beside a conflict, in the light and the dark theme (#656).
+- **The name of an agent profile is no longer covered by its description.** On a phone the description ran over the name in the head of its card; it now goes under the name. On a computer a long description wraps in the right half of the head and leaves the name its room. The same holds for the parts of a model's contents and a folder's Template (#658).
+- **An assistant reads `write-notes` before it writes a note.** A Work session of writing notes waited only on the notebook's context and the folder's Template, so an assistant could write notes without ever reading the notation the product interprets — the frontmatter and its `name:`, the contents and table blocks, captions, links. It now waits on the skill `write-notes` too, as every other kind of work waits on its own: a note written before it is refused naming `get_skill(name: "write-notes", session: …)`, and the session's *Work sessions* tab shows the step (#659).
+- **The graph no longer draws `system-notes` as a table on its own.** It is the notes themselves, one row per note, and was drawn alone, as if unrelated to them, whenever no note showed it and no dashboard drew from it. It is now drawn only where it is used, linked to the notes that show it and the dashboards that draw from it; every table the notebook keeps is drawn as before (#661).
+
 ## [0.26.0] - 2026-12-07
 
 ### Added
@@ -1319,7 +1333,8 @@ Search by meaning left the version, with the whole vector index: the explanation
 
 - The HMAC key signing the `state` of the CIMD proxy moved from a Lambda environment variable to Secrets Manager, read at runtime. As an environment variable the value sat in clear text.
 
-[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.26.1...HEAD
+[0.26.1]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.23.0...v0.24.0

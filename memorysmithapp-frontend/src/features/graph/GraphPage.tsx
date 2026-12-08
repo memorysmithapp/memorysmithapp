@@ -49,6 +49,7 @@ import { CloseIcon, GearIcon, HelpIcon, PlayIcon, StopIcon } from '../../shared/
 import { GraphHelp, type HelpNode } from './GraphHelp';
 import { COLLISION_GAP, linkLength, radiiOf } from './node-scale';
 import { ButtonLink } from '../../shared/components/Button';
+import { drawnTables } from './drawn-tables';
 
 interface GraphFile {
   nodes: {
@@ -446,6 +447,11 @@ export function GraphPage() {
       .then(([graph, kept, shown, held, used, boards]) => {
         if (!live) return;
         const tableList = held.map((table) => ({ id: table.tableId, name: table.name }));
+        const drawnBoards = boards.map((board) => ({
+          id: board.dashboardId,
+          name: board.name,
+          tables: dashboardTables(board.definition, tableList),
+        }));
         setData({
           nodes: graph.nodes.map((note) => ({
             // The identifier, because two notes may carry one name and the
@@ -464,18 +470,20 @@ export function GraphPage() {
                 .find((each) => each.name.normalize('NFC') === file.name.normalize('NFC'))
                 ?.notes.map((note) => note.noteId) ?? [],
           })),
-          tables: tableList.map((table) => ({
-            ...table,
-            notes:
-              used
-                .find((use) => sameName(use.table, table.name))
-                ?.notes.map((note) => note.noteId) ?? [],
-          })),
-          dashboards: boards.map((board) => ({
-            id: board.dashboardId,
-            name: board.name,
-            tables: dashboardTables(board.definition, tableList),
-          })),
+          // system-notes is the notes themselves, drawn only where used (#661).
+          tables: drawnTables(
+            held.map((table) => ({
+              id: table.tableId,
+              name: table.name,
+              system: table.system === true,
+              notes:
+                used
+                  .find((use) => sameName(use.table, table.name))
+                  ?.notes.map((note) => note.noteId) ?? [],
+            })),
+            drawnBoards,
+          ),
+          dashboards: drawnBoards,
         });
         setTruncated(graph.truncated);
       })

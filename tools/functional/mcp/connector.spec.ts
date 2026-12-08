@@ -1459,6 +1459,7 @@ test.describe('every write runs in a Work session (#577)', () => {
     expect(added.text).toContain(`get_skill(name: "keep-tables", session: "${session}")`);
 
     for (const [tool, args] of [
+      ['get_skill', { name: 'write-notes' }],
       ['get_notebook_context', { notebook: notebook.notebookId }],
       ['get_skill', { name: 'keep-tables' }],
     ] as const) {
@@ -1544,10 +1545,16 @@ test.describe('every write runs in a Work session (#577)', () => {
     };
     const early = await callRaw(agent, 'create_note', write);
     expect(early.isError).toBe(true);
+    // A note waits on the skill write-notes as on the context (#659).
+    expect(early.text).toContain(`get_skill(name: "write-notes", session: "${session}")`);
     expect(early.text).toContain(
       `get_notebook_context(notebook: "${notebook.notebookId}", session: "${session}")`,
     );
     await callRaw(agent, 'get_notebook_context', { notebook: notebook.notebookId, session });
+    const unskilled = await callRaw(agent, 'create_note', write);
+    expect(unskilled.isError).toBe(true);
+    expect(unskilled.text).toContain(`get_skill(name: "write-notes", session: "${session}")`);
+    await callRaw(agent, 'get_skill', { name: 'write-notes', session });
     const after = await callRaw(agent, 'create_note', write);
     expect(after.isError, after.text).toBe(false);
   });

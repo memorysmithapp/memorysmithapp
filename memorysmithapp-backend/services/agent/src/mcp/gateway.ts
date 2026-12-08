@@ -4,9 +4,11 @@
  * appears below. Swapping protocol tomorrow is swapping the
  * adapter above these, and the domain does not notice.
  *
- * In the modular monolith the implementations call the use cases in process;
- * in the six-deployable shape they call the internal API over HTTP with IAM
- * auth. Either way this file is unchanged (ADR-005).
+ * Their implementations (adapters/http-gateways.ts) reach the core over HTTPS
+ * with the caller's own token, never a credential of this service: the
+ * subscription, the role and the authorship of every call are the person's,
+ * as they are from the browser (INV-02, RN-AGT-001). This file is unchanged by
+ * where the core runs (ADR-005).
  */
 
 import type {

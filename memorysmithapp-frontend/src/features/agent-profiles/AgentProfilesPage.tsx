@@ -18,7 +18,7 @@ import { ChevronRightIcon, PencilIcon, PlusIcon, TrashIcon } from '../../shared/
 import { MarkdownField, ReadOnlyMarkdown } from '../../shared/components/NoteContent';
 import { TemplateSkeleton } from '../../shared/components/skeletons';
 import { useDocumentTitle } from '../../shared/components/document-title';
-import { NotebookBar, contextCrumbs } from '../structure/NotebookBreadcrumb';
+import { BarButton, NotebookBar, contextCrumbs } from '../structure/NotebookBreadcrumb';
 import type { NotebookOutletContext } from '../structure/NotebookLayout';
 import { useNotebookId } from '../structure/route-ids';
 import { profileDraftProblem, profileSkeleton, type ProfileDraft } from './profile-draft';
@@ -50,7 +50,19 @@ export function AgentProfilesPage() {
 
   return (
     <>
-      <NotebookBar crumbs={contextCrumbs(notebookId, t, t('agentProfiles.title'))} />
+      <NotebookBar crumbs={contextCrumbs(notebookId, t, t('agentProfiles.title'))}>
+        {/* A new profile is an action of the page, at the right of its bar as
+            the actions of a note are (#657): whoever administers the notebook,
+            below the limit, and not while one is being written. */}
+        {administer && listed.isSuccess && !adding && profiles.length < AGENT_PROFILE_LIMIT ? (
+          <BarButton
+            icon={<PlusIcon />}
+            label={t('agentProfiles.newShort')}
+            title={t('agentProfiles.new')}
+            onClick={() => setAdding(true)}
+          />
+        ) : null}
+      </NotebookBar>
       <article className="content-pane is-wide agent-profiles-page">
         <p className="page-intro">{t('agentProfiles.intro')}</p>
         {listed.isPending ? (
@@ -59,6 +71,15 @@ export function AgentProfilesPage() {
           <p className="status">{t(messageKeyOf(listed.error))}</p>
         ) : (
           <>
+            {/* The form of a new profile opens under the bar, where its
+                button is, not after the last profile (#657). */}
+            {administer && adding ? (
+              <ProfileForm
+                notebookId={notebookId}
+                taken={profiles.map((profile) => profile.name)}
+                onDone={() => setAdding(false)}
+              />
+            ) : null}
             {profiles.length === 0 && !adding ? <p>{t('agentProfiles.empty')}</p> : null}
             {profiles.map((profile) => (
               <ProfileCard
@@ -68,20 +89,8 @@ export function AgentProfilesPage() {
                 administer={administer}
               />
             ))}
-            {administer ? (
-              adding ? (
-                <ProfileForm
-                  notebookId={notebookId}
-                  taken={profiles.map((profile) => profile.name)}
-                  onDone={() => setAdding(false)}
-                />
-              ) : profiles.length < AGENT_PROFILE_LIMIT ? (
-                <Button variant="primary" small onClick={() => setAdding(true)}>
-                  <ActionWord icon={<PlusIcon />} word={t('agentProfiles.new')} />
-                </Button>
-              ) : (
-                <p className="hint">{t('agentProfiles.limit', { count: AGENT_PROFILE_LIMIT })}</p>
-              )
+            {administer && profiles.length >= AGENT_PROFILE_LIMIT ? (
+              <p className="hint">{t('agentProfiles.limit', { count: AGENT_PROFILE_LIMIT })}</p>
             ) : null}
           </>
         )}

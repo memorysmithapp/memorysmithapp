@@ -144,8 +144,21 @@ describe('the gate of a Work session (RN-KNW-101)', () => {
     ).toBe(0);
   });
 
+  it('refuses a note write before the skill write-notes is read, naming it (#659)', () => {
+    const session = begun('write-notes');
+    need(session.read(RULES, contextRead(NOTEBOOK)));
+    const before = session.check(RULES, { tool: 'create_note', notebook: NOTEBOOK }, at(1));
+    expect(refusal(before).details).toMatchObject({
+      reason: 'reads-missing',
+      missing: [skillRead('write-notes')],
+    });
+    need(session.read(RULES, skillRead('write-notes'), at(2)));
+    expect(session.check(RULES, { tool: 'create_note', notebook: NOTEBOOK }, at(3)).ok).toBe(true);
+  });
+
   it('asks a note write for the Template of the folder it lands in, when the folder has one', () => {
     const session = begun('write-notes');
+    need(session.read(RULES, skillRead('write-notes')));
     need(session.read(RULES, contextRead(NOTEBOOK)));
     const templated = { folderId: FOLDER, hasTemplate: true };
     const waiting = session.check(RULES, {
@@ -231,6 +244,7 @@ describe('closing a Work session (RN-KNW-102)', () => {
 
   it('records done when every step is, and given up as given up', () => {
     const session = begun('write-notes');
+    need(session.read(RULES, skillRead('write-notes')));
     need(session.read(RULES, contextRead(NOTEBOOK)));
     session.done(RULES, { tool: 'create_note', notebook: NOTEBOOK });
     session.finish(RULES, { result: 'done', summary: 'Wrote it' });

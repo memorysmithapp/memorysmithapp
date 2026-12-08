@@ -10,7 +10,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { AgentProfileSummaryDto } from '@memorysmithapp/contracts';
+import { AGENT_PROFILE_LIMIT, type AgentProfileSummaryDto } from '@memorysmithapp/contracts';
 import { queryKeys } from '../../shared/api/query-keys';
 import type { NotebookStructure } from '../../shared/types/api';
 
@@ -63,6 +63,26 @@ describe('the agent profiles of a notebook', () => {
     const html = render([SMITH], false);
     expect(html).toContain('Smith');
     expect(html).not.toContain('New agent profile');
+  });
+
+  it('offers a new profile at the right of the bar, as the actions of a note are (#657)', () => {
+    const html = render([SMITH], true);
+    const bar = html.slice(html.indexOf('notebook-bar-actions'), html.indexOf('</article>'));
+    expect(bar.indexOf('New profile')).toBeGreaterThan(-1);
+    expect(bar.indexOf('New profile')).toBeLessThan(bar.indexOf('content-pane'));
+    expect(html).toContain('title="New agent profile"');
+    expect(html).toContain('is-bar');
+    expect(html).not.toContain('is-primary');
+  });
+
+  it('offers no new profile at the limit, and says why', () => {
+    const many = Array.from({ length: AGENT_PROFILE_LIMIT }, (_, at) => ({
+      ...SMITH,
+      name: `P${at}`,
+    }));
+    const html = render(many, true);
+    expect(html).not.toContain('New profile');
+    expect(html).toContain(`A notebook declares at most ${AGENT_PROFILE_LIMIT} agent profiles.`);
   });
 
   it('says when the notebook declares none', () => {

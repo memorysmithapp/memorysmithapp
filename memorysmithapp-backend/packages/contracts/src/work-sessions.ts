@@ -108,10 +108,13 @@ export const WORK_KIND_SPECS: Readonly<Record<WorkKind, WorkKindSpec>> = {
   'write-notes': {
     kind: 'write-notes',
     summary: 'Write, change, move, order or delete notes.',
-    skill: null,
+    // The notation a note is written in is the skill's, and a note written
+    // without it is where unnamed notes and malformed blocks come from (#659).
+    skill: 'write-notes',
     createsNotebook: false,
     releases: [...NOTE_TOOLS, 'reorder_note', 'delete_note', 'next_number'],
     steps: [
+      { id: 'read-skill', does: 'Read the skill write-notes', read: 'skill' },
       { id: 'read-context', does: 'Read the context of each notebook', read: 'context' },
       {
         id: 'write',

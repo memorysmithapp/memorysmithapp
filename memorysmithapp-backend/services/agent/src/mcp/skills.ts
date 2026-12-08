@@ -198,7 +198,7 @@ folders or templates of a shared one does.
 
 ${inASession(
   'design-notebook',
-  'A notebook it creates joins it. The one real note of each folder is writing notes: add an intent `write-notes` naming the new notebook, and read its context and the template of the folder first, as the next agent will.',
+  'A notebook it creates joins it. The one real note of each folder is writing notes: add an intent `write-notes` naming the new notebook, and read the skill `write-notes`, its context and the template of the folder first, as the next agent will.',
 )}
 
 ## The order of the work
@@ -811,7 +811,7 @@ ${SHARED_NOTEBOOKS}
 
 ${inASession(
   'write-notes',
-  'A note written in a folder with a template waits on a read of that template with `get_template`, made with the session.',
+  'A note waits on this skill read with the session, as on the context: read it with `get_skill`, passing the session, before the first note. A note written in a folder with a template also waits on a read of that template with `get_template`, made with the session.',
 )}
 
 ## A note, from top to bottom

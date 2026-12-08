@@ -185,7 +185,11 @@ describe('a Work session opens with a plan (RN-KNW-100)', () => {
       agent: CLAUDE,
       intents: [{ kind: 'write-notes', notebooks: [where.notebookId] }],
     });
-    expect(session.intents[0]?.steps.map((step) => step.id)).toEqual(['read-context', 'write']);
+    expect(session.intents[0]?.steps.map((step) => step.id)).toEqual([
+      'read-skill',
+      'read-context',
+      'write',
+    ]);
 
     // The person, through the interface, opens none.
     expect((await begin('write-notes', [where.notebookId], OWNER)).status).toBe(400);
@@ -223,9 +227,16 @@ describe('the gate (RN-KNW-101)', () => {
     });
     expect(early.status).toBe(412);
     expect(await early.json()).toMatchObject({
-      details: { reason: 'reads-missing', missing: [`context:${where.notebookId}`] },
+      details: {
+        reason: 'reads-missing',
+        missing: ['skill:write-notes', `context:${where.notebookId}`],
+      },
     });
 
+    // The notation a note is written in waits to be read, as the context does (#659).
+    expect(
+      (await record(sessionId, { phase: 'read', tool: 'get_skill', skill: 'write-notes' })).status,
+    ).toBe(200);
     expect(
       (
         await record(sessionId, {
@@ -257,6 +268,7 @@ describe('the gate (RN-KNW-101)', () => {
       ).status,
     ).toBeLessThan(300);
     const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [where.notebookId]));
+    await record(sessionId, { phase: 'read', tool: 'get_skill', skill: 'write-notes' });
     await record(sessionId, {
       phase: 'read',
       tool: 'get_notebook_context',
@@ -294,6 +306,7 @@ describe('a write names its session, and the trail keeps it (RN-KNW-104)', () =>
   it('records the session in the authorship of the write', async () => {
     const where = await place();
     const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [where.notebookId]));
+    await record(sessionId, { phase: 'read', tool: 'get_skill', skill: 'write-notes' });
     await record(sessionId, {
       phase: 'read',
       tool: 'get_notebook_context',
@@ -337,6 +350,7 @@ describe('closing a Work session (RN-KNW-102)', () => {
   it('records partial with the steps still pending, and a notebook lists it (RN-KNW-103)', async () => {
     const where = await place();
     const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [where.notebookId]));
+    await record(sessionId, { phase: 'read', tool: 'get_skill', skill: 'write-notes' });
     await record(sessionId, {
       phase: 'read',
       tool: 'get_notebook_context',
@@ -516,6 +530,7 @@ describe('the agent profiles of a notebook (#586)', () => {
     const where = await place();
     await declare(where.notebookId, 'Smith');
     const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [where.notebookId]));
+    await record(sessionId, { phase: 'read', tool: 'get_skill', skill: 'write-notes' });
     await record(sessionId, {
       phase: 'read',
       tool: 'get_notebook_context',
@@ -599,6 +614,7 @@ describe('the core gates every write of a connector, whatever client sent it (#6
   it('refuses a write its plan does not release, as the check of the connector does', async () => {
     const where = await place();
     const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [where.notebookId]));
+    await record(sessionId, { phase: 'read', tool: 'get_skill', skill: 'write-notes' });
     await record(sessionId, {
       phase: 'read',
       tool: 'get_notebook_context',
@@ -673,10 +689,15 @@ describe('the core gates every write of a connector, whatever client sent it (#6
       details: {
         reason: 'reads-missing',
         tool: 'create_note',
-        missing: [`context:${where.notebookId}`, `template:${where.notebookId}/${where.folderId}`],
+        missing: [
+          'skill:write-notes',
+          `context:${where.notebookId}`,
+          `template:${where.notebookId}/${where.folderId}`,
+        ],
       },
     });
 
+    await record(sessionId, { phase: 'read', tool: 'get_skill', skill: 'write-notes' });
     await record(sessionId, {
       phase: 'read',
       tool: 'get_notebook_context',
@@ -701,6 +722,7 @@ describe('the core gates every write of a connector, whatever client sent it (#6
   it('lets through the write its plan releases once the reads are made, and records no step of it', async () => {
     const where = await place();
     const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [where.notebookId]));
+    await record(sessionId, { phase: 'read', tool: 'get_skill', skill: 'write-notes' });
     await record(sessionId, {
       phase: 'read',
       tool: 'get_notebook_context',

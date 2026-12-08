@@ -135,6 +135,13 @@ async function writingSession(token: string, notebookId: string): Promise<string
   });
   expect(begun.status).toBe(201);
   const { sessionId } = (await begun.json()) as { sessionId: string };
+  // A note waits on the skill write-notes as on the context (#659).
+  const skill = await call(`/knowledge/work-sessions/${sessionId}/calls`, {
+    method: 'POST',
+    token,
+    body: { phase: 'read', tool: 'get_skill', skill: 'write-notes' },
+  });
+  expect(skill.status).toBe(200);
   const read = await call(`/knowledge/work-sessions/${sessionId}/calls`, {
     method: 'POST',
     token,

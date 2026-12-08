@@ -1885,6 +1885,7 @@
     "intro": "Os papéis que um assistente assume neste caderno. A Orientação vale para todos eles; cada perfil acrescenta o seu papel, o que conhece, como se comporta e onde para. Uma sessão de trabalho diz o perfil em que trabalha: o único é assumido sozinho e, havendo vários, o assistente escolhe.",
     "empty": "Este caderno ainda não declara nenhum perfil de agente.",
     "new": "Novo perfil de agente",
+    "newShort": "Novo perfil",
     "name": "Nome",
     "nameHint": "Uma palavra: uma letra, depois letras, dígitos ou hífens. O nome não muda depois.",
     "description": "Descrição",

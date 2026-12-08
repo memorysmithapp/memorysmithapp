@@ -48,7 +48,8 @@ describe('a Work session as the notebook lists it (#577)', () => {
   it('counts the steps done of every intent, and names the skill a kind reads', () => {
     expect(stepCount(session({}).intents)).toEqual({ done: 2, of: 3 });
     expect(skillOfKind('keep-files')).toBe('keep-files');
-    expect(skillOfKind('write-notes')).toBeNull();
+    // Writing notes reads its skill as every other kind does (#659).
+    expect(skillOfKind('write-notes')).toBe('write-notes');
   });
 });
 
