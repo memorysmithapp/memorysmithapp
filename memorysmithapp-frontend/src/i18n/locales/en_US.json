@@ -1145,6 +1145,15 @@
         "four": "Grok opens the MemorySmith sign-in page in a window of its own; sign in with this same account and authorise it. The connector then reads <b>Connected</b>.",
         "five": "In a conversation, click the <b>+</b>, then <b>Connectors</b> and <b>MemorySmith.app</b>, which joins your message, and ask for your notebooks."
       },
+      "muse": {
+        "heading": "In Muse",
+        "one": "In a conversation with Muse, paste the prompt above and send it.",
+        "two": "Muse shows the connector with a <b>Connect</b> button. Clicking it opens <b>Add custom connector</b>, which asks for the <b>Client ID</b>: paste the Client ID above into it and click <b>Add</b>. There is no client secret.",
+        "three": "Click <b>Continue</b>, sign in with this same account and authorise it.",
+        "four": "Once the connection is authorised, ask Muse for your notebooks.",
+        "clientId": "Client ID",
+        "prompt": "I want to connect MemorySmith to Muse through MCP.\n\nThe MCP server is remote, at {{endpoint}}"
+      },
       "sameAccount": "Whichever tool you use, sign in with the same account you are reading this with: the assistant reaches exactly the notebooks you reach, with exactly your permissions, and every change it makes is recorded under your name."
     },
     "agent": {
@@ -1174,6 +1183,9 @@
       },
       "grok": {
         "one": "Grok's code reaches the address above as it comes: there is no setting to change."
+      },
+      "muse": {
+        "one": "Attach the file in a conversation with Muse and ask for it to be kept."
       }
     },
     "install": {

@@ -199,6 +199,31 @@ export interface FetchClientMetadataOptions {
   maxBytes?: number;
   /** Skip DNS resolution (used by unit tests that stub fetch). */
   skipDnsCheck?: boolean;
+  /**
+   * Documents this host publishes itself, by their client_id (#665): one of
+   * them is validated as it is, without fetching it back through the network.
+   */
+  hosted?: ReadonlyMap<string, ClientMetadataDocument>;
+}
+
+/** The document itself, when it lists the redirect_uri requested; the refusal otherwise. */
+function withRegisteredRedirect(
+  document: ClientMetadataDocument,
+  requestedRedirectUri: string,
+): CimdResult {
+  const registered = document.redirect_uris.some((candidate) =>
+    redirectUriMatches(requestedRedirectUri, candidate),
+  );
+  if (!registered) {
+    return {
+      ok: false,
+      error: {
+        code: 'REDIRECT_URI_NOT_REGISTERED',
+        detail: 'redirect_uri is not listed in the client metadata document',
+      },
+    };
+  }
+  return { ok: true, document };
 }
 
 /**
@@ -215,6 +240,9 @@ export async function resolveClientMetadata(
     timeoutMs = FETCH_TIMEOUT_MS,
     maxBytes = MAX_DOCUMENT_BYTES,
   } = options;
+
+  const hosted = options.hosted?.get(clientId);
+  if (hosted) return withRegisteredRedirect(hosted, requestedRedirectUri);
 
   const url = parseClientIdUrl(clientId);
   if (!url) {
@@ -268,18 +296,5 @@ export async function resolveClientMetadata(
 
   const result = parseDocument(raw, clientId);
   if (!result.ok) return result;
-
-  const registered = result.document.redirect_uris.some((candidate) =>
-    redirectUriMatches(requestedRedirectUri, candidate),
-  );
-  if (!registered) {
-    return {
-      ok: false,
-      error: {
-        code: 'REDIRECT_URI_NOT_REGISTERED',
-        detail: 'redirect_uri is not listed in the client metadata document',
-      },
-    };
-  }
-  return result;
+  return withRegisteredRedirect(result.document, requestedRedirectUri);
 }

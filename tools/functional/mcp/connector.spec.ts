@@ -102,6 +102,37 @@ test.describe('the connector before a tool is called', () => {
     expect(server['registration_endpoint']).toBeUndefined();
   });
 
+  test('publishes the Client ID of a client that publishes none, and lets it sign in (#665)', async ({
+    state,
+  }) => {
+    const clientId = `${state.surfaces.mcp}/clients/muse-ai.json`;
+    const callback = 'https://agent.meta.ai/api/hatch/oauth/callback';
+    const served = await fetch(clientId, { redirect: 'manual' });
+    expect(served.status).toBe(200);
+    expect(await served.json()).toEqual({
+      client_id: clientId,
+      client_name: 'Muse',
+      redirect_uris: [callback],
+    });
+
+    const authorize = (redirectUri: string): Promise<Response> =>
+      fetch(
+        `${state.surfaces.mcp}/authorize?${new URLSearchParams({
+          response_type: 'code',
+          client_id: clientId,
+          redirect_uri: redirectUri,
+          code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+          code_challenge_method: 'S256',
+          state: 'functional',
+        }).toString()}`,
+        { redirect: 'manual' },
+      );
+    const accepted = await authorize(callback);
+    expect(accepted.status).toBe(302);
+    expect(accepted.headers.get('location')).toContain('/oauth2/authorize?');
+    expect((await authorize('https://evil.example.com/cb')).status).toBe(400);
+  });
+
   test('tells an agent which environment this is and which version it runs (RN-AGT-026)', async ({
     agent,
     state,

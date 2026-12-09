@@ -21,6 +21,7 @@ type BudgetResource = {
       BudgetName: string;
       BudgetLimit: { Amount: number; Unit: string };
       CostFilters?: Record<string, string[]>;
+      FilterExpression?: unknown;
     };
     NotificationsWithSubscribers: Array<{
       Notification: { NotificationType: string; Threshold: number };
@@ -55,17 +56,23 @@ describe('the budgets of production', () => {
     }
   });
 
-  it('hold the whole account at US$ 20, above the floor it costs standing still', () => {
+  it('hold the whole account at US$ 40, the ceiling of every product it runs (#664)', () => {
     const account = named('memorysmith-account-monthly');
-    expect(account.Properties.Budget.BudgetLimit).toEqual({ Amount: 20, Unit: 'USD' });
+    expect(account.Properties.Budget.BudgetLimit).toEqual({ Amount: 40, Unit: 'USD' });
     expect(account.Properties.Budget.CostFilters).toBeUndefined();
+    expect(account.Properties.Budget.FilterExpression).toBeUndefined();
     expect(alerts(account)).toEqual(['ACTUAL 80', 'ACTUAL 100', 'FORECASTED 100']);
   });
 
-  it('hold staging apart, by the tag of its environment', () => {
+  it("hold MemorySmith's staging apart, by the tags of its project and its environment (#664)", () => {
     const staging = named('memorysmith-staging-monthly');
-    expect(staging.Properties.Budget.CostFilters).toEqual({
-      TagKeyValue: ['user:app:environment$staging'],
+    expect(staging.Properties.Budget.BudgetLimit).toEqual({ Amount: 3, Unit: 'USD' });
+    expect(staging.Properties.Budget.CostFilters).toBeUndefined();
+    expect(staging.Properties.Budget.FilterExpression).toEqual({
+      And: [
+        { Tags: { Key: 'app:project', Values: ['memorysmith'], MatchOptions: ['EQUALS'] } },
+        { Tags: { Key: 'app:environment', Values: ['staging'], MatchOptions: ['EQUALS'] } },
+      ],
     });
     expect(alerts(staging)).toEqual(['ACTUAL 100', 'FORECASTED 100']);
   });

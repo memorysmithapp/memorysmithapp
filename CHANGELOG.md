@@ -11,6 +11,16 @@ issues each entry cites.
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-09
+
+### Added
+
+- **MemorySmith connects to Muse.** Muse asks for a Client ID, which MemorySmith had none to give: each environment now publishes one for Muse, at `/clients/muse-ai.json` of its connector address, and the *About* page has a Muse tab with a short prompt to paste into a conversation with Muse, which names the server, and that Client ID on its own, ready to copy into the form where Muse asks for it, with the steps through that form. Its files tab says to attach the file in the conversation and ask for it to be kept (#665, #666).
+
+### Changed
+
+- **The cost budgets tell MemorySmith apart from the chat that shares its account.** The account also runs `memorysmith-chat`, with budgets of its own, and both of MemorySmith's counted it. `memorysmith-account-monthly` still counts the whole account, what carries no tag included, as the ceiling of everything it runs, and rises from US$ 20 to US$ 40, MemorySmith's 20 and the chat's; `memorysmith-staging-monthly` now counts only MemorySmith's staging, the resources tagged both `app:project` = `memorysmith` and `app:environment` = `staging`, and stays at US$ 3. A delivery of production applies both (#664).
+
 ## [0.26.1] - 2026-12-08
 
 ### Changed
@@ -1333,7 +1343,8 @@ Search by meaning left the version, with the whole vector index: the explanation
 
 - The HMAC key signing the `state` of the CIMD proxy moved from a Lambda environment variable to Secrets Manager, read at runtime. As an environment variable the value sat in clear text.
 
-[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.26.1...HEAD
+[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.26.1...v0.27.0
 [0.26.1]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.24.0...v0.25.0

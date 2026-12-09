@@ -110,6 +110,60 @@ describe('authorize (item 3 of 13.3)', () => {
   });
 });
 
+describe('the Client ID a client that publishes no document pastes (#665)', () => {
+  const museClientId = 'https://mcp.memorysmith.app/clients/muse-ai.json';
+  const museCallback = 'https://agent.meta.ai/api/hatch/oauth/callback';
+
+  it("serves Muse's document at its own URL, the URL being its client_id", async () => {
+    const response = await app.request('/clients/muse-ai.json');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      client_id: museClientId,
+      client_name: 'Muse',
+      redirect_uris: [museCallback],
+    });
+  });
+
+  it('answers 404 for a client it publishes nothing for', async () => {
+    expect((await app.request('/clients/unknown.json')).status).toBe(404);
+    expect((await app.request('/clients/muse-ai')).status).toBe(404);
+    expect((await app.request('/clients/toString.json')).status).toBe(404);
+  });
+
+  it('sends Muse to the sign-in without fetching its own document', async () => {
+    const fetched = vi.fn();
+    vi.stubGlobal('fetch', fetched);
+    const query = new URLSearchParams({
+      response_type: 'code',
+      client_id: museClientId,
+      redirect_uri: museCallback,
+      code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+      code_challenge_method: 'S256',
+      state: 'muse',
+    });
+    const response = await app.request(`/authorize?${query.toString()}`);
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toMatch(
+      /^https:\/\/memorysmith-auth\.auth\.us-east-1\.amazoncognito\.com\/oauth2\/authorize\?/,
+    );
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it('refuses any other redirect_uri for that client_id', async () => {
+    const query = new URLSearchParams({
+      response_type: 'code',
+      client_id: museClientId,
+      redirect_uri: 'https://evil.example.com/cb',
+      code_challenge: 'x',
+      code_challenge_method: 'S256',
+    });
+    const response = await app.request(`/authorize?${query.toString()}`);
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body['error']).toBe('invalid_client');
+  });
+});
+
 describe('the sign-in the first leg sends the browser to (#395)', () => {
   it("opens the pool's own page, naming no provider, where none is declared", () => {
     const url = new URL(upstreamAuthorize(config, 'sealed', 'challenge'));

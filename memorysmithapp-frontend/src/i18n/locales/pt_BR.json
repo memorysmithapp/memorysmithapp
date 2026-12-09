@@ -1148,6 +1148,15 @@
         "four": "O Grok abre a tela de login do MemorySmith numa janela própria; entre com esta mesma conta e autorize. O conector passa a mostrar <b>Connected</b>.",
         "five": "Numa conversa, clique no <b>+</b>, depois em <b>Conectores</b> e em <b>MemorySmith.app</b>, que entra na sua mensagem, e peça seus cadernos."
       },
+      "muse": {
+        "heading": "No Muse",
+        "one": "Numa conversa com o Muse, cole o prompt acima e envie.",
+        "two": "O Muse mostra o conector com o botão <b>Conectar</b>. Ao clicar, abre <b>Adicionar conector personalizado</b>, que pede o <b>ID do cliente</b>: cole nele o Client ID acima e clique em <b>Adicionar</b>. Não há client secret.",
+        "three": "Clique em <b>Continuar</b>, entre com esta mesma conta e autorize.",
+        "four": "Com a conexão autorizada, peça ao Muse seus cadernos.",
+        "clientId": "Client ID",
+        "prompt": "Quero conectar o MemorySmith ao Muse via MCP.\n\nO servidor MCP é remoto, em {{endpoint}}"
+      },
       "sameAccount": "Seja qual for a ferramenta, entre com a mesma conta com que você está lendo isto: o assistente alcança exatamente os cadernos que você alcança, com exatamente as suas permissões, e cada mudança que ele faz fica registrada no seu nome."
     },
     "agent": {
@@ -1177,6 +1186,9 @@
       },
       "grok": {
         "one": "O código do Grok alcança o endereço acima como vem: não há configuração para mudar."
+      },
+      "muse": {
+        "one": "Anexe o arquivo numa conversa com o Muse e peça para guardá-lo."
       }
     },
     "install": {
