@@ -1145,6 +1145,13 @@
         "four": "Grok opens the MemorySmith sign-in page in a window of its own; sign in with this same account and authorise it. The connector then reads <b>Connected</b>.",
         "five": "In a conversation, click the <b>+</b>, then <b>Connectors</b> and <b>MemorySmith.app</b>, which joins your message, and ask for your notebooks."
       },
+      "muse": {
+        "heading": "In Muse",
+        "one": "In a conversation with Muse, paste the prompt above and send it. It carries everything Muse asks for, the <b>Client ID</b> included, which is the address of a document this environment publishes for Muse; there is no client secret.",
+        "two": "Muse answers with a link: open it, sign in with this same account and authorise it.",
+        "three": "Muse tests the connection by listing your notebooks, with the reading tools on. To let it write in them, ask Muse to turn on the other tools of MemorySmith.",
+        "prompt": "I want to connect MemorySmith to Muse through MCP.\n\nThe MCP server is remote, at {{endpoint}}\n\nIt uses OAuth 2.0 with sign-in to my MemorySmith account, with no API key:\n- Client ID: {{clientId}}\n- no client secret (public client, PKCE S256)\n- authorize: {{origin}}/authorize\n- token: {{origin}}/token\n- resource: {{endpoint}}\n- scopes: openid email profile\n- Muse callback URL: {{callback}}\n\nCreate the custom connector, give me the secure link to authorize it with my account, and then test the connection with whoami and list_notebooks. Turn on only the reading tools first."
+      },
       "sameAccount": "Whichever tool you use, sign in with the same account you are reading this with: the assistant reaches exactly the notebooks you reach, with exactly your permissions, and every change it makes is recorded under your name."
     },
     "agent": {
@@ -1174,6 +1181,9 @@
       },
       "grok": {
         "one": "Grok's code reaches the address above as it comes: there is no setting to change."
+      },
+      "muse": {
+        "one": "Attach the file in a conversation with Muse and ask for it to be kept."
       }
     },
     "install": {

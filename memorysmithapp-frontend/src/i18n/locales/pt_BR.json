@@ -1148,6 +1148,13 @@
         "four": "O Grok abre a tela de login do MemorySmith numa janela própria; entre com esta mesma conta e autorize. O conector passa a mostrar <b>Connected</b>.",
         "five": "Numa conversa, clique no <b>+</b>, depois em <b>Conectores</b> e em <b>MemorySmith.app</b>, que entra na sua mensagem, e peça seus cadernos."
       },
+      "muse": {
+        "heading": "No Muse",
+        "one": "Numa conversa com o Muse, cole o prompt acima e envie. Ele traz tudo o que o Muse pede, inclusive o <b>Client ID</b>, que é o endereço de um documento que este ambiente publica para o Muse; não há client secret.",
+        "two": "O Muse responde com um link: abra-o, entre com esta mesma conta e autorize.",
+        "three": "O Muse testa a conexão listando seus cadernos, com as ferramentas de leitura ligadas. Para ele escrever neles, peça ao Muse para ligar as demais ferramentas do MemorySmith.",
+        "prompt": "Quero conectar o MemorySmith ao Muse via MCP.\n\nO servidor MCP é remoto, em {{endpoint}}\n\nEle usa OAuth 2.0 com login na minha conta MemorySmith, sem API key:\n- Client ID: {{clientId}}\n- sem client secret (cliente público, PKCE S256)\n- authorize: {{origin}}/authorize\n- token: {{origin}}/token\n- resource: {{endpoint}}\n- scopes: openid email profile\n- URL de callback do Muse: {{callback}}\n\nCrie o conector personalizado, me dê o link seguro para eu autorizar com a minha conta, e depois teste a conexão com whoami e list_notebooks. Libere primeiro só as ferramentas de leitura."
+      },
       "sameAccount": "Seja qual for a ferramenta, entre com a mesma conta com que você está lendo isto: o assistente alcança exatamente os cadernos que você alcança, com exatamente as suas permissões, e cada mudança que ele faz fica registrada no seu nome."
     },
     "agent": {
@@ -1177,6 +1184,9 @@
       },
       "grok": {
         "one": "O código do Grok alcança o endereço acima como vem: não há configuração para mudar."
+      },
+      "muse": {
+        "one": "Anexe o arquivo numa conversa com o Muse e peça para guardá-lo."
       }
     },
     "install": {

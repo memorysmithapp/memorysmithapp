@@ -11,6 +11,10 @@ issues each entry cites.
 
 ## [Unreleased]
 
+### Added
+
+- **MemorySmith connects to Muse.** Muse asks for a Client ID, which MemorySmith had none to give: each environment now publishes one for Muse, at `/clients/muse-ai.json` of its connector address, and the *About* page has a Muse tab with a ready prompt to copy and paste into a conversation with Muse, which carries that Client ID, says there is no client secret, and asks Muse to create the connector, hand over the link to authorize and test it by listing your notebooks. Its files tab says to attach the file in the conversation and ask for it to be kept (#665).
+
 ## [0.26.1] - 2026-12-08
 
 ### Changed

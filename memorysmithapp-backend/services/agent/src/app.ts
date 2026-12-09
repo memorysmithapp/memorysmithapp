@@ -7,6 +7,7 @@
  *   GET  /callback                                  item 3 (Cognito returns, client leg resumes)
  *   POST /token                                     item 4 (JWT unaltered, connector bound to it)
  *   POST /mcp                                       401 discovery + authenticated MCP round-trip
+ *   GET  /clients/{name}.json                       a CIMD document hosted for a client (#665)
  */
 
 import { Hono } from 'hono';
@@ -14,6 +15,11 @@ import { type AgentConfig } from './config.js';
 import { resolveClientMetadata } from './cimd.js';
 import { decodeState, encodeState, sealCode, unsealCode } from './state.js';
 import { authorizationServerMetadata, protectedResourceMetadata } from './oauth.js';
+import {
+  HOSTED_CLIENTS_PATH,
+  hostedClientDocument,
+  hostedClientDocuments,
+} from './hosted-clients.js';
 import type { SecretResolver } from './secrets.js';
 import { verifyAccessToken } from './auth.js';
 import { handleMcpRequest } from './mcp.js';
@@ -122,6 +128,23 @@ export function createApp(
     c.json(authorizationServerMetadata(config)),
   );
 
+  // ---- Client documents this host publishes (#665) -------------------------
+
+  /**
+   * The Client ID of a client that publishes no document of its own is the URL
+   * of the one served here, so every environment has its own.
+   */
+  app.get(`${HOSTED_CLIENTS_PATH}/:file`, (c) => {
+    const file = c.req.param('file');
+    const document = file.endsWith('.json')
+      ? hostedClientDocument(config.publicOrigin, file.slice(0, -'.json'.length))
+      : undefined;
+    if (!document) return c.json({ error: 'not_found' }, 404);
+    c.header('cache-control', 'public, max-age=3600');
+    return c.json(document);
+  });
+  const hosted = hostedClientDocuments(config.publicOrigin);
+
   // ---- Authorization endpoint (item 3) -------------------------------------
 
   app.get('/authorize', async (c) => {
@@ -146,7 +169,7 @@ export function createApp(
       );
     }
 
-    const metadata = await resolveClientMetadata(clientId, redirectUri);
+    const metadata = await resolveClientMetadata(clientId, redirectUri, { hosted });
     if (!metadata.ok) {
       return c.json(
         {

@@ -6297,9 +6297,55 @@ button.attachment-thumb:focus-visible {
   font-size: var(--text-sm);
   line-height: 1.55;
 }
-.about-steps li > span:last-child {
+.about-step-body {
+  flex: 1 1 0;
+  min-width: 0;
   padding-top: 2px;
   text-wrap: pretty;
+}
+/* The steps of a client, and above them what its first step pastes. */
+.about-client-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+/* A prompt to paste into the assistant (#665): drawn as the connector's
+   address is, a block of code with the verb inside it, kept as written. */
+.about-prompt {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 10px 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--code-bg);
+}
+.about-prompt pre {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--text);
+}
+.about-prompt .button {
+  flex: none;
+  min-height: 36px;
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+.about-prompt .button:hover:not(:disabled) {
+  border-color: var(--text-soft);
+}
+.about-prompt .button svg {
+  width: 16px;
+  height: 16px;
 }
 .about-steps strong {
   font-weight: 600;
@@ -6384,17 +6430,20 @@ button.attachment-thumb:focus-visible {
   }
   /* The copy is its icon alone, a thumb's width. */
   .about-connector,
-  .about-uploads {
+  .about-uploads,
+  .about-prompt {
     padding: 6px 6px 6px 12px;
   }
   .about-connector .button,
-  .about-uploads .button {
+  .about-uploads .button,
+  .about-prompt .button {
     width: 44px;
     height: 44px;
     padding: 0;
   }
   .about-connector .copy-action-label,
-  .about-uploads .copy-action-label {
+  .about-uploads .copy-action-label,
+  .about-prompt .copy-action-label {
     display: none;
   }
   .about-footer {

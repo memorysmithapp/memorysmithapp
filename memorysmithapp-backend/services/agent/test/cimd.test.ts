@@ -179,3 +179,36 @@ describe('resolveClientMetadata', () => {
     expect(result).toMatchObject({ ok: false, error: { code: 'FETCH_FAILED' } });
   });
 });
+
+describe('a document this host publishes itself (#665)', () => {
+  const hosted = new Map([
+    [
+      CLIENT_ID,
+      {
+        client_id: CLIENT_ID,
+        client_name: 'Hosted',
+        redirect_uris: ['https://app.example.com/cb'],
+      },
+    ],
+  ]);
+  const unreachable: typeof fetch = async () => {
+    throw new Error('a hosted document is not fetched');
+  };
+
+  it('is validated without fetching it back', async () => {
+    const result = await resolveClientMetadata(CLIENT_ID, 'https://app.example.com/cb', {
+      hosted,
+      fetchImpl: unreachable,
+    });
+    expect(result).toEqual({ ok: true, document: hosted.get(CLIENT_ID) });
+  });
+
+  it('still refuses a redirect_uri it does not list', async () => {
+    const result = await resolveClientMetadata(CLIENT_ID, 'https://evil.example.com/cb', {
+      hosted,
+      fetchImpl: unreachable,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe('REDIRECT_URI_NOT_REGISTERED');
+  });
+});

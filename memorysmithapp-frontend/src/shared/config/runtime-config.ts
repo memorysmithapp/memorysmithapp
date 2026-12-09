@@ -120,3 +120,14 @@ export function loadedRuntimeConfig(): RuntimeConfig | null {
 export function connectorEndpoint(config: Pick<RuntimeConfig, 'connectorOrigin'>): string {
   return `${config.connectorOrigin}/mcp`;
 }
+
+/**
+ * The Client ID of a client that publishes no metadata document of its own:
+ * the URL of the one the connector's host publishes for it (#665).
+ */
+export function hostedClientId(
+  config: Pick<RuntimeConfig, 'connectorOrigin'>,
+  name: string,
+): string {
+  return `${config.connectorOrigin}/clients/${name}.json`;
+}

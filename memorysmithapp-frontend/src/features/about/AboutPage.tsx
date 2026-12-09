@@ -4,7 +4,11 @@ import { Trans, useTranslation } from 'react-i18next';
 import { CopyButton } from '../../shared/components/CopyButton';
 import { Tabs } from '../../shared/components/Tabs';
 import { useDocumentTitle } from '../../shared/components/document-title';
-import { connectorEndpoint, loadedRuntimeConfig } from '../../shared/config/runtime-config';
+import {
+  connectorEndpoint,
+  hostedClientId,
+  loadedRuntimeConfig,
+} from '../../shared/config/runtime-config';
 import { recordWelcomeSeen } from '../../shared/api/backend';
 import { useLiveSession } from '../../shared/auth/session';
 import { INTERFACE } from './about-screens';
@@ -30,11 +34,28 @@ export function WelcomeGate({ children }: { children: ReactNode }) {
  * clients for 0.6.1, when the Claude entry had moved to Customize and ChatGPT
  * had renamed connectors to plugins behind a developer mode (#182).
  */
-const STEPS = ['one', 'two', 'three', 'four', 'five'] as const;
+const FIVE_STEPS = ['one', 'two', 'three', 'four', 'five'] as const;
 
-/** The clients whose steps the page gives, one at a time (#216, #465). */
-const CLIENTS = ['claude', 'chatgpt', 'grok'] as const;
+/** The clients whose steps the page gives, one at a time (#216, #465, #665). */
+const CLIENTS = ['claude', 'chatgpt', 'grok', 'muse'] as const;
 type Client = (typeof CLIENTS)[number];
+
+/**
+ * Muse creates a connector from a conversation, so its first step is a prompt
+ * to paste, which carries everything its form asks for (#665).
+ */
+const STEPS: Readonly<Record<Client, readonly string[]>> = {
+  claude: FIVE_STEPS,
+  chatgpt: FIVE_STEPS,
+  grok: FIVE_STEPS,
+  muse: ['one', 'two', 'three'],
+};
+
+/**
+ * Where Muse returns after the sign-in, the one redirect URI of the document
+ * the agent publishes for it (`services/agent/src/hosted-clients.ts`).
+ */
+const MUSE_CALLBACK = 'https://agent.meta.ai/api/hatch/oauth/callback';
 
 /**
  * What sending a file through each client needs, in the order it is met
@@ -44,6 +65,7 @@ const FILE_STEPS: Readonly<Record<Client, readonly string[]>> = {
   claude: ['one', 'two', 'three'],
   chatgpt: ['one', 'two', 'three'],
   grok: ['one'],
+  muse: ['one'],
 };
 
 /**
@@ -65,6 +87,18 @@ export function AboutPage() {
   const { t } = useTranslation();
   const config = loadedRuntimeConfig();
   const connector = config ? connectorEndpoint(config) : '';
+  /**
+   * Muse publishes no Client ID Metadata Document, so the agent of this
+   * environment publishes one for it, and its URL is the Client ID (#665).
+   */
+  const musePrompt = config
+    ? t('about.connector.muse.prompt', {
+        endpoint: connector,
+        origin: config.connectorOrigin,
+        clientId: hostedClientId(config, 'muse-ai'),
+        callback: MUSE_CALLBACK,
+      })
+    : '';
   const welcomed = useLiveSession((s) => s.session?.welcomeSeen ?? true);
   const markWelcomeSeen = useLiveSession((s) => s.markWelcomeSeen);
   const [client, setClient] = useState<Client>('claude');
@@ -158,26 +192,36 @@ export function AboutPage() {
           active={client}
           onSelect={setClient}
         />
-        <ol
-          className="about-steps"
+        <div
+          className="about-client-panel"
           id="about-clients-panel"
           role="tabpanel"
           aria-labelledby={`about-clients-tab-${client}`}
         >
-          {STEPS.map((step, index) => (
-            <li key={step}>
-              <span className="about-step-number" aria-hidden="true">
-                {index + 1}
-              </span>
-              <span>
-                <Trans
-                  i18nKey={`about.connector.${client}.${step}`}
-                  components={{ b: <strong /> }}
-                />
-              </span>
-            </li>
-          ))}
-        </ol>
+          {/* The prompt the first step pastes, at the width of the page: it is
+              read line by line before it is sent (#665). */}
+          {client === 'muse' ? (
+            <div className="about-prompt">
+              <pre>{musePrompt}</pre>
+              <CopyButton text={() => musePrompt} disabled={!musePrompt} />
+            </div>
+          ) : null}
+          <ol className="about-steps">
+            {STEPS[client].map((step, index) => (
+              <li key={step}>
+                <span className="about-step-number" aria-hidden="true">
+                  {index + 1}
+                </span>
+                <div className="about-step-body">
+                  <Trans
+                    i18nKey={`about.connector.${client}.${step}`}
+                    components={{ b: <strong /> }}
+                  />
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
         <p className="about-note">{t('about.connector.sameAccount')}</p>
       </section>
 
@@ -214,12 +258,12 @@ export function AboutPage() {
               <span className="about-step-number" aria-hidden="true">
                 {index + 1}
               </span>
-              <span>
+              <div className="about-step-body">
                 <Trans
                   i18nKey={`about.files.${filesClient}.${step}`}
                   components={{ b: <strong /> }}
                 />
-              </span>
+              </div>
             </li>
           ))}
         </ol>
