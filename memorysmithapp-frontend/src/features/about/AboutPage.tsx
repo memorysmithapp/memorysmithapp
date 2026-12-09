@@ -42,13 +42,15 @@ type Client = (typeof CLIENTS)[number];
 
 /**
  * Muse creates a connector from a conversation, so its first step is a prompt
- * to paste, which carries everything its form asks for (#665).
+ * to paste (#665). The tool it creates the connection with takes no Client ID,
+ * so the form it opens asks the person for it, which a step of its own hands
+ * over (#666).
  */
 const STEPS: Readonly<Record<Client, readonly string[]>> = {
   claude: FIVE_STEPS,
   chatgpt: FIVE_STEPS,
   grok: FIVE_STEPS,
-  muse: ['one', 'two', 'three'],
+  muse: ['one', 'two', 'three', 'four'],
 };
 
 /**
@@ -91,11 +93,12 @@ export function AboutPage() {
    * Muse publishes no Client ID Metadata Document, so the agent of this
    * environment publishes one for it, and its URL is the Client ID (#665).
    */
+  const museClientId = config ? hostedClientId(config, 'muse-ai') : '';
   const musePrompt = config
     ? t('about.connector.muse.prompt', {
         endpoint: connector,
         origin: config.connectorOrigin,
-        clientId: hostedClientId(config, 'muse-ai'),
+        clientId: museClientId,
         callback: MUSE_CALLBACK,
       })
     : '';
@@ -201,10 +204,20 @@ export function AboutPage() {
           {/* The prompt the first step pastes, at the width of the page: it is
               read line by line before it is sent (#665). */}
           {client === 'muse' ? (
-            <div className="about-prompt">
-              <pre>{musePrompt}</pre>
-              <CopyButton text={() => musePrompt} disabled={!musePrompt} />
-            </div>
+            <>
+              <div className="about-prompt">
+                <pre>{musePrompt}</pre>
+                <CopyButton text={() => musePrompt} disabled={!musePrompt} />
+              </div>
+              {/* The prompt carries it too, but Muse's connection form asks the
+                  person for it, and a line copied out of a prompt is not one
+                  copy (#666). */}
+              <div className="about-client-id">
+                <span>{t('about.connector.muse.clientId')}</span>
+                <code>{museClientId}</code>
+                <CopyButton text={() => museClientId} disabled={!museClientId} />
+              </div>
+            </>
           ) : null}
           <ol className="about-steps">
             {STEPS[client].map((step, index) => (

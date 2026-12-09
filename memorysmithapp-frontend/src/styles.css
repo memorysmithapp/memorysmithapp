@@ -6241,7 +6241,8 @@ button.attachment-thumb:focus-visible {
   }
 }
 .about-connector,
-.about-uploads {
+.about-uploads,
+.about-client-id {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -6251,7 +6252,8 @@ button.attachment-thumb:focus-visible {
   background: var(--code-bg);
 }
 .about-connector code,
-.about-uploads code {
+.about-uploads code,
+.about-client-id code {
   flex: 1 1 0;
   min-width: 0;
   overflow-x: auto;
@@ -6261,7 +6263,8 @@ button.attachment-thumb:focus-visible {
   color: var(--text);
 }
 .about-connector .button,
-.about-uploads .button {
+.about-uploads .button,
+.about-client-id .button {
   flex: none;
   min-height: 36px;
   border-color: var(--border);
@@ -6270,16 +6273,24 @@ button.attachment-thumb:focus-visible {
   font-size: var(--text-sm);
 }
 .about-connector .button:hover:not(:disabled),
-.about-uploads .button:hover:not(:disabled) {
+.about-uploads .button:hover:not(:disabled),
+.about-client-id .button:hover:not(:disabled) {
   border-color: var(--text-soft);
 }
 .about-connector .button svg,
-.about-uploads .button svg {
+.about-uploads .button svg,
+.about-client-id .button svg {
   width: 16px;
   height: 16px;
 }
 .about-clients {
   margin-top: 6px;
+}
+.about-client-id > span {
+  flex: none;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-soft);
 }
 /* The steps of the client whose tab is open, each with its number. */
 .about-steps {
@@ -6431,11 +6442,13 @@ button.attachment-thumb:focus-visible {
   /* The copy is its icon alone, a thumb's width. */
   .about-connector,
   .about-uploads,
+  .about-client-id,
   .about-prompt {
     padding: 6px 6px 6px 12px;
   }
   .about-connector .button,
   .about-uploads .button,
+  .about-client-id .button,
   .about-prompt .button {
     width: 44px;
     height: 44px;
@@ -6443,6 +6456,7 @@ button.attachment-thumb:focus-visible {
   }
   .about-connector .copy-action-label,
   .about-uploads .copy-action-label,
+  .about-client-id .copy-action-label,
   .about-prompt .copy-action-label {
     display: none;
   }

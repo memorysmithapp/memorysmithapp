@@ -604,11 +604,18 @@ test.describe('the pages of an account', () => {
     // Muse asks for a Client ID: its tab is a prompt to paste, carrying the
     // URL of the document this environment's connector publishes for it (#665).
     await app.locator('#about-clients-tab-muse').click();
-    await expect(panel.locator('li')).toHaveCount(3);
+    await expect(panel.locator('li')).toHaveCount(4);
     await expect(panel.locator('.about-prompt pre')).toContainText(
       `${state.surfaces.mcp}/clients/muse-ai.json`,
     );
     await expect(panel.locator('.about-prompt pre')).toContainText(`${state.surfaces.mcp}/mcp`);
+    // The tool Muse creates a connection with takes no Client ID: its form asks
+    // the person, who copies it apart, and the prompt tells Muse not to ask
+    // again for what it already carries (#666).
+    await expect(panel.locator('.about-client-id code')).toHaveText(
+      `${state.surfaces.mcp}/clients/muse-ai.json`,
+    );
+    await expect(panel.locator('.about-prompt pre')).toContainText(/Client ID.*callback/);
 
     // What sending a file through an assistant needs, and the host its parts
     // go to, the one a client that allows hosts one by one is asked for (#244).
