@@ -42,9 +42,9 @@ type Client = (typeof CLIENTS)[number];
 
 /**
  * Muse creates a connector from a conversation, so its first step is a prompt
- * to paste (#665). The tool it creates the connection with takes no Client ID,
- * so the form it opens asks the person for it, which a step of its own hands
- * over (#666).
+ * to paste, which names the server; Muse finds the sign-in from it (#665). The
+ * tool it creates the connection with takes no Client ID, so the form it opens
+ * asks the person for it, and a field of its own hands it over (#666).
  */
 const STEPS: Readonly<Record<Client, readonly string[]>> = {
   claude: FIVE_STEPS,
@@ -52,12 +52,6 @@ const STEPS: Readonly<Record<Client, readonly string[]>> = {
   grok: FIVE_STEPS,
   muse: ['one', 'two', 'three', 'four'],
 };
-
-/**
- * Where Muse returns after the sign-in, the one redirect URI of the document
- * the agent publishes for it (`services/agent/src/hosted-clients.ts`).
- */
-const MUSE_CALLBACK = 'https://agent.meta.ai/api/hatch/oauth/callback';
 
 /**
  * What sending a file through each client needs, in the order it is met
@@ -94,14 +88,7 @@ export function AboutPage() {
    * environment publishes one for it, and its URL is the Client ID (#665).
    */
   const museClientId = config ? hostedClientId(config, 'muse-ai') : '';
-  const musePrompt = config
-    ? t('about.connector.muse.prompt', {
-        endpoint: connector,
-        origin: config.connectorOrigin,
-        clientId: museClientId,
-        callback: MUSE_CALLBACK,
-      })
-    : '';
+  const musePrompt = config ? t('about.connector.muse.prompt', { endpoint: connector }) : '';
   const welcomed = useLiveSession((s) => s.session?.welcomeSeen ?? true);
   const markWelcomeSeen = useLiveSession((s) => s.markWelcomeSeen);
   const [client, setClient] = useState<Client>('claude');
@@ -209,9 +196,8 @@ export function AboutPage() {
                 <pre>{musePrompt}</pre>
                 <CopyButton text={() => musePrompt} disabled={!musePrompt} />
               </div>
-              {/* The prompt carries it too, but Muse's connection form asks the
-                  person for it, and a line copied out of a prompt is not one
-                  copy (#666). */}
+              {/* Muse's connection form asks the person for it, whatever the
+                  prompt says (#666). */}
               <div className="about-client-id">
                 <span>{t('about.connector.muse.clientId')}</span>
                 <code>{museClientId}</code>

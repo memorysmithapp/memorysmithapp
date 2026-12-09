@@ -1150,12 +1150,12 @@
       },
       "muse": {
         "heading": "No Muse",
-        "one": "Numa conversa com o Muse, cole o prompt acima e envie. Ele traz tudo o que o Muse precisa para criar o conector.",
+        "one": "Numa conversa com o Muse, cole o prompt acima e envie.",
         "two": "O Muse mostra o conector com o botão <b>Conectar</b>. Ao clicar, abre <b>Adicionar conector personalizado</b>, que pede o <b>ID do cliente</b>: cole nele o Client ID acima e clique em <b>Adicionar</b>. Não há client secret.",
         "three": "Clique em <b>Continuar</b>, entre com esta mesma conta e autorize.",
-        "four": "O Muse testa a conexão listando seus cadernos, com as ferramentas de leitura ligadas. Para ele escrever neles, peça ao Muse para ligar as demais ferramentas do MemorySmith.",
+        "four": "Com a conexão autorizada, peça ao Muse seus cadernos.",
         "clientId": "Client ID",
-        "prompt": "Quero conectar o MemorySmith ao Muse via MCP.\n\nO servidor MCP é remoto, em {{endpoint}}\n\nEle usa OAuth 2.0 com login na minha conta MemorySmith, sem API key:\n- Client ID: {{clientId}}\n- sem client secret (cliente público, PKCE S256)\n- authorize: {{origin}}/authorize\n- token: {{origin}}/token\n- resource: {{endpoint}}\n- scopes: openid email profile\n- URL de callback do Muse: {{callback}}\n\nO formulário de conexão do Muse vai me pedir o ID do cliente, e eu colo nele o Client ID acima: não me peça de novo nem o Client ID nem a URL de callback, que já está dentro do documento do Client ID. Não crie outro Client ID nem use registro dinâmico.\n\nCrie o conector personalizado, me dê o link seguro para eu autorizar com a minha conta, e depois teste a conexão com whoami e list_notebooks. Libere primeiro só as ferramentas de leitura."
+        "prompt": "Quero conectar o MemorySmith ao Muse via MCP.\n\nO servidor MCP é remoto, em {{endpoint}}"
       },
       "sameAccount": "Seja qual for a ferramenta, entre com a mesma conta com que você está lendo isto: o assistente alcança exatamente os cadernos que você alcança, com exatamente as suas permissões, e cada mudança que ele faz fica registrada no seu nome."
     },

@@ -601,16 +601,13 @@ test.describe('the pages of an account', () => {
     );
     await expect(panel.locator('li').first()).not.toHaveText(first ?? '');
 
-    // Muse asks for a Client ID: its tab is a prompt to paste, carrying the
-    // URL of the document this environment's connector publishes for it (#665).
+    // Muse's tab is a prompt to paste, naming this environment's server (#665).
     await app.locator('#about-clients-tab-muse').click();
     await expect(panel.locator('li')).toHaveCount(4);
-    await expect(panel.locator('.about-prompt pre')).toContainText(
-      `${state.surfaces.mcp}/clients/muse-ai.json`,
-    );
     await expect(panel.locator('.about-prompt pre')).toContainText(`${state.surfaces.mcp}/mcp`);
     // The tool Muse creates a connection with takes no Client ID, whatever the
-    // prompt says: its form asks the person, who copies it apart (#666).
+    // prompt says: its form asks the person, who copies the URL of the
+    // document this environment's connector publishes for it (#665, #666).
     await expect(panel.locator('.about-client-id code')).toHaveText(
       `${state.surfaces.mcp}/clients/muse-ai.json`,
     );

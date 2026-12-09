@@ -13,7 +13,7 @@ issues each entry cites.
 
 ### Added
 
-- **MemorySmith connects to Muse.** Muse asks for a Client ID, which MemorySmith had none to give: each environment now publishes one for Muse, at `/clients/muse-ai.json` of its connector address, and the *About* page has a Muse tab with a ready prompt to copy and paste into a conversation with Muse, which carries that Client ID, says there is no client secret, tells Muse its connection form will ask for the Client ID and not to create another client, and asks it to create the connector, hand over the link to authorize and test it by listing your notebooks. Muse's connection form asks for the Client ID whatever the prompt says, so the tab shows it on its own, ready to copy, with a step that says where to paste it. Its files tab says to attach the file in the conversation and ask for it to be kept (#665, #666).
+- **MemorySmith connects to Muse.** Muse asks for a Client ID, which MemorySmith had none to give: each environment now publishes one for Muse, at `/clients/muse-ai.json` of its connector address, and the *About* page has a Muse tab with a short prompt to paste into a conversation with Muse, which names the server, and that Client ID on its own, ready to copy into the form where Muse asks for it, with the steps through that form. Its files tab says to attach the file in the conversation and ask for it to be kept (#665, #666).
 
 ### Changed
 
