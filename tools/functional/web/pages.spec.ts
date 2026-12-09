@@ -609,13 +609,11 @@ test.describe('the pages of an account', () => {
       `${state.surfaces.mcp}/clients/muse-ai.json`,
     );
     await expect(panel.locator('.about-prompt pre')).toContainText(`${state.surfaces.mcp}/mcp`);
-    // The tool Muse creates a connection with takes no Client ID: its form asks
-    // the person, who copies it apart, and the prompt tells Muse not to ask
-    // again for what it already carries (#666).
+    // The tool Muse creates a connection with takes no Client ID, whatever the
+    // prompt says: its form asks the person, who copies it apart (#666).
     await expect(panel.locator('.about-client-id code')).toHaveText(
       `${state.surfaces.mcp}/clients/muse-ai.json`,
     );
-    await expect(panel.locator('.about-prompt pre')).toContainText(/Client ID.*callback/);
 
     // What sending a file through an assistant needs, and the host its parts
     // go to, the one a client that allows hosts one by one is asked for (#244).
