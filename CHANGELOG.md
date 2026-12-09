@@ -15,6 +15,10 @@ issues each entry cites.
 
 - **MemorySmith connects to Muse.** Muse asks for a Client ID, which MemorySmith had none to give: each environment now publishes one for Muse, at `/clients/muse-ai.json` of its connector address, and the *About* page has a Muse tab with a ready prompt to copy and paste into a conversation with Muse, which carries that Client ID, says there is no client secret, and asks Muse to create the connector, hand over the link to authorize and test it by listing your notebooks. Its files tab says to attach the file in the conversation and ask for it to be kept (#665).
 
+### Changed
+
+- **The cost budgets tell MemorySmith apart from the chat that shares its account.** The account also runs `memorysmith-chat`, with budgets of its own, and both of MemorySmith's counted it. `memorysmith-account-monthly` still counts the whole account, what carries no tag included, as the ceiling of everything it runs, and rises from US$ 20 to US$ 40, MemorySmith's 20 and the chat's; `memorysmith-staging-monthly` now counts only MemorySmith's staging, the resources tagged both `app:project` = `memorysmith` and `app:environment` = `staging`, and stays at US$ 3. A delivery of production applies both (#664).
+
 ## [0.26.1] - 2026-12-08
 
 ### Changed
