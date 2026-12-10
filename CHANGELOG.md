@@ -11,6 +11,8 @@ issues each entry cites.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-10
+
 ### Added
 
 - **An installation is told what to do when it jumps versions.** Whoever delivers an installation of their own, from a version straight to a later one, now sees what every version in between needs: `deliver` reads the version the installation serves and lists the steps `memorysmithapp-infra/upgrades.json` declares for each version it crosses — a maintenance job, a variable, running `install-account` again, or an action of a person. It refuses an installation below the oldest version a release can be delivered over, naming the version to deliver first, and refuses until the steps due before the deploy are done and the version is acknowledged with `--acknowledge X.Y.Z` (on GitHub, the *acknowledge* input of a manual run); the steps due after are listed once the stacks are deployed, and in the summary of the run. `install-account --check` shows the same list without delivering anything, and the notes of each release carry its steps under *Upgrading*. A version that needs nothing, as every one from 0.25.0 to 0.27.0, is delivered as before (#668).
@@ -1352,7 +1354,8 @@ Search by meaning left the version, with the whole vector index: the explanation
 
 - The HMAC key signing the `state` of the CIMD proxy moved from a Lambda environment variable to Secrets Manager, read at runtime. As an environment variable the value sat in clear text.
 
-[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.26.1...v0.27.0
 [0.26.1]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.25.0...v0.26.0
