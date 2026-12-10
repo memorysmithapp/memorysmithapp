@@ -7,8 +7,9 @@
  * variables already set, and changes nothing until everything it can check
  * holds: the account of the credentials, the services of the region, the hosted
  * zone and its delegation, the CDK bootstrap, the key DynamoDB encrypts with,
- * and no table a failed first delivery left behind (#378). `--check` stops
- * there. Then it bootstraps what has no bootstrap, us-east-1 too when the
+ * and no table a failed first delivery left behind (#378). It also says what
+ * a delivery of this checkout would cross from the version the installation
+ * serves, as `upgrades.json` declares it (#668). `--check` stops there. Then it bootstraps what has no bootstrap, us-east-1 too when the
  * certificates of CloudFront have to live there, creates the key when the
  * region has none, and on a fork creates the OIDC provider of the account, if
  * there is none, and the delivery role of the environment.
@@ -66,7 +67,10 @@ import {
   sesSandboxLine,
   tablesLeftBehind,
 } from './lib/install.js';
-import { REPOSITORY_ROOT } from './lib/repository.js';
+import { servedVersion, type ServingEnvironment } from './lib/release.js';
+import { git, readText, REPOSITORY_ROOT } from './lib/repository.js';
+import { readUpgrades, servedVersionOf } from './lib/served.js';
+import { coreOf, crossing, crossingLines } from './lib/upgrades.js';
 
 const { values } = parseArgs({
   options: {
@@ -262,6 +266,50 @@ if (leftBehind.length > 0) {
 if (!environment.relay) {
   const ses = await new SESv2Client({ region }).send(new GetAccountCommand({})).catch(() => null);
   say(sesSandboxLine(ses?.ProductionAccessEnabled ?? null, region));
+}
+
+// What a delivery of this checkout would cross, which `deliver` enforces (#668).
+{
+  const target = coreOf(
+    servedVersion({
+      environment: environment.name as ServingEnvironment,
+      packageVersion: (
+        JSON.parse(readText('memorysmithapp-infra/package.json')) as { version: string }
+      ).version,
+      branch: git('rev-parse', '--abbrev-ref', 'HEAD'),
+      commitsAhead: 0,
+      sha: git('rev-parse', 'HEAD'),
+    }),
+  );
+  const served = await servedVersionOf({
+    region,
+    stackId: (name) => stackId(environment, name),
+  });
+  const crossed = crossing({
+    upgrades: readUpgrades(),
+    from: served,
+    to: target,
+    installation: true,
+  });
+  if (served === null) {
+    say(`  nothing is delivered yet, so a delivery of ${target} crosses no version.`);
+  } else if (crossed.floor) {
+    say(
+      `  it serves ${served}, and ${crossed.floor.version} needs ${crossed.floor.floor} or later: deliver ${crossed.floor.floor} first.`,
+    );
+  } else if (crossed.before.length + crossed.after.length === 0) {
+    say(`  it serves ${served}, and a delivery of ${target} needs no step.`);
+  } else {
+    say(`  it serves ${served}, and a delivery of ${target} needs these steps:`);
+    if (crossed.before.length > 0) {
+      say(`    before the deploy, then deliver with --acknowledge ${target}:`);
+      crossingLines(crossed.before, environment.name).forEach((line) => say(`  ${line}`));
+    }
+    if (crossed.after.length > 0) {
+      say('    after the deploy:');
+      crossingLines(crossed.after, environment.name).forEach((line) => say(`  ${line}`));
+    }
+  }
 }
 
 if (values.check) {

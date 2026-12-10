@@ -23,6 +23,10 @@
  * summary, and a run whose command was interrupted finishes on its own, to be
  * followed again with `--follow`. `forget-model-versions` runs in AWS too, as
  * a function the command invokes and whose answer it prints (#434).
+ *
+ * An installation of somebody else runs them too, with `INSTALLATION` and the
+ * variables of `memorysmithapp-infra/.env.<environment>`: every name it reaches
+ * joins the installation's, as the infrastructure names it (#668).
  */
 
 import { CloudFormationClient, DescribeStacksCommand } from '@aws-sdk/client-cloudformation';
@@ -56,7 +60,7 @@ import {
   summaryLines,
   type ReprojectionSummary,
 } from './lib/maintenance.js';
-import { declaredEnvironment, stackIdOf } from './lib/environments.js';
+import { declaredEnvironment, physicalNameOf, stackIdOf } from './lib/environments.js';
 import { REPOSITORY_ROOT } from './lib/repository.js';
 
 const { values, positionals } = parseArgs({
@@ -104,7 +108,7 @@ process.stdout.write(`${what} of ${environment}${values.apply ? '' : ', as a rep
 if ('stateMachine' in job) {
   process.exit(
     await followRun({
-      stateMachineArn: `arn:aws:states:${region}:${caller.Account}:stateMachine:${job.stateMachine}-${environment}`,
+      stateMachineArn: `arn:aws:states:${region}:${caller.Account}:stateMachine:${physicalNameOf(environment, job.stateMachine)}`,
       mode: values.apply ? 'apply' : 'report',
       ...(values.follow ? { executionArn: values.follow } : {}),
     }),
@@ -116,7 +120,7 @@ if ('function' in job) {
   // it deletes (#434).
   const answer = await new LambdaClient({ region }).send(
     new InvokeCommand({
-      FunctionName: `${job.function}-${environment}`,
+      FunctionName: physicalNameOf(environment, job.function),
       Payload: new TextEncoder().encode(
         JSON.stringify({
           mode: values.apply ? 'apply' : 'report',

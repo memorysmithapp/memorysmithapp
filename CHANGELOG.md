@@ -11,6 +11,11 @@ issues each entry cites.
 
 ## [Unreleased]
 
+### Added
+
+- **An installation is told what to do when it jumps versions.** Whoever delivers an installation of their own, from a version straight to a later one, now sees what every version in between needs: `deliver` reads the version the installation serves and lists the steps `memorysmithapp-infra/upgrades.json` declares for each version it crosses — a maintenance job, a variable, running `install-account` again, or an action of a person. It refuses an installation below the oldest version a release can be delivered over, naming the version to deliver first, and refuses until the steps due before the deploy are done and the version is acknowledged with `--acknowledge X.Y.Z` (on GitHub, the *acknowledge* input of a manual run); the steps due after are listed once the stacks are deployed, and in the summary of the run. `install-account --check` shows the same list without delivering anything, and the notes of each release carry its steps under *Upgrading*. A version that needs nothing, as every one from 0.25.0 to 0.27.0, is delivered as before (#668).
+- **The maintenance jobs run on an installation of somebody else.** `pnpm tools data <job>` with `INSTALLATION` reaches the installation's own tables, queue, function and state machine, and the *Production maintenance* workflow runs on a fork, whose delivery role may now follow the rebuild of the link graph it starts. A fork that already delivered runs `install-account` again after delivering 0.28.0 to get that permission, as the delivery lists (#668).
+
 ## [0.27.0] - 2026-12-09
 
 ### Added

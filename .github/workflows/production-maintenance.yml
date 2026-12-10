@@ -4,7 +4,8 @@
 # runs in AWS under a role of its own: this workflow only starts it, follows it
 # and prints its summary, so the role of production reaches no table and no
 # bucket for it. It reports unless `apply` is chosen, and only `main` may run
-# it, which is what the environment `production` admits.
+# it, which is what the environment `production` admits. A fork runs it on its
+# own installation, named by the variables of its environment (#668).
 name: Production maintenance
 
 on:
@@ -32,7 +33,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  AWS_REGION: us-east-1
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
 
 jobs:
   maintenance:
@@ -61,6 +62,9 @@ jobs:
         # bash as GitHub names it runs with pipefail, so the exit code of the
         # command, and not of tee, decides the job: a run not good fails it.
         shell: bash
+        env:
+          INSTALLATION: ${{ vars.INSTALLATION }}
+          AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
         run: pnpm -s tools data ${{ inputs.job }} --environment production ${{ inputs.mode == 'apply' && '--apply' || '' }} | tee maintenance.txt
 
       - name: Summary

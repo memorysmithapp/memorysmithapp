@@ -106,6 +106,7 @@ Each command with the directory it runs in, what it does, and the date somebody 
 - [ ] The issue's "Done when" holds, checked the way a person would use the change, not only by a green suite ([SDLC §12](docs/SDLC.md#12-done-criteria)).
 - [ ] `CHANGELOG.md` has the entry under `[Unreleased]`, in the same commit as the change, written from the side of the person and the agent.
 - [ ] Every document the change touches is updated in the same commit ([SDLC §4.1](docs/SDLC.md#41-when-a-commit-touches-each-document)).
+- [ ] What an installation has to do after the change, if anything, is a step of `memorysmithapp-infra/upgrades.json` in the same commit ([SDLC §4.1](docs/SDLC.md#41-when-a-commit-touches-each-document)).
 - [ ] `.gitignore` was assessed for every file or directory created, moved or deleted; no sensitive file is left untracked without an entry.
 - [ ] The commit is on the branch of the cycle ([SDLC §3](docs/SDLC.md#3-branches)), pushed, and the CI of the branch is green.
 - [ ] The issue, in its milestone, is closed as `completed`, with a comment naming the commit ([SDLC §5](docs/SDLC.md#5-when-an-issue-closes)).

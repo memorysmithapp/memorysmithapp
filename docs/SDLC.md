@@ -134,6 +134,8 @@ A document holds what the code cannot say, so a commit touches one only when it 
 
 A fix that **restores** what a document already describes touches no document but `CHANGELOG.md`. A code comment cites a rule, an invariant or a decision by its identifier (`RN-KNW-035`, `INV-04`, `ADR-003`), never by a section number.
 
+A change that an installation already delivered has to follow up on, a maintenance job to run, a variable to set, `install-account` to run again or an action of a person, declares the step in `memorysmithapp-infra/upgrades.json`, under the version that carries it, in the same commit; a change that cannot be delivered over an older version without first passing through a given one declares that one as its `floor`. `deliver` lists the steps to whoever crosses the version, refuses until the ones due before the deploy are acknowledged, and the release carries them under *Upgrading* ([ARCHITECTURE §5.2](ARCHITECTURE.md#52-delivery)).
+
 On `main`, documents and code never diverge. Inside a branch they move in step: if the branch dies halfway, nothing inconsistent reached `main`; if it is merged, everything arrives together.
 
 ## 5. When an issue closes
@@ -255,8 +257,8 @@ Only on the pull request of a release. Like the staging validation, it informs t
 4. A merge to `main` that touches `memorysmithapp-backend/`, `memorysmithapp-frontend/`, `memorysmithapp-infra/` or the workspace files starts the workflow *Production*, which runs, in order, stopping at the first that fails:
    1. `release-checks`: a version that disagrees anywhere, that has no dated section with notes, or whose tag already exists on another commit stops here;
    2. the checks of CI again, on the merged commit;
-   3. `deliver --environment production`, which builds, deploys in the order the environment imposes and closes with the smoke;
-   4. `publish-release`: the annotated tag `vX.Y.Z` on the merged commit and the GitHub Release, refusing a tag that already points at another commit, because a version names one commit; then it closes the milestone `vX.Y.Z`. A milestone that still holds an open issue or pull request stays open, and the run summary names each one, without failing the release; a version with no milestone is not an error.
+   3. `deliver --environment production`, which builds, deploys in the order the environment imposes and closes with the smoke; a version with a step due before its deploy stops here until the step is done and a manual run names the version under *acknowledge* ([§4.1](#41-when-a-commit-touches-each-document));
+   4. `publish-release`: the annotated tag `vX.Y.Z` on the merged commit and the GitHub Release, with the notes of the version and its *Upgrading* steps, refusing a tag that already points at another commit, because a version names one commit; then it closes the milestone `vX.Y.Z`. A milestone that still holds an open issue or pull request stays open, and the run summary names each one, without failing the release; a version with no milestone is not an error.
 
 A merge that touches nothing deployed starts nothing. A run that failed for a cause other than the code is run again from the Actions tab. A merge delivers with alarms, dashboards and tracing off; a manual run of *Production* delivers the released commit again with the ones chosen, and the next merge turns them off ([ADR-021](ARCHITECTURE.md#adr-021-what-costs-money-in-observability-is-a-choice-of-the-delivery-off-by-default)).
 

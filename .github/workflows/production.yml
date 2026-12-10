@@ -14,7 +14,8 @@ on:
       - 'pnpm-workspace.yaml'
   # To run a delivery of main again, after a failure that was not the code's,
   # or to deliver the released commit again with what costs money turned on
-  # (ADR-021). A merge chooses none of it, so it removes what a run turned on.
+  # (ADR-021), or once the steps a version needs before its deploy are done
+  # (#668). A merge chooses none of it, so it removes what a run turned on.
   workflow_dispatch:
     inputs:
       alarms:
@@ -29,6 +30,12 @@ on:
         description: Deliver with X-Ray tracing
         type: boolean
         default: false
+      # The version whose steps due before the deploy were done, as the
+      # delivery that refused listed them (#668). Empty on a merge.
+      acknowledge:
+        description: The version whose steps due before the deploy are done (X.Y.Z)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -119,6 +126,7 @@ jobs:
           ALARMS: ${{ inputs.alarms }}
           DASHBOARDS: ${{ inputs.dashboards }}
           TRACING: ${{ inputs.tracing }}
+          ACKNOWLEDGE: ${{ inputs.acknowledge }}
           INSTALLATION: ${{ vars.INSTALLATION }}
           AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
           DOMAIN_NAME: ${{ vars.DOMAIN_NAME }}

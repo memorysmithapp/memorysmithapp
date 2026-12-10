@@ -106,10 +106,21 @@ export class InstallationDeliveryStack extends Stack {
         }),
       );
     }
+    // The rebuild of the link graph, started and followed as the workflow of
+    // production maintenance and `pnpm tools data reproject-links` do (#668).
     this.role.addToPolicy(
       new iam.PolicyStatement({
-        actions: ['states:StartExecution'],
+        actions: ['states:StartExecution', 'states:ListMapRuns'],
         resources: [arn('states', `stateMachine:${reprojection}`)],
+      }),
+    );
+    this.role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['states:DescribeExecution', 'states:ListMapRuns', 'states:DescribeMapRun'],
+        resources: [
+          arn('states', `execution:${reprojection}:*`),
+          arn('states', `mapRun:${reprojection}/*`),
+        ],
       }),
     );
     // And the deletion of the versions models kept before #431, run in AWS (#434).
@@ -180,6 +191,14 @@ export class GithubDeliveryStack extends Stack {
           resources: [`arn:${this.partition}:iam::${this.account}:role/cdk-hnb659fds-*`],
         }),
       );
+      // A delivery reads the version its environment serves off the tags of
+      // its stacks before it builds (#668), and staging its outputs after.
+      role.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ['cloudformation:DescribeStacks'],
+          resources: [arn('cloudformation', `stack/${stackId(environment, '*')}/*`)],
+        }),
+      );
       // The wait of a delivery reads whether the sending identity is verified.
       role.addToPolicy(
         new iam.PolicyStatement({
@@ -247,12 +266,6 @@ export class GithubDeliveryStack extends Stack {
     // ---- What only staging runs after its deploy ---------------------------
 
     const env = props.staging;
-    const describe = (names: readonly string[]): iam.PolicyStatement =>
-      new iam.PolicyStatement({
-        actions: ['cloudformation:DescribeStacks'],
-        resources: names.map((name) => arn('cloudformation', `stack/${stackId(env, name)}/*`)),
-      });
-    staging.addToPolicy(describe(['Data', 'Identity', 'Frontend']));
 
     /**
      * The adapter tests and the maintenance jobs, against the tables and the
