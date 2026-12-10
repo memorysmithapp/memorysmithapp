@@ -379,6 +379,13 @@ export class GetUploadStatus {
   }
 }
 
+/**
+ * How long the record of a kept upload waits for whoever asked for its finish
+ * to read it, before a listing takes it away (#669): an agent told `finishing`
+ * asks for the status when it comes back, which can be much later.
+ */
+export const KEPT_UNREAD_MS = 24 * 60 * 60 * 1000;
+
 /** The open uploads of this person, newest first; one notebook's, when it is named. */
 export class ListUploads {
   constructor(
@@ -391,9 +398,16 @@ export class ListUploads {
   async execute(notebookId: string | null): Promise<Result<Transfer[], DomainError>> {
     const observe = new ObserveUpload(this.parts, this.subscriptionId);
     const all = await this.transfers.list(this.userId);
-    // An upload the worker made a file of is no upload any more (RN-PRT-028).
+    // An upload the worker made a file of is no upload any more (RN-PRT-028),
+    // but its record is how the finish asked for learns the file: it goes here
+    // only once nobody read it for a day, never under a call that waits (#669).
+    const forgotten = Date.now() - KEPT_UNREAD_MS;
     for (const transfer of all) {
-      if (transfer.kind === 'agent' && transfer.status === 'ready') {
+      if (
+        transfer.kind === 'agent' &&
+        transfer.status === 'ready' &&
+        !(Date.parse(transfer.finishedAt ?? '') >= forgotten)
+      ) {
         await this.transfers.remove(this.userId, transfer.transferId);
       }
     }

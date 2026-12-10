@@ -20,6 +20,8 @@ import {
   BeginUpload,
   FinishUpload,
   GetUploadStatus,
+  KEPT_UNREAD_MS,
+  ListUploads,
   RequestFinish,
   RunFinish,
   type FileKeeper,
@@ -166,5 +168,48 @@ describe('the finish of an upload, in the worker', () => {
       by(),
     );
     expect(kept.ok && kept.value.status).toBe('kept');
+  });
+});
+
+describe('the record of a kept upload, under a listing (#669)', () => {
+  it('answers the file to the call that waits, though the uploads were listed after the worker kept it', async () => {
+    const h = harness();
+    const id = await begun(h, Buffer.from('a listed picture'));
+    let looks = 0;
+    const asked = await new RequestFinish(
+      h.transfers,
+      h.parts,
+      { send: async (work) => void h.sent.push(work) },
+      SUB,
+      USER,
+      {
+        withinMs: 60_000,
+        everyMs: 1,
+        // Between two looks of the waiting call: the worker keeps the file,
+        // then somebody lists the uploads of the same person.
+        sleep: async () => {
+          looks += 1;
+          if (looks > 1) return;
+          await h.worker().execute(id, by());
+          await new ListUploads(h.transfers, h.parts, SUB, USER).execute(null);
+        },
+      },
+    ).execute(id, by());
+    expect(asked.ok && asked.value.status).toBe('kept');
+    expect(await h.transfers.get(USER, id)).toBeNull();
+  });
+
+  it('is taken away by a listing once nobody read it for a day', async () => {
+    const h = harness();
+    const id = await begun(h, Buffer.from('a forgotten picture'));
+    await h.worker().execute(id, by());
+    const listed = await new ListUploads(h.transfers, h.parts, SUB, USER).execute(null);
+    expect(listed.ok && listed.value).toEqual([]);
+    expect((await h.transfers.get(USER, id))?.status).toBe('ready');
+
+    const long = new Date(Date.now() - KEPT_UNREAD_MS - 1000).toISOString();
+    await h.transfers.patch(USER, id, { finishedAt: long });
+    await new ListUploads(h.transfers, h.parts, SUB, USER).execute(null);
+    expect(await h.transfers.get(USER, id)).toBeNull();
   });
 });
