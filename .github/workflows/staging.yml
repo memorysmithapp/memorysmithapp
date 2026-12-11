@@ -43,6 +43,12 @@ on:
         description: Deliver with X-Ray tracing
         type: boolean
         default: false
+      # The version whose steps due before the deploy were done, as the
+      # delivery that refused listed them (#668). Empty on a merge.
+      acknowledge:
+        description: The version whose steps due before the deploy are done (X.Y.Z)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -91,6 +97,7 @@ jobs:
           ALARMS: ${{ inputs.alarms }}
           DASHBOARDS: ${{ inputs.dashboards }}
           TRACING: ${{ inputs.tracing }}
+          ACKNOWLEDGE: ${{ inputs.acknowledge }}
           ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
           INSTALLATION: ${{ vars.INSTALLATION }}
           AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}

@@ -227,6 +227,49 @@ describe('who a delivery role trusts', () => {
       RoleName: 'memorysmith-delivery-acme-staging',
     });
   });
+
+  it('reads its stacks, and starts and follows the rebuild of its link graph, as the maintenance workflow does (#668)', () => {
+    const app = testApp();
+    const environment = installed(
+      { ...VARIABLES, REPOSITORY_HOST: 'github', REPOSITORY: 'acme/notes' },
+      {
+        oidcProviderArn:
+          'arn:aws:iam::222222222222:oidc-provider/token.actions.githubusercontent.com',
+      },
+    );
+    const stack = new InstallationDeliveryStack(app, 'Delivery', {
+      env: { account: environment.account, region: environment.region },
+      environment,
+    });
+    const statements = Object.values(
+      Template.fromStack(stack).findResources('AWS::IAM::Policy'),
+    ).flatMap(
+      (policy) =>
+        (
+          policy as {
+            Properties: {
+              PolicyDocument: {
+                Statement: Array<{ Action: string | string[]; Resource: unknown }>;
+              };
+            };
+          }
+        ).Properties.PolicyDocument.Statement,
+    );
+    const reachOf = (action: string): string =>
+      JSON.stringify(
+        statements
+          .filter((statement) => [statement.Action].flat().includes(action))
+          .map((statement) => statement.Resource),
+      );
+    expect(reachOf('cloudformation:DescribeStacks')).toContain('stack/MemorysmithAcmeStaging*/*');
+    expect(reachOf('states:StartExecution')).toContain(
+      'stateMachine:mv-reproject-links-acme-staging',
+    );
+    expect(reachOf('states:DescribeExecution')).toContain(
+      'execution:mv-reproject-links-acme-staging:*',
+    );
+    expect(reachOf('states:DescribeMapRun')).toContain('mapRun:mv-reproject-links-acme-staging/*');
+  });
 });
 
 describe('a domain of its own, outside us-east-1', () => {

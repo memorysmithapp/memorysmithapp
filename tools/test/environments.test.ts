@@ -5,8 +5,11 @@
  * other.
  */
 
-import { describe, expect, it } from 'vitest';
-import { declaredEnvironment, stackIdOf } from '../commands/lib/environments.js';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { declaredEnvironment, physicalNameOf, stackIdOf } from '../commands/lib/environments.js';
+import { REPOSITORY_ROOT } from '../commands/lib/repository.js';
 
 describe('an environment a tool reaches', () => {
   it('is the one cdk.json declares', () => {
@@ -18,4 +21,17 @@ describe('an environment a tool reaches', () => {
     expect(stackIdOf('staging', 'FrontendRelease')).toBe('MemorysmithStagingFrontendRelease');
     expect(stackIdOf('production', 'Identity')).toBe('MemorysmithProductionIdentity');
   });
+
+  it('names its resources as the infrastructure does, joining the name of an installation (#668)', () => {
+    expect(physicalNameOf('production', 'mv-knowledge')).toBe('mv-knowledge-production');
+    vi.stubEnv('INSTALLATION', 'acme');
+    expect(physicalNameOf('staging', 'mv-reproject-links')).toBe('mv-reproject-links-acme-staging');
+    expect(
+      readFileSync(join(REPOSITORY_ROOT, 'memorysmithapp-infra/installation/index.ts'), 'utf8'),
+    ).toContain('`${base}-${environment.installation}-${environment.name}`');
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });

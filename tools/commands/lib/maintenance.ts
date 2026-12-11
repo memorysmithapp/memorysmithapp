@@ -8,6 +8,8 @@
  * know to run one against an environment. Nothing here runs anything.
  */
 
+import { physicalNameOf } from './environments.js';
+
 export interface MaintenanceJob {
   /** The entrypoint of the core, from the root of the repository, for a job run as a process. */
   readonly entry?: string;
@@ -86,7 +88,8 @@ export function isMaintenanceJob(name: string): name is MaintenanceJobName {
 
 /**
  * The resources a job reads, as the variables it reads them from. The tables
- * are named after their environment, so they are written here; the bucket is
+ * are named after their environment, and an installation's after it too, so
+ * they are written here; the bucket is
  * named by CloudFormation, so the command reads it from the data stack.
  */
 export function jobVariables(input: {
@@ -97,17 +100,17 @@ export function jobVariables(input: {
   return {
     // A job that deletes checks the environment itself as well (#276).
     ENVIRONMENT: input.environment,
-    KNOWLEDGE_TABLE: `mv-knowledge-${input.environment}`,
-    DISCOVERY_TABLE: `mv-discovery-${input.environment}`,
+    KNOWLEDGE_TABLE: physicalNameOf(input.environment, 'mv-knowledge'),
+    DISCOVERY_TABLE: physicalNameOf(input.environment, 'mv-discovery'),
     // The recount of the storage reads the revisions off the trail and the
     // kept exports off their own table (RN-SUB-024).
-    AUDIT_TABLE: `mv-audit-${input.environment}`,
-    PORTABILITY_TABLE: `mv-portability-${input.environment}`,
+    AUDIT_TABLE: physicalNameOf(input.environment, 'mv-audit'),
+    PORTABILITY_TABLE: physicalNameOf(input.environment, 'mv-portability'),
     // The cleanup reads the owner of a subscription off Access and asks the
     // pool whether that account still exists.
-    ACCESS_TABLE: `mv-access-${input.environment}`,
+    ACCESS_TABLE: physicalNameOf(input.environment, 'mv-access'),
     // Destroying content is the purge's alone, so a job hands it the work (INV-08).
-    PURGE_QUEUE: `mv-purge-${input.environment}`,
+    PURGE_QUEUE: physicalNameOf(input.environment, 'mv-purge'),
     CONTENT_BUCKET: input.contentBucket,
     USER_POOL_ID: input.userPoolId,
   };
@@ -126,7 +129,7 @@ export function accountRefusal(input: {
   readonly environmentAccount: string | undefined;
 }): string | null {
   if (!input.environmentAccount) {
-    return `cdk.json names no account for ${input.environment}. Nothing ran.`;
+    return `No account is declared for ${input.environment}: cdk.json, or AWS_ACCOUNT_ID for an installation. Nothing ran.`;
   }
   if (input.callerAccount !== input.environmentAccount) {
     return (

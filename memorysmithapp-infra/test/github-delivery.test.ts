@@ -142,6 +142,7 @@ describe('what a role may do', () => {
   it('lets production deliver, start its reprojection and invoke the deletion of old versions, and nothing more: no table, bucket or pool', () => {
     const actions = actionsOf(policiesOf(synth(), 'ProductionRole'));
     expect([...new Set(actions)].sort()).toEqual([
+      'cloudformation:DescribeStacks',
       'lambda:InvokeFunction',
       'ses:GetEmailIdentity',
       'states:DescribeExecution',
@@ -150,6 +151,21 @@ describe('what a role may do', () => {
       'states:StartExecution',
       'sts:AssumeRole',
     ]);
+  });
+
+  it('reads the stacks of its own environment, for the version they serve (#668)', () => {
+    for (const [prefix, own, other] of [
+      ['ProductionRole', 'Production', 'Staging'],
+      ['StagingRole', 'Staging', 'Production'],
+    ] as const) {
+      const statements = policiesOf(synth(), prefix).filter((statement) =>
+        actionsOf([statement]).includes('cloudformation:DescribeStacks'),
+      );
+      expect(statements).toHaveLength(1);
+      const reach = JSON.stringify(statements[0]?.Resource);
+      expect(reach).toContain(`stack/Memorysmith${own}*/*`);
+      expect(reach).not.toContain(other);
+    }
   });
 
   it('starts and follows the run that rebuilds the link graph of production, and no other', () => {

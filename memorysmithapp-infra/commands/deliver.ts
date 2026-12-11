@@ -3,6 +3,7 @@
  *
  *   pnpm -C memorysmithapp-infra deliver [--environment staging] [--skip-build]
  *                                        [--alarms] [--dashboards] [--tracing]
+ *                                        [--acknowledge X.Y.Z]
  *
  * It is what the Deliver and Smoke stages ran, in one command and in the same
  * order, because the order is not a preference: the site of the environment has
@@ -33,6 +34,14 @@
  * is only known once its stack exists, and the stacks need each other's hosts,
  * so the first delivery goes round twice: the first pass makes the hosts, the
  * second writes them in. Every later delivery reads them before it synthesises.
+ *
+ * Before it builds, it reads the version the environment serves off the
+ * `app:version` tag of its stacks and lists what `upgrades.json` declares for
+ * every version it crosses (#668). An installation below the floor of a
+ * version is refused, naming the version to deliver first; the steps due
+ * before the deploy refuse it until they are done and acknowledged with
+ * `--acknowledge X.Y.Z`, or `ACKNOWLEDGE`, naming the version delivered; the
+ * steps due after are listed once the stacks are deployed, before the smoke.
  */
 
 import { CloudFormationClient, DescribeStacksCommand } from '@aws-sdk/client-cloudformation';
@@ -40,6 +49,7 @@ import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
@@ -51,6 +61,14 @@ import {
   type DefaultHosts,
 } from '../installation/index.js';
 import { ensureSecret } from './lib/delivery-secrets.js';
+import { readUpgrades, servedVersionOf } from './lib/served.js';
+import {
+  coreOf,
+  crossing,
+  crossingLines,
+  crossingRefusal,
+  type CrossedStep,
+} from './lib/upgrades.js';
 import { hostsFromOutputs } from './lib/install.js';
 import { servedVersion, type ServingEnvironment } from './lib/release.js';
 import { commitsAheadOfMain, git, readText, REPOSITORY_ROOT } from './lib/repository.js';
@@ -64,6 +82,8 @@ const { values } = parseArgs({
     alarms: { type: 'boolean', default: process.env['ALARMS'] === 'true' },
     dashboards: { type: 'boolean', default: process.env['DASHBOARDS'] === 'true' },
     tracing: { type: 'boolean', default: process.env['TRACING'] === 'true' },
+    // The version whose steps due before the deploy were done (#668).
+    acknowledge: { type: 'string', default: process.env['ACKNOWLEDGE']?.trim() || undefined },
   },
 });
 
@@ -226,6 +246,54 @@ if (git('status', '--porcelain').length > 0) {
   say(`  the working tree has changes that ${sha.slice(0, 7)} does not hold.`);
 }
 
+// ---- What it crosses --------------------------------------------------------
+
+/** The steps, in the log, and in the summary of the run on GitHub. */
+const list = (title: string, steps: readonly CrossedStep[]): void => {
+  if (steps.length === 0) return;
+  const lines = crossingLines(steps, environment);
+  say(`\n${title}`);
+  for (const line of lines) say(line);
+  const summary = process.env['GITHUB_STEP_SUMMARY'];
+  if (summary)
+    appendFileSync(
+      summary,
+      `### ${title}\n\n${lines.map((line) => `- ${line.trim()}`).join('\n')}\n\n`,
+    );
+};
+
+const upgrades = (() => {
+  try {
+    return readUpgrades();
+  } catch (error) {
+    return refuse(`${(error as Error).message} Nothing was deployed.`);
+  }
+})();
+const served = await servedVersionOf({
+  region,
+  stackId: (name) => stackIdOf(environment, name, installation),
+}).catch((error: unknown) =>
+  refuse(
+    `The version ${environment} serves could not be read off its stacks: ${(error as Error).message} Nothing was deployed.`,
+  ),
+);
+const crossed = crossing({
+  upgrades,
+  from: served,
+  to: version,
+  installation: installation !== null,
+});
+say(served ? `  over ${served}.` : '  as its first delivery.');
+list(`Due before the deploy of ${coreOf(version)}:`, crossed.before);
+const stop = crossingRefusal({
+  crossing: crossed,
+  from: served,
+  to: version,
+  acknowledged: values.acknowledge ?? null,
+});
+if (stop) refuse(`\n${stop}`);
+if (crossed.before.length > 0) say(`  acknowledged as done for ${coreOf(version)}.`);
+
 // ---- Running the steps ------------------------------------------------------
 
 const require_ = createRequire(import.meta.url);
@@ -340,6 +408,10 @@ if (!zone) {
   }
 }
 
+// Before the smoke: a smoke that fails leaves the stacks on the new version,
+// and the next delivery would cross nothing and list nothing.
+list(`Due after the deploy of ${coreOf(version)}, now:`, crossed.after);
+
 const origin = (host: string | undefined, prefix: string): string =>
   `https://${host ?? `${prefix}${zone}`}`;
 
@@ -359,3 +431,4 @@ if (!values['skip-smoke']) {
 }
 
 say(`\n${environment} serves ${version}.`);
+if (crossed.after.length > 0) say('The steps due after the deploy are listed above.');

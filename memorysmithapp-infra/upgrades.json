@@ -1,0 +1,13 @@
+{
+  "versions": {
+    "0.28.0": {
+      "steps": [
+        {
+          "kind": "install-account",
+          "when": "after",
+          "reason": "the delivery role of a fork may now follow the rebuild of the link graph it starts, so the Production maintenance workflow runs on an installation."
+        }
+      ]
+    }
+  }
+}

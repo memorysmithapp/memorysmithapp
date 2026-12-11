@@ -3980,16 +3980,22 @@ test.describe('the transfers of a person', () => {
   }, testInfo) => {
     await app.goto(`${state.surfaces.site}/transfers`);
     const start = app.locator('.transfers-start');
-    const sideBySide = async () => {
-      const [exporting, importing] = await Promise.all([
-        start.getByRole('button', { name: words.newExport, exact: true }).boundingBox(),
-        start.getByRole('button', { name: words.importNotebook, exact: true }).boundingBox(),
-      ]);
-      expect(exporting && importing).toBeTruthy();
-      // One row: the two buttons start at the same height, one after the other.
-      expect(Math.abs((exporting?.y ?? 0) - (importing?.y ?? -100))).toBeLessThan(2);
-      expect((exporting?.x ?? 0) + (exporting?.width ?? 0)).toBeLessThanOrEqual(importing?.x ?? 0);
-    };
+    // Measured again until the page has laid itself out for the width it was
+    // given, which it does a moment after the resize (#670); buttons that
+    // really stack still fail once the wait is over.
+    const sideBySide = () =>
+      expect(async () => {
+        const [exporting, importing] = await Promise.all([
+          start.getByRole('button', { name: words.newExport, exact: true }).boundingBox(),
+          start.getByRole('button', { name: words.importNotebook, exact: true }).boundingBox(),
+        ]);
+        expect(exporting && importing).toBeTruthy();
+        // One row: the two buttons start at the same height, one after the other.
+        expect(Math.abs((exporting?.y ?? 0) - (importing?.y ?? -100))).toBeLessThan(2);
+        expect((exporting?.x ?? 0) + (exporting?.width ?? 0)).toBeLessThanOrEqual(
+          importing?.x ?? 0,
+        );
+      }).toPass({ intervals: [150], timeout: 5_000 });
     await expect(start).toBeVisible();
     await sideBySide();
     await testInfo.attach('transfers-buttons.png', {

@@ -49,3 +49,14 @@ export function stackIdOf(environment: string, name: string): string {
       .join('');
   return `Memorysmith${pascal(process.env['INSTALLATION']?.trim() ?? '')}${pascal(environment)}${name}`;
 }
+
+/**
+ * The physical name of a resource of an environment, as `physicalName` of
+ * `memorysmithapp-infra/installation/` writes it: an installation of somebody
+ * else joins its name, so its tables, queues, functions and state machines are
+ * its own (#668).
+ */
+export function physicalNameOf(environment: string, base: string): string {
+  const installation = process.env['INSTALLATION']?.trim();
+  return installation ? `${base}-${installation}-${environment}` : `${base}-${environment}`;
+}

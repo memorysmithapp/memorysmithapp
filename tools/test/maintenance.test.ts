@@ -7,7 +7,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   accountRefusal,
   environmentRefusal,
@@ -105,6 +105,27 @@ describe('a maintenance job', () => {
     });
   });
 
+  it('names the tables of an installation after it, as the infrastructure does (#668)', () => {
+    vi.stubEnv('INSTALLATION', 'acme');
+    const variables = jobVariables({ environment: 'staging', contentBucket: 'b', userPoolId: 'p' });
+    expect(variables.KNOWLEDGE_TABLE).toBe('mv-knowledge-acme-staging');
+    expect(variables.PURGE_QUEUE).toBe('mv-purge-acme-staging');
+    vi.unstubAllEnvs();
+  });
+
+  it('named by a step of upgrades.json exists, and runs in production (#668)', () => {
+    const upgrades = JSON.parse(
+      readFileSync(join(REPOSITORY_ROOT, 'memorysmithapp-infra/upgrades.json'), 'utf8'),
+    ) as { versions: Record<string, { steps: Array<{ kind: string; job?: string }> }> };
+    for (const { steps } of Object.values(upgrades.versions)) {
+      for (const step of steps.filter((candidate) => candidate.kind === 'job')) {
+        expect(Object.keys(MAINTENANCE_JOBS)).toContain(step.job);
+        const job = MAINTENANCE_JOBS[step.job as keyof typeof MAINTENANCE_JOBS];
+        expect(environmentRefusal(job, 'production')).toBeNull();
+      }
+    }
+  });
+
   it('names tables the data stack declares, read as text and never imported', () => {
     const stack = readFileSync(
       join(REPOSITORY_ROOT, 'memorysmithapp-infra/stacks/data.stack.ts'),
@@ -149,7 +170,9 @@ describe('a maintenance job', () => {
         callerAccount: '222222222222',
         environmentAccount: '',
       }),
-    ).toBe('cdk.json names no account for staging. Nothing ran.');
+    ).toBe(
+      'No account is declared for staging: cdk.json, or AWS_ACCOUNT_ID for an installation. Nothing ran.',
+    );
     expect(
       accountRefusal({
         environment: 'production',

@@ -25,6 +25,8 @@ import { execSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { closeMilestone, publishRelease } from './lib/github-release.js';
 import { baseVersionOf, changelogSection } from './lib/release.js';
+import { readUpgrades } from './lib/served.js';
+import { notesWithUpgrading } from './lib/upgrades.js';
 import { readText } from './lib/repository.js';
 
 function required(name: string): string {
@@ -76,7 +78,14 @@ if (!version || !notes) {
 }
 
 const secret = token();
-const outcome = await publishRelease({ token: secret, repository, version, commit, notes });
+const outcome = await publishRelease({
+  token: secret,
+  repository,
+  version,
+  commit,
+  // What an installation crossing the version has to do goes with its notes (#668).
+  notes: notesWithUpgrading(notes, readUpgrades(), version),
+});
 process.stdout.write(`v${version}: tag ${outcome.tag}, release ${outcome.release}.\n`);
 
 const milestone = await closeMilestone({ token: secret, repository, version });
