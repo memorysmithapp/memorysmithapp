@@ -17,6 +17,7 @@ issues each entry cites.
 
 ### Security
 
+- **A person allows an AI assistant before it connects.** After signing in, the connector now shows a page of its own that names the assistant and, in prominence, where it is published and where its access will be sent, with the scheme of any address that is not https; the assistant receives access only once the person chooses *Allow*, and *Deny* answers it that access was denied. The page asks every time an assistant connects, cannot be shown inside another site, and speaks English or Portuguese as the browser prefers.
 - **The text of a table is shown as text in the tooltips of a dashboard.** The tooltips of the waterfall, scatter, heatmap and calendar charts now escape every value they show, the names of their columns included.
 
 ## [0.28.0] - 2026-12-10

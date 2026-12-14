@@ -5,9 +5,10 @@
  * signs in through the authorization code flow and nothing else, on purpose. So
  * the whole flow runs in Chromium, as it runs for a person: the caller's Client
  * ID Metadata Document is published on the site of the environment, the
- * connector is asked for a code, the account signs in on the managed login, the
- * redirect is caught on the loopback and the code is redeemed with its PKCE
- * verifier. The token lives an hour.
+ * connector is asked for a code, the account signs in on the managed login,
+ * allows the client on the connector's consent page (RN-AGT-088), the redirect
+ * is caught on the loopback and the code is redeemed with its PKCE verifier.
+ * The token lives an hour.
  *
  * The functional suite connects through it once per run, and the agent
  * evaluation once per round, each as a client of its own.
@@ -89,6 +90,12 @@ export async function connectThroughBrowser(input: {
       }),
     );
     await signInOnManagedLogin(input.page, input.account);
+    await allowOnConsentPage(input.page, {
+      // https is shown as its host alone, anything else with its scheme.
+      clientAddress: new URL(metadata.client_id).host,
+      // The loopback is http, so it is shown with its scheme.
+      redirectAddress: new URL(redirectUri).origin,
+    });
 
     const callback = await Promise.race([
       redirected,
@@ -133,4 +140,31 @@ export async function connectThroughBrowser(input: {
   } finally {
     server.close();
   }
+}
+
+/**
+ * The connector asks the person before a code travels on (RN-AGT-088): the
+ * page names the address the client is published at and the address the
+ * access goes to, and the flow allows it only once both are the ones it expects.
+ */
+async function allowOnConsentPage(
+  page: Page,
+  expected: { readonly clientAddress: string; readonly redirectAddress: string },
+): Promise<void> {
+  const allow = page.locator('button[name="decision"][value="allow"]');
+  await allow.waitFor({ state: 'visible', timeout: 60_000 });
+  const clientAddress = (await page.locator('[data-consent="client-host"]').innerText()).trim();
+  const redirectAddress = (await page.locator('[data-consent="redirect-host"]').innerText()).trim();
+  if (clientAddress !== expected.clientAddress) {
+    throw new Error(`The consent page named ${clientAddress} as the client's address.`);
+  }
+  // Exactly that address, followed at most by the note that it is this computer.
+  const shown = redirectAddress.split(' (')[0];
+  if (shown !== expected.redirectAddress) {
+    throw new Error(`The consent page named ${redirectAddress} as where the access goes.`);
+  }
+  // *Allow* is enabled only once the page has been acted on, and a moment after.
+  await page.mouse.move(10, 10);
+  await page.mouse.move(20, 20);
+  await allow.click();
 }

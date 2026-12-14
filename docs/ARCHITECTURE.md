@@ -394,7 +394,7 @@ The records ADR-001 to ADR-018 are **reconstructed**: taken before this document
 ### ADR-009 A CIMD proxy in front of Cognito, binding each token to its connector
 
 - **Context:** claude.ai and chatgpt.com register themselves with the authorization server through CIMD, which Cognito does not speak, and a Cognito token cannot say which connector it was issued to.
-- **Decision:** the agent serves the OAuth metadata and implements CIMD itself, forwarding to Cognito with one pre-registered app client and returning Cognito's tokens unchanged; at `/token` it binds the token to the connector in `mv-access` before handing it out. There is no registration endpoint.
+- **Decision:** the agent serves the OAuth metadata and implements CIMD itself, forwarding to Cognito with one pre-registered app client and returning Cognito's tokens unchanged; at `/token` it binds the token to the connector in `mv-access` before handing it out. There is no registration endpoint. `/callback` does not send the code on: it shows a page of its own asking the person to allow the client (`services/agent/src/consent.ts`), and the code leaves only on the person's approval, a POST to `/callback` that carries the state of the flow and a signed consent bound to it (RN-AGT-088).
 - **Rationale:** no new infrastructure, and no app client per registration in the pool. The binding is the only way the connector reaches an `Authorship`; an unbound token reads, but every write is refused, because an incomplete authorship would be permanent.
 - **Consequences:** if Cognito ever speaks CIMD, the metadata points at Cognito and the proxy is deleted, with no registration state to migrate.
 - **Date:** 2026-08-23, binding 2026-09-13. **Status:** Accepted. **Origin:** reconstructed; #113.
