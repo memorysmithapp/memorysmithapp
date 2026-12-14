@@ -198,8 +198,8 @@ The tag `vX.Y.Z` is written by `publish-release`, the last job of the workflow *
 
 ## 4. Integrations
 
-- **AWS**, one account, `us-east-1`: Lambda (Node.js 24), API Gateway HTTP APIs, CloudFront, S3, DynamoDB with streams, EventBridge, SQS, Step Functions, Cognito with managed login, SES, ACM, Route 53, Secrets Manager, CloudWatch, SNS, Budgets, IAM with GitHub OIDC.
-- **Route 53:** the zone `memorysmith.app` delegates `stg` to the zone `stg.memorysmith.app`. Both were created by hand and are referenced by id in `memorysmithapp-infra/cdk.json`. Each environment serves `<zone>`, `api.`, `mcp.`, `auth.`, `uploads.` and `files.`; `www.memorysmith.app` belongs to the organization's website, `memorysmithapp-site`, which writes its own record in the zone (#508).
+- **AWS**, an account per environment in one organization (#674), `us-east-1`: Lambda (Node.js 24), API Gateway HTTP APIs, CloudFront, S3, DynamoDB with streams, EventBridge, SQS, Step Functions, Cognito with managed login, SES, ACM, Route 53, Secrets Manager, CloudWatch, SNS, Budgets, IAM with GitHub OIDC.
+- **Route 53:** the zone `memorysmith.app` delegates `stg` to the zone `stg.memorysmith.app`. Each was created by hand, in the account of its environment, and is referenced by id in `memorysmithapp-infra/cdk.json`. Each environment serves `<zone>`, `api.`, `mcp.`, `auth.`, `uploads.` and `files.`; `www.memorysmith.app` belongs to the organization's website, `memorysmithapp-site`, which writes its own record in the zone (#508).
 - **E-mail:** Cognito sends through SES from `no-reply@<zone>`, in the account's language (the *CustomMessage* trigger).
 - **MCP clients:** Claude and ChatGPT register through CIMD ([ADR-009](#adr-009-a-cimd-proxy-in-front-of-cognito-binding-each-token-to-its-connector)). Muse publishes no document and asks the person for a Client ID: the agent serves its document at `/clients/muse-ai.json` of its own host, from `services/agent/src/hosted-clients.ts`, and `/authorize` validates a document it serves without fetching it back, the redirect URI checked as for any other (RN-AGT-087, #665). The MCP server is written by hand over JSON-RPC (`services/agent/src/mcp.ts`), without the MCP SDK. A tool answers in a text block, which every client reads; when the answer is one JSON object, `json()` in `services/agent/src/mcp/tools.ts` also returns it as `structuredContent`, because ChatGPT hands its model an empty object for a text block whose JSON carries a top-level `content`, the field of a note, a guidance and a template (#458). A tool answers JSON through `json()`, and a test sweeps the catalog for an object answer without it.
 - **npm, the organisation's packages:** `@memorysmithapp/markdown-spec` (the specification as data and its conformance suite, read by the contracts) and `@memorysmithapp/markdown-renderer` (draws every note in the frontend; its `diagnose` produces the notices of the connector), both published from `memorysmithapp/memorysmithapp-markdown`. `pnpm-workspace.yaml` exempts `@memorysmithapp/*` from the minimum release age.
@@ -214,7 +214,7 @@ The tag `vX.Y.Z` is written by `publish-release`, the last job of the workflow *
 
 ### 5.1 Environments
 
-`memorysmithapp-infra/cdk.json` declares both, in the same account; `-c environment=` chooses which one a synthesis describes, and the CDK refuses any account but the one named.
+`memorysmithapp-infra/cdk.json` declares both, each in an account of its own (#679); `-c environment=` chooses which one a synthesis describes, and the CDK refuses any account but the one named. A person reaches each account through IAM Identity Center, with a profile named as the account.
 
 | | production | staging |
 |---|---|---|
@@ -243,15 +243,16 @@ They assume the roles `memorysmith-github-production` and `memorysmith-github-st
 
 ### 5.3 Bringing an account up
 
-Once per account, with the owner supervising each step:
+Once per account of an environment, with the owner supervising each step:
 
-1. Create the hosted zones by hand, write the `stg` NS record in the production zone, and put their ids in `cdk.json`.
-2. `cdk bootstrap` with the default qualifier.
-3. `cdk deploy MemorysmithGithubDelivery -c environment=production -c alarmEmail=<address>`: the OIDC provider and the two delivery roles.
-4. On GitHub: the environments `production` and `staging`, the two role variables, and `ALARM_EMAIL` in `production`.
-5. The first delivery of production, then confirm the subscription of the SNS topic `memorysmith-alarms-production` from the e-mail AWS sends.
-6. `pnpm -C memorysmithapp-infra activate-cost-tags`, once, in the account that pays the bill: in an organization that is its management account, whose cost allocation tags hold for every account in it, and a member account is refused with that explanation.
-7. `pnpm tools onboard --environment <name> --email … --name … --quota 500MB --status active`: the first account of a pool becomes its platform administrator, with no subscription; run it again for the account the product is used with, giving the administrator's credentials when it asks.
+1. Create the environment's hosted zone by hand in its account and put its id in `cdk.json`; for staging, put its name servers in the `stg` delegation of production in `cdk.json`, which the *Network* stack of production writes in the production zone.
+2. In a new account, ask AWS for what a new account lacks: the quota of Lambda concurrent executions, 10 until raised, and SES production access, without which the pool sends only to verified addresses.
+3. `cdk bootstrap` with the default qualifier.
+4. `cdk deploy MemorysmithGithubDelivery -c environment=<name>`, with credentials of that account (`-c alarmEmail=<address>` for production): the account's OIDC provider and the delivery role of its environment.
+5. On GitHub: the environment of the same name, its role variable, and `ALARM_EMAIL` in `production`.
+6. The first delivery of production, then confirm the subscription of the SNS topic `memorysmith-alarms-production` from the e-mail AWS sends.
+7. `pnpm -C memorysmithapp-infra activate-cost-tags`, once, in the account that pays the bill: in an organization that is its management account, whose cost allocation tags hold for every account in it, and a member account is refused with that explanation.
+8. `pnpm tools onboard --environment <name> --email … --name … --quota 500MB --status active`: the first account of a pool becomes its platform administrator, with no subscription; run it again for the account the product is used with, giving the administrator's credentials when it asks.
 
 ### 5.4 Commands
 

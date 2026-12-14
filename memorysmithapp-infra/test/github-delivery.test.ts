@@ -287,3 +287,47 @@ describe('the trail and the revisions, for the roles of delivery', () => {
     }
   });
 });
+
+describe('environments in accounts of their own (#679)', () => {
+  const separate = {
+    production: { ...ENVIRONMENTS.production, account: '111111111111' },
+    staging: { ...ENVIRONMENTS.staging, account: '222222222222' },
+  };
+
+  function synthOf(name: 'production' | 'staging'): Template {
+    const app = testApp({
+      context: { environments: separate, alarmEmail: 'operator@example.com' },
+    });
+    const environment = environmentOf({
+      tryGetContext: (key) => (key === 'environment' ? name : app.node.tryGetContext(key)),
+    });
+    const stack = new GithubDeliveryStack(app, 'MemorysmithGithubDelivery', {
+      env: { account: environment.account, region: 'us-east-1' },
+      repository: 'memorysmithapp/memorysmithapp',
+      subject: 'repo:memorysmithapp@311768902/memorysmithapp@1319284044',
+      [name]: environment,
+    });
+    return Template.fromStack(stack);
+  }
+
+  const roleNames = (template: Template): unknown[] =>
+    Object.values(template.findResources('AWS::IAM::Role')).map(
+      (role) => (role as { Properties: { RoleName?: unknown } }).Properties.RoleName,
+    );
+
+  it('declares in the account of production its provider and the role of production alone', () => {
+    const template = synthOf('production');
+    template.resourceCountIs('AWS::IAM::OIDCProvider', 1);
+    expect(roleNames(template)).toEqual(['memorysmith-github-production']);
+  });
+
+  it('declares in the account of staging its provider and the role of staging alone, with what its suites reach', () => {
+    const template = synthOf('staging');
+    template.resourceCountIs('AWS::IAM::OIDCProvider', 1);
+    expect(roleNames(template)).toEqual(['memorysmith-github-staging']);
+    const reach = JSON.stringify(policiesOf(template, 'StagingRole'));
+    expect(reach).toContain(':iam::222222222222:role/cdk-hnb659fds-*');
+    expect(reach).not.toContain('111111111111');
+    expect(reach).toContain('mv-audit-staging');
+  });
+});

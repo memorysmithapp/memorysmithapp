@@ -11,6 +11,10 @@ issues each entry cites.
 
 ## [Unreleased]
 
+### Changed
+
+- **Staging runs in an AWS account of its own.** Staging and production used to share one account. Staging now lives in the account `memorysmithapp-stg` of a new AWS organization, with its own zone `stg.memorysmith.app`, its own bootstrap and its own delivery role, and the account of production keeps only the role of production: `MemorysmithGithubDelivery` is deployed in each account from a synth of its environment. Nothing changes for a person using memorysmith.app, nor for an installation of somebody else, whose environments may still share an account (#679).
+
 ## [0.28.0] - 2026-12-10
 
 ### Added
