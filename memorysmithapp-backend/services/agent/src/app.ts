@@ -4,16 +4,27 @@
  *   GET  /.well-known/oauth-protected-resource      item 1 (also with /mcp suffix)
  *   GET  /.well-known/oauth-authorization-server    items 2 and 5
  *   GET  /authorize                                 item 3 (CIMD validation + Cognito leg)
- *   GET  /callback                                  item 3 (Cognito returns, client leg resumes)
+ *   GET  /callback                                  item 3 (Cognito returns, the person is asked)
+ *   POST /callback                                  item 3 (the person's answer, client leg resumes)
  *   POST /token                                     item 4 (JWT unaltered, connector bound to it)
  *   POST /mcp                                       401 discovery + authenticated MCP round-trip
  *   GET  /clients/{name}.json                       a CIMD document hosted for a client (#665)
  */
 
+import { randomBytes } from 'node:crypto';
 import { Hono } from 'hono';
 import { type AgentConfig } from './config.js';
 import { resolveClientMetadata } from './cimd.js';
-import { decodeState, encodeState, sealCode, unsealCode } from './state.js';
+import {
+  decodeState,
+  encodeState,
+  flowOf,
+  openConsent,
+  sealCode,
+  sealConsent,
+  unsealCode,
+} from './state.js';
+import { consentLocaleOf, consentPageHeaders, renderConsentPage } from './consent.js';
 import { authorizationServerMetadata, protectedResourceMetadata } from './oauth.js';
 import {
   HOSTED_CLIENTS_PATH,
@@ -199,6 +210,13 @@ export function createApp(
 
   // ---- Callback from Cognito (item 3, second leg) --------------------------
 
+  /**
+   * Cognito returns here, and the person is asked before anything travels on
+   * (RN-AGT-088). The page names the client and, in prominence, the
+   * hosts it is published at and its access is sent to. What the client gets
+   * back waits in the signed consent the page posts here. A refusal of Cognito
+   * goes back to the client as it came: it carries nothing to hand.
+   */
   app.get('/callback', async (c) => {
     const q = c.req.query();
     const encoded = q['state'];
@@ -212,33 +230,110 @@ export function createApp(
         400,
       );
 
-    const target = new URL(state.redirectUri);
     if (q['error']) {
+      const target = new URL(state.redirectUri);
       target.searchParams.set('error', q['error']);
       if (q['error_description'])
         target.searchParams.set('error_description', q['error_description']);
-    } else if (q['code']) {
-      // Not Cognito's code but a sealed one, holding it together with the
-      // connector validated at /authorize: that connector, and no other client,
-      // is who /token binds the token to.
+      target.searchParams.set('iss', config.publicOrigin);
+      if (state.clientState !== undefined) target.searchParams.set('state', state.clientState);
+      return c.redirect(target.toString(), 302);
+    }
+    if (!q['code']) {
+      return c.json({ error: 'invalid_request', error_description: 'Missing code' }, 400);
+    }
+
+    const consent = sealConsent(
+      {
+        code: q['code'],
+        clientId: state.clientId,
+        ...(state.clientName ? { clientName: state.clientName } : {}),
+        redirectUri: state.redirectUri,
+        ...(state.clientState !== undefined ? { clientState: state.clientState } : {}),
+        flow: flowOf(encoded),
+        issuedAt: Date.now(),
+      },
+      secret,
+    );
+    const nonce = randomBytes(16).toString('base64');
+    const page = renderConsentPage({
+      locale: consentLocaleOf(c.req.header('accept-language')),
+      clientId: state.clientId,
+      clientName: state.clientName,
+      redirectUri: state.redirectUri,
+      state: encoded,
+      consent,
+      nonce,
+    });
+    return c.newResponse(page, 200, consentPageHeaders(state.redirectUri, nonce));
+  });
+
+  /**
+   * The person's answer. Allowed, the client receives what it always did: not
+   * Cognito's code but a sealed one, holding it together with the connector
+   * validated at /authorize, which is who /token binds the token to. Denied, it
+   * receives `access_denied`. Either way through a 303, the answer to a POST.
+   *
+   * The answer carries the state of its flow and the consent the page was
+   * served with, and the consent names that state: only the page that showed
+   * this flow to this person holds both. A browser that names another origin
+   * is refused anyway.
+   */
+  app.post('/callback', async (c) => {
+    const origin = c.req.header('origin');
+    if (origin !== undefined && origin !== config.publicOrigin) {
+      return c.json(
+        { error: 'invalid_request', error_description: 'The answer came from another origin' },
+        403,
+      );
+    }
+    const form = await c.req.parseBody();
+    const decision = form['decision'];
+    const encoded = form['state'];
+    if (
+      typeof encoded !== 'string' ||
+      typeof form['consent'] !== 'string' ||
+      (decision !== 'allow' && decision !== 'deny')
+    ) {
+      return c.json(
+        { error: 'invalid_request', error_description: 'state, consent and decision are required' },
+        400,
+      );
+    }
+    const secret = await resolveStateSecret();
+    const state = decodeState(encoded, secret);
+    const consent = openConsent(form['consent'], secret);
+    if (!state || !consent || consent.flow !== flowOf(encoded)) {
+      return c.json(
+        { error: 'invalid_request', error_description: 'Invalid or expired consent' },
+        400,
+      );
+    }
+
+    const target = new URL(consent.redirectUri);
+    if (decision === 'allow') {
       target.searchParams.set(
         'code',
         sealCode(
           {
-            code: q['code'],
-            clientId: state.clientId,
-            ...(state.clientName ? { clientName: state.clientName } : {}),
-            issuedAt: Date.now(),
+            code: consent.code,
+            clientId: consent.clientId,
+            ...(consent.clientName ? { clientName: consent.clientName } : {}),
+            // Cognito's code was issued when the page was served, and the
+            // sealed one lives no longer than it from then.
+            issuedAt: consent.issuedAt,
           },
           secret,
         ),
       );
-      target.searchParams.set('iss', config.publicOrigin);
     } else {
-      return c.json({ error: 'invalid_request', error_description: 'Missing code' }, 400);
+      target.searchParams.set('error', 'access_denied');
+      target.searchParams.set('error_description', 'The person denied access');
     }
-    if (state.clientState !== undefined) target.searchParams.set('state', state.clientState);
-    return c.redirect(target.toString(), 302);
+    target.searchParams.set('iss', config.publicOrigin);
+    if (consent.clientState !== undefined) target.searchParams.set('state', consent.clientState);
+    c.header('cache-control', 'no-store');
+    return c.redirect(target.toString(), 303);
   });
 
   // ---- Token endpoint (item 4): the JWT unaltered, the connector bound ------

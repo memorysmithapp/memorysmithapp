@@ -210,6 +210,223 @@ describe('callback (item 3, second leg)', () => {
   });
 });
 
+/** The value of a hidden field of the page asking for consent. */
+function fieldOf(page: string, name: string): string {
+  const match = new RegExp(`name="${name}" value="([^"]*)"`).exec(page);
+  return (match?.[1] ?? '').replace(/&amp;/g, '&');
+}
+
+/** The answer the page asking for consent posts, as a browser sends it. */
+function answer(fields: Record<string, string>, origin = config.publicOrigin): RequestInit {
+  return {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', origin },
+    body: new URLSearchParams(fields).toString(),
+  };
+}
+
+/**
+ * The code Cognito issues never travels on until the person allows the client, on
+ * a page of the connector's own host, every time (RN-AGT-088).
+ */
+describe('the person allows a connector before its code travels on (RN-AGT-088)', () => {
+  const CLIENT = 'https://client.example/metadata.json';
+  const REDIRECT = 'https://client.example/callback';
+
+  function stateFor(fields: Partial<Parameters<typeof encodeState>[0]> = {}): string {
+    return encodeState(
+      {
+        clientId: CLIENT,
+        clientName: 'Claude',
+        redirectUri: REDIRECT,
+        clientState: 'xyz',
+        issuedAt: Date.now(),
+        ...fields,
+      },
+      SECRET,
+    );
+  }
+
+  async function pageFor(state: string, language = 'en-US') {
+    const response = await app.request(
+      `/callback?code=cognito-code&state=${encodeURIComponent(state)}`,
+      { headers: { 'accept-language': language } },
+    );
+    return { response, page: await response.text() };
+  }
+
+  it('answers the sign-in with a page, sending nothing to the client', async () => {
+    const { response, page } = await pageFor(stateFor());
+    expect(response.status).toBe(200);
+    expect(response.headers.get('location')).toBeNull();
+    expect(response.headers.get('content-type')).toContain('text/html');
+    expect(page).toContain('method="post" action="/callback"');
+    expect(page).toContain('value="allow"');
+    expect(page).toContain('value="deny"');
+  });
+
+  it('puts the hosts first, and the name only as what the client claims', async () => {
+    const { page } = await pageFor(stateFor());
+    expect(page).toContain('<dd data-consent="client-host">client.example</dd>');
+    expect(page).toContain('<dd data-consent="redirect-host">client.example</dd>');
+    expect(page).toContain('chosen by the application itself');
+  });
+
+  it('shows the scheme of an address that is not https', async () => {
+    const { page } = await pageFor(stateFor({ redirectUri: 'http://127.0.0.1:53682/callback' }));
+    expect(page).toContain(
+      '<dd data-consent="redirect-host">http://127.0.0.1:53682 (this computer)</dd>',
+    );
+    const custom = await pageFor(stateFor({ redirectUri: 'cursor://anysphere.cursor-mcp/oauth' }));
+    expect(custom.page).toContain(
+      '<dd data-consent="redirect-host">cursor://anysphere.cursor-mcp</dd>',
+    );
+  });
+
+  it('enables Allow only once the page was acted on, through its one script', async () => {
+    const { response, page } = await pageFor(stateFor());
+    expect(page).toMatch(/<button[^>]*value="allow"[^>]*disabled/);
+    expect(page).not.toMatch(/<button[^>]*value="deny"[^>]*disabled/);
+    const nonce = /<script nonce="([^"]+)">/.exec(page)?.[1] ?? '';
+    expect(nonce.length).toBeGreaterThan(10);
+    const policy = response.headers.get('content-security-policy') ?? '';
+    expect(policy).toContain(`script-src 'nonce-${nonce}'`);
+    expect(page.match(/<script/g)).toHaveLength(1);
+    const again = await pageFor(stateFor());
+    expect(/<script nonce="([^"]+)">/.exec(again.page)?.[1]).not.toBe(nonce);
+  });
+
+  it('isolates the name the client gives itself from the text around it', async () => {
+    const { page } = await pageFor(stateFor({ clientName: 'Cla\u202Eude\u200B\u2066x' }));
+    expect(page).toContain('<bdi class="name">Claudex</bdi>');
+  });
+
+  it('escapes the name the client gives itself', async () => {
+    const { page } = await pageFor(stateFor({ clientName: '<img src=x onerror=alert(1)>' }));
+    expect(page).not.toContain('<img');
+    expect(page).toContain('&lt;img src=x onerror=alert(1)&gt;');
+  });
+
+  it('speaks the language the browser prefers', async () => {
+    const { page } = await pageFor(stateFor(), 'pt-BR,pt;q=0.9');
+    expect(page).toContain('<html lang="pt-BR">');
+    expect(page).toContain('Permitir');
+  });
+
+  it('cannot be framed, loads nothing, is never cached and keeps its address to itself', async () => {
+    const { response } = await pageFor(stateFor());
+    const policy = response.headers.get('content-security-policy') ?? '';
+    expect(policy).toContain("default-src 'none'");
+    expect(policy).toContain("frame-ancestors 'none'");
+    expect(policy).toContain("form-action 'self' https://client.example");
+    expect(response.headers.get('x-frame-options')).toBe('DENY');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('referrer-policy')).toBe('same-origin');
+  });
+
+  it('asks again on every sign-in, remembering no approval', async () => {
+    const state = stateFor();
+    const first = await pageFor(state);
+    await app.request(
+      '/callback',
+      answer({ state, consent: fieldOf(first.page, 'consent'), decision: 'allow' }),
+    );
+    const second = await pageFor(stateFor());
+    expect(second.response.status).toBe(200);
+    expect(second.response.headers.get('location')).toBeNull();
+  });
+
+  it('sends the client a sealed code, its state and the issuer once the person allows', async () => {
+    const { page } = await pageFor(stateFor());
+    const response = await app.request(
+      '/callback',
+      answer({
+        state: fieldOf(page, 'state'),
+        consent: fieldOf(page, 'consent'),
+        decision: 'allow',
+      }),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const target = new URL(response.headers.get('location') ?? '');
+    expect(`${target.origin}${target.pathname}`).toBe(REDIRECT);
+    expect(target.searchParams.get('code')).not.toBe('cognito-code');
+    expect(target.searchParams.get('code')).toMatch(/\./);
+    expect(target.searchParams.get('state')).toBe('xyz');
+    expect(target.searchParams.get('iss')).toBe(config.publicOrigin);
+  });
+
+  it('sends access_denied and no code when the person denies', async () => {
+    const { page } = await pageFor(stateFor());
+    const response = await app.request(
+      '/callback',
+      answer({
+        state: fieldOf(page, 'state'),
+        consent: fieldOf(page, 'consent'),
+        decision: 'deny',
+      }),
+    );
+    expect(response.status).toBe(303);
+    const target = new URL(response.headers.get('location') ?? '');
+    expect(target.searchParams.get('error')).toBe('access_denied');
+    expect(target.searchParams.get('code')).toBeNull();
+    expect(target.searchParams.get('state')).toBe('xyz');
+  });
+
+  it('refuses a consent brought back with the state of another flow', async () => {
+    const { page } = await pageFor(stateFor());
+    const response = await app.request(
+      '/callback',
+      answer({
+        state: stateFor({ clientState: 'another flow' }),
+        consent: fieldOf(page, 'consent'),
+        decision: 'allow',
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(response.headers.get('location')).toBeNull();
+  });
+
+  it('refuses an answer without its consent, or with one the proxy did not sign', async () => {
+    const state = stateFor();
+    const answers: Array<Record<string, string>> = [
+      { state, decision: 'allow' },
+      { state, consent: 'forged.consent', decision: 'allow' },
+      { state, consent: state, decision: 'allow' },
+      { state, consent: 'x', decision: 'maybe' },
+    ];
+    for (const fields of answers) {
+      const response = await app.request('/callback', answer(fields));
+      expect(response.status).toBe(400);
+      expect(response.headers.get('location')).toBeNull();
+    }
+  });
+
+  it('refuses an answer a page of another origin posted', async () => {
+    const { page } = await pageFor(stateFor());
+    const response = await app.request(
+      '/callback',
+      answer(
+        { state: fieldOf(page, 'state'), consent: fieldOf(page, 'consent'), decision: 'allow' },
+        'https://client.example',
+      ),
+    );
+    expect(response.status).toBe(403);
+    expect(response.headers.get('location')).toBeNull();
+  });
+
+  it("returns Cognito's refusal to the client as it came, with nothing to allow", async () => {
+    const response = await app.request(
+      `/callback?error=access_denied&error_description=no&state=${encodeURIComponent(stateFor())}`,
+    );
+    expect(response.status).toBe(302);
+    const target = new URL(response.headers.get('location') ?? '');
+    expect(target.searchParams.get('error')).toBe('access_denied');
+    expect(target.searchParams.get('code')).toBeNull();
+    expect(target.searchParams.get('iss')).toBe(config.publicOrigin);
+  });
+});
+
 /**
  * The connector and the token are seen together in exactly one place, and this
  * is it (RN-AGT-001). Cognito issues every token to the proxy's app client, so a
@@ -234,10 +451,20 @@ describe('the connector is bound to the token it was issued (item 4 of 13.3)', (
       },
       SECRET,
     );
-    const response = await target.request(
+    const shown = await target.request(
       `/callback?code=cognito-code&state=${encodeURIComponent(state)}`,
     );
-    expect(response.status).toBe(302);
+    expect(shown.status).toBe(200);
+    const page = await shown.text();
+    const response = await target.request(
+      '/callback',
+      answer({
+        state: fieldOf(page, 'state'),
+        consent: fieldOf(page, 'consent'),
+        decision: 'allow',
+      }),
+    );
+    expect(response.status).toBe(303);
     return new URL(response.headers.get('location') ?? '').searchParams.get('code') ?? '';
   }
 

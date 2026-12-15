@@ -11,9 +11,10 @@
  *
  * The account is never taken from the credentials. Named explicitly in the
  * environment of every stack, it makes the CDK itself refuse to deploy into
- * any account but the one cdk.json names. Production and staging name the same
- * account, so what tells one environment from the other is the name chosen
- * here and every name it produces, never the credentials.
+ * any account but the one cdk.json names. Production and staging name accounts
+ * of their own (#679); what tells one environment from the other is still the
+ * name chosen here and every name it produces, never the credentials, so an
+ * installation whose environments share an account works the same.
  *
  * An installation of somebody else (#342) names none of this in cdk.json: with
  * `INSTALLATION` set, `installation/` reads all of it from variables, and

@@ -5,6 +5,7 @@
  * of staging.
  */
 
+import { readFileSync } from 'node:fs';
 import type { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
@@ -35,6 +36,15 @@ const ENVIRONMENTS = {
           'ns-4.awsdns-04.net',
         ],
       },
+      {
+        recordName: 'www',
+        nameServers: [
+          'ns-5.awsdns-05.org',
+          'ns-6.awsdns-06.co.uk',
+          'ns-7.awsdns-07.com',
+          'ns-8.awsdns-08.net',
+        ],
+      },
     ],
   },
   staging: {
@@ -42,7 +52,17 @@ const ENVIRONMENTS = {
     region: 'us-east-1',
     hostedZoneName: 'stg.memorysmith.app',
     hostedZoneId: 'ZSTAGING',
-    delegations: [],
+    delegations: [
+      {
+        recordName: 'chat',
+        nameServers: [
+          'ns-9.awsdns-09.org',
+          'ns-10.awsdns-10.co.uk',
+          'ns-11.awsdns-11.com',
+          'ns-12.awsdns-12.net',
+        ],
+      },
+    ],
   },
 };
 
@@ -183,14 +203,42 @@ describe('the stacks of an environment', () => {
     });
   });
 
+  it("delegate www to the zone of the site's account, after stg so the record of stg keeps its id", () => {
+    // The id of a delegation is its index: a record placed before stg would take the id of
+    // the record of stg, already deployed, and replace it.
+    const declared = JSON.parse(readFileSync(new URL('../cdk.json', import.meta.url), 'utf8'))
+      .context.environments.production.delegations as Array<{ recordName: string }>;
+    expect(declared.map((delegation) => delegation.recordName)).toEqual(['stg', 'www']);
+    const app = appFor('production');
+    const { network } = stacksOf(app, environmentOf(app.node));
+    Template.fromStack(network).hasResourceProperties('AWS::Route53::RecordSet', {
+      Name: 'www.memorysmith.app.',
+      Type: 'NS',
+      ResourceRecords: ENVIRONMENTS.production.delegations[1]?.nameServers,
+    });
+  });
+
+  it("delegate chat.stg to the zone of the chat's staging account, from the zone of staging", () => {
+    const declared = JSON.parse(readFileSync(new URL('../cdk.json', import.meta.url), 'utf8'))
+      .context.environments.staging.delegations as Array<{ recordName: string }>;
+    expect(declared.map((delegation) => delegation.recordName)).toEqual(['chat']);
+    const app = appFor('staging');
+    const { network } = stacksOf(app, environmentOf(app.node));
+    Template.fromStack(network).hasResourceProperties('AWS::Route53::RecordSet', {
+      Name: 'chat.stg.memorysmith.app.',
+      Type: 'NS',
+      ResourceRecords: ENVIRONMENTS.staging.delegations[0]?.nameServers,
+    });
+  });
+
   it('replace the delegation written by hand before production was first delivered', () => {
     const app = appFor('production');
     const { network } = stacksOf(app, environmentOf(app.node));
     const replacing = Object.values(
       Template.fromStack(network).toJSON().Resources as Record<string, { Type: string }>,
     ).filter((resource) => resource.Type.includes('DeleteExistingRecordSet'));
-    expect(replacing).toHaveLength(1);
-    expect(JSON.stringify(replacing[0])).toContain('"NS"');
+    expect(replacing).toHaveLength(ENVIRONMENTS.production.delegations.length);
+    for (const resource of replacing) expect(JSON.stringify(resource)).toContain('"NS"');
   });
 
   it('send the messages of the pool through SES, from the domain of the environment, written by a trigger', () => {

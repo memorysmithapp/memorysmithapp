@@ -9,10 +9,12 @@
  * pull request from one or another repository cannot assume either, and a run
  * outside the environment `production` cannot assume the role of production.
  *
- * The account holds both environments, and one stack declares the provider and
- * both roles: an account has one OIDC provider per issuer. It is deployed once,
- * by hand, from a workstation, like every bootstrap, and only from a synth of
- * production, the environment that owns the account.
+ * Each environment lives in an account of its own (#679), and each account has
+ * one stack, which declares its OIDC provider (an account has one per issuer)
+ * and the role of the environment it holds. It is deployed once, by hand, from
+ * a workstation, like every bootstrap, from a synth of that environment. When
+ * both environments name one account, as an older installation may, the stack
+ * of production declares both roles.
  *
  * What a role may do is what a delivery does: assume the roles `cdk bootstrap`
  * created, which deploy, and read whether the sending identity is verified.
@@ -23,9 +25,8 @@
  * thing besides delivering: start and follow the run that rebuilds its link
  * graph, which reads and writes under a role of its own, so the role of
  * production still reaches no table, bucket or pool.
- * The price is the one the AWS pipeline paid: both roles deploy
- * through the same bootstrap roles, which can change anything in the account,
- * so what keeps a branch away from production is who may assume which role.
+ * A role deploys through the bootstrap roles of its own account, which can
+ * change anything there and nothing in another account.
  */
 
 import { CfnOutput, Duration, Stack, type StackProps } from 'aws-cdk-lib';
@@ -49,8 +50,9 @@ export interface GithubDeliveryStackProps extends StackProps {
   readonly repository: string;
   /** What the `sub` of its tokens starts with, ids included when GitHub signs them so. */
   readonly subject: string;
-  readonly production: EnvironmentConfig;
-  readonly staging: EnvironmentConfig;
+  /** The environments whose account this stack is deployed to: one, or both when they share it. */
+  readonly production?: EnvironmentConfig;
+  readonly staging?: EnvironmentConfig;
 }
 
 /**
@@ -153,7 +155,7 @@ export class InstallationDeliveryStack extends Stack {
 }
 
 export class GithubDeliveryStack extends Stack {
-  readonly roles: Record<'production' | 'staging', iam.Role>;
+  readonly roles: Partial<Record<'production' | 'staging', iam.Role>>;
 
   constructor(scope: Construct, id: string, props: GithubDeliveryStackProps) {
     super(scope, id, props);
@@ -209,9 +211,9 @@ export class GithubDeliveryStack extends Stack {
       return role;
     };
 
-    const production = roleOf(props.production);
-    const staging = roleOf(props.staging);
-    this.roles = { production, staging };
+    const production = props.production ? roleOf(props.production) : undefined;
+    const staging = props.staging ? roleOf(props.staging) : undefined;
+    this.roles = { ...(production ? { production } : {}), ...(staging ? { staging } : {}) };
 
     /**
      * Start and follow the run that rebuilds the link graph of one
@@ -258,8 +260,11 @@ export class GithubDeliveryStack extends Stack {
     // The rebuild of its link graph, and the deletion of the versions models
     // kept before #431, which a person starts by hand from the workflow of
     // production maintenance, a report unless they ask to apply.
-    followReprojection(production, props.production);
-    forgetVersions(production, props.production);
+    if (production && props.production) {
+      followReprojection(production, props.production);
+      forgetVersions(production, props.production);
+    }
+    if (!staging || !props.staging) return;
     // Staging runs the same function, so it validates what production runs.
     forgetVersions(staging, props.staging);
 

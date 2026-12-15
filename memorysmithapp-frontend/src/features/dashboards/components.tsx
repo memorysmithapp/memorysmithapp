@@ -25,6 +25,7 @@ import { ListPager } from '../../shared/components/ListPager';
 import { queryKeys } from '../../shared/api/query-keys';
 import { ganttScale } from './gantt-scale';
 import { wbsLines, wbsTree } from './wbs';
+import { cellTooltip, labelledTooltip, pointTooltip } from './tooltip-text';
 import { PALETTE_TOKENS } from '../../shared/lib/palette';
 
 echarts.use([
@@ -307,7 +308,7 @@ export function Chart({
         animation: false,
         tooltip: {
           formatter: (mark: { value: [string, number] }) =>
-            `${mark.value[0]}: ${format(mark.value[1])}`,
+            labelledTooltip(mark.value[0], format(mark.value[1])),
         },
         visualMap: {
           show: false,
@@ -376,7 +377,7 @@ export function Chart({
         tooltip: {
           trigger: 'item',
           formatter: (mark: { dataIndex: number; name: string }) =>
-            `${mark.name}: ${format(steps[mark.dataIndex]?.value ?? running)}`,
+            labelledTooltip(mark.name, format(steps[mark.dataIndex]?.value ?? running)),
         },
         grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
         xAxis: {
@@ -665,7 +666,11 @@ export function Scatter({
       color: palette(),
       tooltip: {
         formatter: (mark: { name: string; value: number[] }) =>
-          `${mark.name ? `${mark.name}<br/>` : ''}${x}: ${formatValue(mark.value[0], options, locale)}<br/>${y}: ${formatValue(mark.value[1], options, locale)}`,
+          pointTooltip(
+            mark.name,
+            { name: x, value: formatValue(mark.value[0], options, locale) },
+            { name: y, value: formatValue(mark.value[1], options, locale) },
+          ),
       },
       legend: colorColumn ? { bottom: 0, textStyle: { color: text } } : undefined,
       grid: { left: 8, right: 24, top: 24, bottom: colorColumn ? 36 : 8, containLabel: true },
@@ -711,7 +716,11 @@ export function Heatmap({
       animation: !still,
       tooltip: {
         formatter: (mark: { value: number[] }) =>
-          `${rows[mark.value[1] as number]?.key ?? ''} · ${columns[mark.value[0] as number] ?? ''}: ${formatValue(mark.value[2], options, locale)}`,
+          cellTooltip(
+            rows[mark.value[1] as number]?.key ?? '',
+            columns[mark.value[0] as number] ?? '',
+            formatValue(mark.value[2], options, locale),
+          ),
       },
       grid: { left: 8, right: 8, top: 8, bottom: 8, containLabel: true },
       xAxis: { type: 'category', data: columns, axisLabel: { color: text } },

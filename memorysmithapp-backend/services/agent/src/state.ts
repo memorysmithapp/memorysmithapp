@@ -3,11 +3,16 @@
  *
  * The proxy is stateless: everything needed to finish a leg travels inside what
  * the client carries, signed so it cannot be forged, and stamped so it expires.
- * There are two of them, told apart by a kind inside the signature, so neither
- * can be presented as the other:
+ * There are three of them, told apart by a kind inside the signature, so none
+ * can be presented as another:
  *
  *  - the STATE correlates the client leg and the Cognito leg of the
  *    authorization, and carries the connector validated at /authorize;
+ *  - the CONSENT is what the page /callback shows posts back to /callback:
+ *    Cognito's code and where it goes, held until the person allows or denies
+ *    that connector, and bound to the state of its flow (RN-AGT-088). Only the
+ *    page that showed this flow to this person holds it, which is what keeps
+ *    another page from posting the answer;
  *  - the CODE the client receives on its redirect is not Cognito's but a sealed
  *    one, holding Cognito's code together with the connector it was validated
  *    for. It is what keeps a client from validating one identity at /authorize
@@ -43,11 +48,31 @@ export interface SealedCode {
   issuedAt: number;
 }
 
+/**
+ * What /callback holds while the person decides: the connector the state
+ * carries, the code Cognito issued, and the signature of the state of the flow
+ * it was issued in, which the answer has to bring back with it.
+ */
+export interface ConsentGrant {
+  /** The authorization code Cognito issued to the proxy. */
+  code: string;
+  clientId: string;
+  clientName?: string;
+  redirectUri: string;
+  clientState?: string;
+  /** The signature of the state this consent was issued for. */
+  flow: string;
+  /** Unix epoch milliseconds when the page asking for consent was served. */
+  issuedAt: number;
+}
+
 const STATE_TTL_MS = 10 * 60 * 1000;
 /** Cognito's authorization code lives five minutes, and the sealed one no longer. */
 const CODE_TTL_MS = 5 * 60 * 1000;
+/** The consent holds Cognito's code, so it lives no longer than that code either. */
+const CONSENT_TTL_MS = 5 * 60 * 1000;
 
-type Kind = 'state' | 'code';
+type Kind = 'state' | 'code' | 'consent';
 
 const base64url = (buffer: Buffer): string => buffer.toString('base64url');
 
@@ -135,5 +160,45 @@ export function unsealCode(
     clientId: code['clientId'],
     ...(clientName === undefined ? {} : { clientName }),
     issuedAt: code['issuedAt'],
+  };
+}
+
+/** The part of a signed value that names its flow: its signature. */
+export function flowOf(encodedState: string): string {
+  return encodedState.slice(encodedState.lastIndexOf('.') + 1);
+}
+
+export function sealConsent(consent: ConsentGrant, secret: string): string {
+  return seal('consent', consent, secret);
+}
+
+export function openConsent(
+  encoded: string,
+  secret: string,
+  now: number = Date.now(),
+): ConsentGrant | null {
+  const consent = open('consent', encoded, secret);
+  if (!consent) return null;
+  if (
+    typeof consent['code'] !== 'string' ||
+    typeof consent['clientId'] !== 'string' ||
+    typeof consent['redirectUri'] !== 'string' ||
+    typeof consent['flow'] !== 'string' ||
+    consent['flow'] === ''
+  ) {
+    return null;
+  }
+  if (typeof consent['issuedAt'] !== 'number') return null;
+  if (now - consent['issuedAt'] > CONSENT_TTL_MS) return null;
+  const clientName = optionalText(consent['clientName']);
+  const clientState = optionalText(consent['clientState']);
+  return {
+    code: consent['code'],
+    clientId: consent['clientId'],
+    ...(clientName === undefined ? {} : { clientName }),
+    redirectUri: consent['redirectUri'],
+    ...(clientState === undefined ? {} : { clientState }),
+    flow: consent['flow'],
+    issuedAt: consent['issuedAt'],
   };
 }

@@ -155,14 +155,15 @@ const release = new FrontendReleaseStack(app, id('FrontendRelease'), {
 });
 
 /**
- * What lets GitHub Actions deliver both environments: one OIDC provider and a
- * role per environment. It belongs to the account, not to an
- * environment, so only a synth of production, which owns the account, declares
- * it, and it is deployed by hand once, after `cdk bootstrap`:
+ * What lets GitHub Actions deliver an environment: the OIDC provider of its
+ * account and the role of the environment (#679). It belongs to the account,
+ * not to a delivery: a synth of the environment declares it, and it is deployed
+ * by hand once, after `cdk bootstrap`, with credentials of that account:
  *
- *   cdk deploy MemorysmithGithubDelivery -c environment=production -c alarmEmail=<address>
+ *   cdk deploy MemorysmithGithubDelivery -c environment=<name> -c alarmEmail=<address>
  *
- * A delivery never names it, so no run can change what it may do.
+ * A delivery never names it, so no run can change what it may do. When both
+ * environments name one account, the stack of production declares both roles.
  */
 // Last of all: the dashboards and the daily count read what the stacks above
 // declared, found in their construct trees (#270).
@@ -183,19 +184,28 @@ if (environment.installation) {
     Tags.of(delivery).add('app:project', 'memorysmith');
     Tags.of(delivery).add('app:installation', environment.installation);
   }
-} else if (environment.name === 'production') {
+} else {
   const named = (name: string) =>
     environmentOf({
       tryGetContext: (key) => (key === 'environment' ? name : app.node.tryGetContext(key)),
     });
-  const github = new GithubDeliveryStack(app, 'MemorysmithGithubDelivery', {
-    env,
-    repository: environment.repository,
-    subject: environment.repositorySubject,
-    production: named('production'),
-    staging: named('staging'),
-  });
-  Tags.of(github).add('app:project', 'memorysmith');
+  // Read off cdk.json, not through `named`: a synth of staging carries no
+  // address for the alarms of production, which `named('production')` requires.
+  const declared = app.node.tryGetContext('environments') as
+    Record<string, { account?: unknown } | undefined> | undefined;
+  const shared = declared?.['production']?.account === declared?.['staging']?.account;
+  // Staging in the account of production has its role there, declared with production's.
+  if (environment.name === 'production' || !shared) {
+    const github = new GithubDeliveryStack(app, 'MemorysmithGithubDelivery', {
+      env,
+      repository: environment.repository,
+      subject: environment.repositorySubject,
+      ...(environment.name === 'production' ? { production: environment } : {}),
+      ...(environment.name === 'staging' ? { staging: environment } : {}),
+      ...(environment.name === 'production' && shared ? { staging: named('staging') } : {}),
+    });
+    Tags.of(github).add('app:project', 'memorysmith');
+  }
 }
 
 const delivered = [

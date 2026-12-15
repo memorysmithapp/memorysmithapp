@@ -17,20 +17,39 @@
           {
             "recordName": "stg",
             "nameServers": [
-              "ns-1699.awsdns-20.co.uk",
-              "ns-231.awsdns-28.com",
-              "ns-1028.awsdns-00.org",
-              "ns-995.awsdns-60.net"
+              "ns-488.awsdns-61.com",
+              "ns-1124.awsdns-12.org",
+              "ns-1765.awsdns-28.co.uk",
+              "ns-708.awsdns-24.net"
+            ]
+          },
+          {
+            "recordName": "www",
+            "nameServers": [
+              "ns-1761.awsdns-28.co.uk",
+              "ns-534.awsdns-02.net",
+              "ns-1086.awsdns-07.org",
+              "ns-188.awsdns-23.com"
             ]
           }
         ]
       },
       "staging": {
-        "account": "364362227104",
+        "account": "188369548256",
         "region": "us-east-1",
         "hostedZoneName": "stg.memorysmith.app",
-        "hostedZoneId": "Z07999273FVWE6U5B5811",
-        "delegations": []
+        "hostedZoneId": "Z1001618GUR74JR2OL6D",
+        "delegations": [
+          {
+            "recordName": "chat",
+            "nameServers": [
+              "ns-1982.awsdns-55.co.uk",
+              "ns-81.awsdns-10.com",
+              "ns-1070.awsdns-05.org",
+              "ns-876.awsdns-45.net"
+            ]
+          }
+        ]
       }
     },
     "repository": "memorysmithapp/memorysmithapp",

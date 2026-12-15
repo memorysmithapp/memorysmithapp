@@ -7,9 +7,9 @@
  * down: it only calls AWS, so it asks nothing of the machine but to stay awake,
  * and no role GitHub assumes may delete anything. It refuses production before it looks at a
  * credential, and any account but the one cdk.json names for staging after.
- * Production lives in that same account, which is why it deletes only what the
- * stacks of staging list, and why its role may delete a user pool only when the
- * pool is tagged staging.
+ * Staging has an account of its own (#679), and it still deletes only what the
+ * stacks of staging list, and its role may still delete a user pool only when
+ * the pool is tagged staging, since an installation may share one account.
  *
  * What it does, in order, is `lib/teardown-run.ts`, which an installation of
  * somebody else is torn down by too (#391): the stacks in the reverse of a

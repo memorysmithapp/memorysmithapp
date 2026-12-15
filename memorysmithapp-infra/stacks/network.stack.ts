@@ -209,8 +209,8 @@ export class NetworkStack extends Stack {
 
     /**
      * The budgets of the account (#279), which production owns: declared once,
-     * here, so a delivery of production creates them, and staging, which shares
-     * the account, declares none of its own.
+     * here, so a delivery of production creates them. Staging declares none:
+     * in an account of its own (#679), its budget is the organization's (#675).
      */
     if (props.environment.name === 'production') {
       new CostBudgets(this, 'Budgets', { environment: props.environment });

@@ -87,6 +87,18 @@ Each is created with `gh label create <label> --color <color> --description "<de
 | A risk not yet addressed, an undecided question | A `question` issue, with the criterion that closes it in its body |
 | Change history, release notes, revision dates | `CHANGELOG.md` and the git history |
 
+### 2.1 Security findings
+
+**A security finding is a draft private Security Advisory**, in the repository whose code holds the flaw, one per finding, and never an issue, a pull request, a commit message or a document: the repository is public, and any of those would disclose the flaw before production is rid of it. The team `contributors` holds the organization role *Security manager*, so whoever works a fix reads every draft. A finding that spans repositories is registered in each of them, for its own part ([§2](#2-issues-and-milestones)).
+
+**A report from outside arrives through the repository's private vulnerability reporting**, which opens such a draft. The repository keeps no `SECURITY.md` (#319): the reporting is the channel.
+
+**An advisory enters a cycle by the owner's go-ahead, written in the advisory itself**, with its date and the version that will carry the fix, and by the GHSA identifier in the **description of that version's milestone**: an advisory takes no milestone, label or assignee, so the milestone names it instead. Its decisions, the fix chosen among the options included, are written in the advisory too.
+
+**The fix is committed on the `release/vX.Y.Z` of that milestone**, like any change ([§3](#3-branches)). Its commit message and its `CHANGELOG.md` entry describe the behavior a person or an agent now meets, never how the flaw was exploited, and reference neither an issue nor the advisory. The entry goes under `Security`, not `Fixed`: an advisory that is never published answers 404 to everybody outside, an identifier would point at the diff that closed the flaw, and the category is the only signal an installation of somebody else gets that the version is worth taking soon.
+
+**An advisory closes once production carries the fix, and is closed, not published.** Its description then names the commit of the fix and the version that delivered it.
+
 ## 3. Branches
 
 | Prefix | Use | Lands on | Example |
@@ -111,7 +123,7 @@ A cycle has **one** branch and **one** pull request to `main` at its end. No pul
 
 ## 4. Commits
 
-**Conventional Commits, imperative mood:** `feat:`, `fix:`, `docs:`, `chore:`, `ci:`, `test:`, `refactor:`, with a scope when it helps (`feat(knowledge): …`). The body says why, and references the issue by `#N` and the rule by its `RN-*` code.
+**Conventional Commits, imperative mood:** `feat:`, `fix:`, `docs:`, `chore:`, `ci:`, `test:`, `refactor:`, with a scope when it helps (`feat(knowledge): …`). The body says why, and references the issue by `#N` and the rule by its `RN-*` code; the fix of a security finding references no issue and no advisory ([§2.1](#21-security-findings)).
 
 **The unit of a commit is the whole behaviour change:** code, test, the document it changes and `CHANGELOG.md` in the same commit.
 
@@ -140,7 +152,7 @@ On `main`, documents and code never diverge. Inside a branch they move in step: 
 
 ## 5. When an issue closes
 
-The issue of a delivery closes **when its commit lands on the branch of the cycle**, the `release/vX.Y.Z` of its milestone, not when that branch reaches `main`: committed there, or merged there from a `feat/` or `fix/` branch, when the comment names the merge commit on the release branch, where the change landed. A commit on a `feat/` or `fix/` branch closes nothing. The issue of a change that reaches `main` by a single-purpose branch ([§3](#3-branches)) closes instead when its pull request is merged to `main`, and its comment names the merge commit: until then the owner has not accepted the change, and it may never reach `main`. The issue stays in its milestone and closes as `completed`, with a comment naming the commit. A refused issue closes as *not planned*, with the reason.
+The issue of a delivery closes **when its commit lands on the branch of the cycle**, the `release/vX.Y.Z` of its milestone, not when that branch reaches `main`: committed there, or merged there from a `feat/` or `fix/` branch, when the comment names the merge commit on the release branch, where the change landed. A commit on a `feat/` or `fix/` branch closes nothing. The issue of a change that reaches `main` by a single-purpose branch ([§3](#3-branches)) closes instead when its pull request is merged to `main`, and its comment names the merge commit: until then the owner has not accepted the change, and it may never reach `main`. The issue stays in its milestone and closes as `completed`, with a comment naming the commit. A refused issue closes as *not planned*, with the reason. A security advisory has no issue, and closes only once production carries its fix ([§2.1](#21-security-findings)).
 
 The consequence is counterintuitive and accepted: during the cycle there are closed issues whose work is not in production yet. What declares the scope of the version is the **milestone**; what takes everything to `main` is the single pull request of the cycle.
 
@@ -241,7 +253,7 @@ Only on the pull request of a release. Like the staging validation, it informs t
 
 **While the version is `0.x`, a contract break enters as a minor bump**, recorded under `Changed` or `Removed`. From `1.0.0` on the table holds without exception, because by then somebody is integrated on the other side.
 
-**`CHANGELOG.md` follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/).** Every entry is born under `[Unreleased]`, in the commit of the change, in one of the categories `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`, referencing its issue. It is written from the side of the person and the agent using the product, never of the implementation.
+**`CHANGELOG.md` follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/).** Every entry is born under `[Unreleased]`, in the commit of the change, in one of the categories `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`, referencing its issue; the fix of a security finding goes under `Security` and references none ([§2.1](#21-security-findings)). It is written from the side of the person and the agent using the product, never of the implementation.
 
 **A change that alters nothing deployed does not cut a version.** Documentation and repository governance are the typical case: it waits in `[Unreleased]` and goes out inside the next cycle, dated by the cut.
 

@@ -11,6 +11,19 @@ issues each entry cites.
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-14
+
+### Changed
+
+- **Staging runs in an AWS account of its own.** Staging and production used to share one account. Staging now lives in the account `memorysmithapp-stg` of a new AWS organization, with its own zone `stg.memorysmith.app`, its own bootstrap and its own delivery role, and the account of production keeps only the role of production: `MemorysmithGithubDelivery` is deployed in each account from a synth of its environment. Nothing changes for a person using memorysmith.app, nor for an installation of somebody else, whose environments may still share an account (#679).
+- **`www.memorysmith.app` is delegated to the website's own account.** The website moved to an AWS account of its own, with its own zone `www.memorysmith.app`, and the zone `memorysmith.app` of production now delegates `www` to it, beside `stg`, instead of the website writing its record into the zone of the product (#681).
+- **`chat.stg.memorysmith.app` is delegated to the chat's staging account.** The staging of MemorySmith Chat moved to an AWS account of its own, with its own zone, and the zone `stg.memorysmith.app` now delegates `chat` to it (#683).
+
+### Security
+
+- **A person allows an AI assistant before it connects.** After signing in, the connector now shows a page of its own that names the assistant and, in prominence, where it is published and where its access will be sent, with the scheme of any address that is not https; the assistant receives access only once the person chooses *Allow*, and *Deny* answers it that access was denied. The page asks every time an assistant connects, cannot be shown inside another site, and speaks English or Portuguese as the browser prefers.
+- **The text of a table is shown as text in the tooltips of a dashboard.** The tooltips of the waterfall, scatter, heatmap and calendar charts now escape every value they show, the names of their columns included.
+
 ## [0.28.0] - 2026-12-10
 
 ### Added
@@ -1354,7 +1367,8 @@ Search by meaning left the version, with the whole vector index: the explanation
 
 - The HMAC key signing the `state` of the CIMD proxy moved from a Lambda environment variable to Secrets Manager, read at runtime. As an environment variable the value sat in clear text.
 
-[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.26.1...v0.27.0
 [0.26.1]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.26.0...v0.26.1
