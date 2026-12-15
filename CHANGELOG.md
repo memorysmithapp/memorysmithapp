@@ -15,6 +15,7 @@ issues each entry cites.
 
 - **Staging runs in an AWS account of its own.** Staging and production used to share one account. Staging now lives in the account `memorysmithapp-stg` of a new AWS organization, with its own zone `stg.memorysmith.app`, its own bootstrap and its own delivery role, and the account of production keeps only the role of production: `MemorysmithGithubDelivery` is deployed in each account from a synth of its environment. Nothing changes for a person using memorysmith.app, nor for an installation of somebody else, whose environments may still share an account (#679).
 - **`www.memorysmith.app` is delegated to the website's own account.** The website moved to an AWS account of its own, with its own zone `www.memorysmith.app`, and the zone `memorysmith.app` of production now delegates `www` to it, beside `stg`, instead of the website writing its record into the zone of the product (#681).
+- **`chat.stg.memorysmith.app` is delegated to the chat's staging account.** The staging of MemorySmith Chat moved to an AWS account of its own, with its own zone, and the zone `stg.memorysmith.app` now delegates `chat` to it (#683).
 
 ### Security
 

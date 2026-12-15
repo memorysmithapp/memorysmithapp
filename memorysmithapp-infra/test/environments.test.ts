@@ -52,7 +52,17 @@ const ENVIRONMENTS = {
     region: 'us-east-1',
     hostedZoneName: 'stg.memorysmith.app',
     hostedZoneId: 'ZSTAGING',
-    delegations: [],
+    delegations: [
+      {
+        recordName: 'chat',
+        nameServers: [
+          'ns-9.awsdns-09.org',
+          'ns-10.awsdns-10.co.uk',
+          'ns-11.awsdns-11.com',
+          'ns-12.awsdns-12.net',
+        ],
+      },
+    ],
   },
 };
 
@@ -205,6 +215,19 @@ describe('the stacks of an environment', () => {
       Name: 'www.memorysmith.app.',
       Type: 'NS',
       ResourceRecords: ENVIRONMENTS.production.delegations[1]?.nameServers,
+    });
+  });
+
+  it("delegate chat.stg to the zone of the chat's staging account, from the zone of staging", () => {
+    const declared = JSON.parse(readFileSync(new URL('../cdk.json', import.meta.url), 'utf8'))
+      .context.environments.staging.delegations as Array<{ recordName: string }>;
+    expect(declared.map((delegation) => delegation.recordName)).toEqual(['chat']);
+    const app = appFor('staging');
+    const { network } = stacksOf(app, environmentOf(app.node));
+    Template.fromStack(network).hasResourceProperties('AWS::Route53::RecordSet', {
+      Name: 'chat.stg.memorysmith.app.',
+      Type: 'NS',
+      ResourceRecords: ENVIRONMENTS.staging.delegations[0]?.nameServers,
     });
   });
 
