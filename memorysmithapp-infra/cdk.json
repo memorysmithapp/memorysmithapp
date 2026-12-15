@@ -22,6 +22,15 @@
               "ns-1765.awsdns-28.co.uk",
               "ns-708.awsdns-24.net"
             ]
+          },
+          {
+            "recordName": "www",
+            "nameServers": [
+              "ns-1761.awsdns-28.co.uk",
+              "ns-534.awsdns-02.net",
+              "ns-1086.awsdns-07.org",
+              "ns-188.awsdns-23.com"
+            ]
           }
         ]
       },
