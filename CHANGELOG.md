@@ -11,6 +11,8 @@ issues each entry cites.
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-14
+
 ### Changed
 
 - **Staging runs in an AWS account of its own.** Staging and production used to share one account. Staging now lives in the account `memorysmithapp-stg` of a new AWS organization, with its own zone `stg.memorysmith.app`, its own bootstrap and its own delivery role, and the account of production keeps only the role of production: `MemorysmithGithubDelivery` is deployed in each account from a synth of its environment. Nothing changes for a person using memorysmith.app, nor for an installation of somebody else, whose environments may still share an account (#679).
@@ -1365,7 +1367,8 @@ Search by meaning left the version, with the whole vector index: the explanation
 
 - The HMAC key signing the `state` of the CIMD proxy moved from a Lambda environment variable to Secrets Manager, read at runtime. As an environment variable the value sat in clear text.
 
-[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.26.1...v0.27.0
 [0.26.1]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.26.0...v0.26.1
