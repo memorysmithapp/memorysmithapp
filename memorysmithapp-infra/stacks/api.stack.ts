@@ -57,7 +57,11 @@ import { ServiceLambda } from '../constructs/service-lambda.js';
 import { accessLogOf } from '../constructs/access-log.js';
 import { hostOf } from '../constructs/deployment.js';
 import type { DataStack } from './data.stack.js';
-import { physicalName, type EnvironmentConfig } from '../config/environments.js';
+import {
+  developmentOrigins,
+  physicalName,
+  type EnvironmentConfig,
+} from '../config/environments.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const backend = join(here, '..', '..', 'memorysmithapp-backend');
@@ -665,7 +669,7 @@ export class ApiStack extends Stack {
       apiName: 'memorysmith-api',
       defaultIntegration: new HttpLambdaIntegration('CoreIntegration', api.function),
       corsPreflight: {
-        allowOrigins: [props.frontendOrigin, 'http://localhost:5173'],
+        allowOrigins: [props.frontendOrigin, ...developmentOrigins(props.environment)],
         allowMethods: [
           CorsHttpMethod.GET,
           CorsHttpMethod.POST,
@@ -918,7 +922,7 @@ function handler(event) {
         accessControlAllowCredentials: false,
         accessControlAllowHeaders: ['content-type'],
         accessControlAllowMethods: ['GET', 'HEAD', 'OPTIONS'],
-        accessControlAllowOrigins: [props.frontendOrigin, 'http://localhost:5173'],
+        accessControlAllowOrigins: [props.frontendOrigin, ...developmentOrigins(props.environment)],
         accessControlExposeHeaders: ['x-memorysmith-environment', 'x-memorysmith-version'],
         originOverride: true,
       },

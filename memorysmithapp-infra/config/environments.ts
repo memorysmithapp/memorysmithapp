@@ -64,7 +64,6 @@ function delegationOf(raw: unknown, environment: string): Delegation {
   return { recordName, nameServers: nameServers as string[] };
 }
 
-/** The environment a synth describes, validated field by field. */
 /**
  * Whether one of the project's own environments keeps its community: always,
  * but for a delivery of staging whose context `community` is false, which is
@@ -85,6 +84,20 @@ export function projectCommunityOf(node: ContextReader, environment: string): bo
   return false;
 }
 
+/**
+ * The origins of the development server, which talks only to the project's own
+ * staging: production and every installation accept none of them as a
+ * callback, a logout address or a CORS origin (#693).
+ */
+export function developmentOrigins(
+  environment: Pick<EnvironmentConfig, 'name' | 'installation'>,
+): readonly string[] {
+  return environment.name === 'staging' && environment.installation === null
+    ? ['http://localhost:5173']
+    : [];
+}
+
+/** The environment a synth describes, validated field by field. */
 export function environmentOf(
   node: ContextReader,
   variables: InstallationVariables = process.env,

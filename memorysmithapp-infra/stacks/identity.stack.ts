@@ -31,7 +31,11 @@ import { ServiceLambda } from '../constructs/service-lambda.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { readFileSync } from 'node:fs';
-import { physicalName, type EnvironmentConfig } from '../config/environments.js';
+import {
+  developmentOrigins,
+  physicalName,
+  type EnvironmentConfig,
+} from '../config/environments.js';
 import {
   entraTenantOf,
   identityProviderSecretName,
@@ -334,9 +338,12 @@ export class IdentityStack extends Stack {
         scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, cognito.OAuthScope.PROFILE],
         callbackUrls: [
           `https://${props.siteDomainName}/auth/callback`,
-          'http://localhost:5173/auth/callback',
+          ...developmentOrigins(props.environment).map((origin) => `${origin}/auth/callback`),
         ],
-        logoutUrls: [`https://${props.siteDomainName}/`, 'http://localhost:5173/'],
+        logoutUrls: [
+          `https://${props.siteDomainName}/`,
+          ...developmentOrigins(props.environment).map((origin) => `${origin}/`),
+        ],
       },
       preventUserExistenceErrors: true,
       accessTokenValidity: Duration.hours(1),
