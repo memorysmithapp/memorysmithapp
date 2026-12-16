@@ -15,7 +15,7 @@
           "kind": "variable",
           "when": "before",
           "name": "COMMUNITY",
-          "reason": "an installation now keeps no community catalog unless COMMUNITY is on: an installation whose people publish notebook models there, or create notebooks from them, sets COMMUNITY=on before delivering, or the catalog, its public route and its tools go away; what was published stays stored and comes back once it is on."
+          "reason": "an installation now keeps no community catalog unless COMMUNITY is on. Before delivering, an installation sets COMMUNITY=on if its people publish notebook models there or create notebooks from them, or COMMUNITY=off to close the catalog; a delivery that would close the catalog with COMMUNITY unset is refused. What was published stays stored, and comes back once it is on."
         },
         {
           "kind": "variable",

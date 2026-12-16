@@ -369,7 +369,11 @@ export function identityProviderOf(
     'IDP_QUOTA',
   ];
   if (declared.length === 0) {
-    const stray = choices.filter((key) => value(key) !== '');
+    // SIGN_IN=password says there is no provider on purpose: a delivery that
+    // removes the one an installation has is refused without it.
+    const stray = choices.filter(
+      (key) => value(key) !== '' && !(key === 'SIGN_IN' && value(key) === 'password'),
+    );
     if (stray.length > 0) {
       throw new Error(
         `${stray.join(', ')} ${stray.length === 1 ? 'is' : 'are'} set, and no identity provider is declared: set IDP_NAME, IDP_ISSUER and IDP_CLIENT_ID.`,
@@ -397,7 +401,9 @@ export function identityProviderOf(
   }
   const signIn = (value('SIGN_IN') || 'idp+password') as SignIn;
   if (!['idp', 'idp+password'].includes(signIn)) {
-    throw new Error(`SIGN_IN is "${signIn}": it is idp or idp+password.`);
+    throw new Error(
+      `SIGN_IN is "${signIn}": with a provider it is idp or idp+password, and password only with none.`,
+    );
   }
   const firstSignIn = (value('IDP_FIRST_SIGN_IN') || 'request') as FirstSignIn;
   if (!['request', 'prepared', 'automatic'].includes(firstSignIn)) {

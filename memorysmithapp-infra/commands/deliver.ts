@@ -61,8 +61,10 @@ import {
   loadInstallationFile,
   senderIgnored,
   type DefaultHosts,
+  type EnvironmentConfig,
 } from '../installation/index.js';
 import { ensureSecret } from './lib/delivery-secrets.js';
+import { readDeployed, removalsOf } from './lib/deployed.js';
 import { readUpgrades, servedVersionOf } from './lib/served.js';
 import {
   coreOf,
@@ -133,6 +135,7 @@ const destination = (): {
   region: string;
   zone: string | null;
   relayed: boolean;
+  installed: EnvironmentConfig | null;
 } => {
   if (process.env['INSTALLATION']?.trim()) {
     const context: Record<string, unknown> = { alarms: values.alarms, alarmEmail };
@@ -151,6 +154,7 @@ const destination = (): {
       region: named.region,
       zone: named.hostedZoneName,
       relayed: named.relay !== undefined,
+      installed: named,
     };
   }
   const declared = (
@@ -168,11 +172,12 @@ const destination = (): {
     region: declared?.region ?? 'us-east-1',
     zone: declared?.hostedZoneName ?? refuse(`cdk.json names no zone for ${environment}.`),
     relayed: false,
+    installed: null,
   };
 };
 
 const installation = process.env['INSTALLATION']?.trim() || null;
-const { account, region, zone, relayed } = (() => {
+const { account, region, zone, relayed, installed } = (() => {
   try {
     return destination();
   } catch (error) {
@@ -310,6 +315,25 @@ const stop = crossingRefusal({
 });
 if (stop) refuse(`\n${stop}`);
 if (crossed.before.length > 0) say(`  acknowledged as done for ${coreOf(version)}.`);
+
+// What the installation has that its variables alone decide, and whether this
+// delivery takes it away without saying so: a provider, a relay, a catalog.
+if (installed && served) {
+  const deployed = await readDeployed({
+    account,
+    region,
+    stackId: (name) => stackIdOf(environment, name, installation),
+  }).catch((error: unknown) =>
+    refuse(
+      `What ${environment} has deployed could not be read through the lookup role of cdk bootstrap: ${(error as Error).message} Nothing was deployed.`,
+    ),
+  );
+  if (deployed) {
+    const { refusals, warnings } = removalsOf(deployed, installed, process.env);
+    for (const warning of warnings) say(`  ${warning}`);
+    if (refusals.length > 0) refuse(`\n${refusals.join('\n')}\nNothing was deployed.`);
+  }
+}
 
 // ---- Running the steps ------------------------------------------------------
 

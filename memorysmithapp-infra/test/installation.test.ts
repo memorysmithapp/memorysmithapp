@@ -94,6 +94,20 @@ describe('the variables of an installation', () => {
     expect(() => installed(VARIABLES, { environment: 'production' })).toThrow('ALARM_EMAIL');
   });
 
+  it('takes SIGN_IN=password as no provider on purpose, and only with none declared', () => {
+    expect(installed({ ...VARIABLES, SIGN_IN: 'password' }).identityProvider).toBeUndefined();
+    expect(() =>
+      installed({
+        ...VARIABLES,
+        SIGN_IN: 'password',
+        IDP_NAME: 'Acme',
+        IDP_ISSUER: 'https://sso.acme.example/realms/acme',
+        IDP_CLIENT_ID: 'memorysmith',
+      }),
+    ).toThrow('SIGN_IN');
+    expect(() => installed({ ...VARIABLES, SIGN_IN: 'idp' })).toThrow('no identity provider');
+  });
+
   it('keeps no community unless COMMUNITY says on', () => {
     expect(installed().community).toBe(false);
     expect(installed({ ...VARIABLES, COMMUNITY: 'off' }).community).toBe(false);
