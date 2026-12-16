@@ -664,7 +664,8 @@ test.describe('the pages of an account', () => {
     // The community is one of them only where the environment keeps one.
     await expect(app.locator('.about-list > div')).toHaveCount(state.community ? 14 : 13);
     await testInfo.attach('about-screens.png', {
-      body: await app.locator('.about-list').screenshot({ animations: 'disabled' }),
+      // The whole page: a picture of the list alone is crossed by the head that stays on top.
+      body: await app.screenshot({ fullPage: true, animations: 'disabled' }),
       contentType: 'image/png',
     });
     // And the foot says which version this is, beside the way in.
