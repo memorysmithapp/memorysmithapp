@@ -19,6 +19,7 @@ issues each entry cites.
 
 - **An assistant whose sign-in goes through more than one of its own addresses connects again.** After a person pressed *Allow* on the page where they allow an assistant, the browser held every step of the way back to the assistant to the first of its addresses, so an assistant whose callback goes on to another of its own hosts, as Gemini does through Google's account linking, never received the sign-in, and *Allow* seemed to do nothing however many times it was pressed. The way back is no longer held to one address (#686).
 - ***Allow* says when it is waiting.** On the same page, *Allow* turns on only a moment after the person moves the pointer over the page, so that a click meant for another window never lands on it. The page now says so under the buttons, and a click that falls on *Allow* before it turns on is answered with "click it again" instead of being lost without a word (#687).
+- **The functional case of the page of models no longer races its first render.** It clicked the mark of a card while the page was still drawing its first answer, and failed though the page was right; it now clicks until the box shows (#689).
 
 ## [0.29.0] - 2026-12-14
 

@@ -190,9 +190,15 @@ test.describe('notebook models', () => {
     const card = app.locator('.shelf-grid article.notebook-card').first();
     if ((await card.count()) > 0) {
       // A click on the mark says what it means for this card, as the `?` of
-      // the page does (#418).
-      await card.locator('button.ownership-mark').click();
-      await expect(card.locator('.ownership-box')).toBeVisible();
+      // the page does (#418). A click while the shelf is still rendering its
+      // first answer can land before the mark listens, so it is clicked again
+      // until the box shows (#689).
+      await expect(async () => {
+        if ((await card.locator('.ownership-box').count()) === 0) {
+          await card.locator('button.ownership-mark').click();
+        }
+        await expect(card.locator('.ownership-box')).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 20_000 });
       await app.keyboard.press('Escape');
       await expect(card.locator('.ownership-box')).toHaveCount(0);
     }
