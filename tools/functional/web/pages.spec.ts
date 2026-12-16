@@ -575,7 +575,7 @@ test.describe('the pages of an account', () => {
     app,
     state,
     words,
-  }) => {
+  }, testInfo) => {
     await app.goto(`${state.surfaces.site}/`);
 
     // From the menu of the header, which is where it lives once it has opened
@@ -611,6 +611,10 @@ test.describe('the pages of an account', () => {
     await expect(panel.locator('li')).toHaveCount(5);
     await expect(panel.locator('.about-prompt, .about-client-id')).toHaveCount(0);
     await expect(app.locator('#about-files-tab-gemini')).toHaveCount(0);
+    await testInfo.attach('about-gemini.png', {
+      body: await panel.screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    });
 
     // Muse's tab is a prompt to paste, naming this environment's server (#665).
     await app.locator('#about-clients-tab-muse').click();
@@ -659,6 +663,10 @@ test.describe('the pages of an account', () => {
     // profiles and the Work sessions among them (#587).
     // The community is one of them only where the environment keeps one.
     await expect(app.locator('.about-list > div')).toHaveCount(state.community ? 14 : 13);
+    await testInfo.attach('about-screens.png', {
+      body: await app.locator('.about-list').screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    });
     // And the foot says which version this is, beside the way in.
     if (state.version) {
       await expect(app.locator('.about-version')).toContainText(state.version);
