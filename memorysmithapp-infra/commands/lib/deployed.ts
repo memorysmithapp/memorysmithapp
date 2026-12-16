@@ -30,7 +30,7 @@ import {
   ListIdentityProvidersCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { AssumeRoleCommand, STSClient } from '@aws-sdk/client-sts';
-import type { EnvironmentConfig } from '../../config/environments.js';
+import type { EnvironmentConfig } from '../../installation/index.js';
 
 /** What an installation holds of what its variables alone decide. */
 export interface DeployedState {
