@@ -15,6 +15,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { COMMUNITY_TOOLS } from './community.js';
 import {
   TAG_LIMIT,
   TAG_MAX_LENGTH,
@@ -2139,14 +2140,36 @@ export function toolSignature(tool: ToolDefinition): string {
  * the arguments of every tool, so it changes with anything a client keeps of
  * the list, and with nothing else.
  */
-export const CATALOG_VERSION = createHash('sha256')
-  .update(
-    JSON.stringify(
-      TOOL_CATALOG.map(({ name, description, inputSchema }) => [name, description, inputSchema]),
-    ),
-  )
-  .digest('hex')
-  .slice(0, 8);
+function versionOf(tools: readonly ToolDefinition[]): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify(
+        tools.map(({ name, description, inputSchema }) => [name, description, inputSchema]),
+      ),
+    )
+    .digest('hex')
+    .slice(0, 8);
+}
+
+export const CATALOG_VERSION = versionOf(TOOL_CATALOG);
+
+/** The catalogue one installation serves, and its version. */
+export interface Catalogue {
+  readonly tools: readonly ToolDefinition[];
+  readonly version: string;
+}
+
+const WITH_COMMUNITY: Catalogue = { tools: TOOL_CATALOG, version: CATALOG_VERSION };
+const WITHOUT_COMMUNITY_TOOLS = TOOL_CATALOG.filter((tool) => !COMMUNITY_TOOLS.has(tool.name));
+const WITHOUT_COMMUNITY: Catalogue = {
+  tools: WITHOUT_COMMUNITY_TOOLS,
+  version: versionOf(WITHOUT_COMMUNITY_TOOLS),
+};
+
+/** The catalogue of an installation, with the community's tools or without them. */
+export function catalogueOf(community: boolean): Catalogue {
+  return community ? WITH_COMMUNITY : WITHOUT_COMMUNITY;
+}
 
 /**
  * The reading path this product is built around, as tool names.

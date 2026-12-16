@@ -30,6 +30,13 @@ export interface RuntimeConfig {
    * `null` for a configuration published before it existed: the API then.
    */
   readonly catalogOrigin: string | null;
+  /**
+   * Whether the installation serves the community catalog. An installation
+   * that turns it off answers not-found on every route of it, so the interface
+   * shows no trace of it. Only an explicit `false` turns it off: a
+   * configuration published before the field existed keeps the community on.
+   */
+  readonly community: boolean;
   /** Where the sign-in page answers, with no trailing slash. */
   readonly cognitoDomain: string;
   /** The app client of the interface. */
@@ -76,6 +83,7 @@ export function parseRuntimeConfig(raw: unknown): RuntimeConfig {
       typeof fields['catalogOrigin'] === 'string' && fields['catalogOrigin'].trim()
         ? fields['catalogOrigin'].trim().replace(/\/$/, '')
         : null,
+    community: fields['community'] !== false,
     cognitoDomain: text(fields, 'cognitoDomain').replace(/\/$/, ''),
     cognitoClientId: text(fields, 'cognitoClientId'),
     identityProvider:
@@ -110,6 +118,15 @@ export function runtimeConfig(): RuntimeConfig {
 /** The configuration when it is loaded, and null before, for code that may run either way. */
 export function loadedRuntimeConfig(): RuntimeConfig | null {
   return loaded;
+}
+
+/**
+ * Whether the community is on, for the screens that show it. The page renders
+ * nothing before the configuration is loaded, so the answer before then is the
+ * one of a configuration with no `community` field: on.
+ */
+export function communityOn(): boolean {
+  return loaded?.community ?? true;
 }
 
 /**

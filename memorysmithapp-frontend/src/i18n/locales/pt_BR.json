@@ -1094,7 +1094,8 @@
       },
       "model": {
         "term": "Modelo de caderno",
-        "definition": "Um caderno declarado como modelo cria outros a partir dele, como está, com os parâmetros preenchidos. O histórico lista cada mudança, e ele pode ser publicado na comunidade; para guardar um estado dele, exporte o caderno. Os Modelos, no menu do topo, listam todos e criam um novo."
+        "definition": "Um caderno declarado como modelo cria outros a partir dele, como está, com os parâmetros preenchidos. O histórico lista cada mudança, e ele pode ser publicado na comunidade; para guardar um estado dele, exporte o caderno. Os Modelos, no menu do topo, listam todos e criam um novo.",
+        "definitionNoCommunity": "Um caderno declarado como modelo cria outros a partir dele, como está, com os parâmetros preenchidos. O histórico lista cada mudança; para guardar um estado dele, exporte o caderno. Os Modelos, no menu do topo, listam todos e criam um novo."
       },
       "sessions": {
         "term": "Sessões de trabalho",
@@ -1106,7 +1107,8 @@
       },
       "search": {
         "term": "Busca",
-        "definition": "A pesquisa no topo de toda página, ou Ctrl K, encontra cadernos, modelos e modelos da comunidade pelo nome; dentro de um caderno ela busca também nas notas dele, primeiro, pelo que dizem e pelas propriedades que declaram."
+        "definition": "A pesquisa no topo de toda página, ou Ctrl K, encontra cadernos, modelos e modelos da comunidade pelo nome; dentro de um caderno ela busca também nas notas dele, primeiro, pelo que dizem e pelas propriedades que declaram.",
+        "definitionNoCommunity": "A pesquisa no topo de toda página, ou Ctrl K, encontra cadernos e modelos pelo nome; dentro de um caderno ela busca também nas notas dele, primeiro, pelo que dizem e pelas propriedades que declaram."
       },
       "sharing": {
         "term": "Compartilhamento",
@@ -1381,6 +1383,7 @@
       "increasePending": "Continua {{profile}} até a pessoa aceitar o aumento.",
       "changeExplained": "Reduzir o acesso vale na hora. Aumentá-lo espera a pessoa aceitar de novo.",
       "licence": "Este caderno é um Modelo de caderno. Quem o receber pode reutilizá-lo e republicá-lo livremente, inclusive na comunidade: toda distribuição de um modelo é sob CC0 1.0.",
+      "licenceNoCommunity": "Este caderno é um Modelo de caderno. Quem o receber pode reutilizá-lo e republicá-lo livremente: toda distribuição de um modelo é sob CC0 1.0.",
       "acceptLicence": "Aceito que este modelo seja distribuído sob CC0 1.0"
     },
     "state": {
@@ -1772,6 +1775,7 @@
   "globalSearch": {
     "clear": "Limpar a pesquisa",
     "placeholder": "Encontre cadernos, modelos e modelos da comunidade…",
+    "placeholderOwn": "Encontre cadernos e modelos…",
     "groups": {
       "notes": "Em {{notebook}}",
       "notebooks": "Cadernos",
@@ -1780,7 +1784,8 @@
     },
     "nothing": "Nada com esse nome.",
     "typeMore": "Digite para encontrar um caderno, um modelo ou um modelo da comunidade.",
-    "placeholderNotebook": "Pesquisar neste caderno, em cadernos, modelos e na comunidade…"
+    "placeholderNotebook": "Pesquisar neste caderno, em cadernos, modelos e na comunidade…",
+    "placeholderNotebookOwn": "Pesquisar neste caderno, em cadernos e modelos…"
   },
   "overview": {
     "title": "Visão geral",

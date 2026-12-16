@@ -437,3 +437,56 @@ describe("a person's own tags on a model of the community (#653, RN-KNW-112)", (
     expect((await tagOn(STRANGER.token, publicId, ['college'])).status).toBe(404);
   });
 });
+
+describe('an installation with its community off', () => {
+  beforeEach(async () => {
+    harness = buildTestApp(undefined, { community: false });
+    harness.verifier.issue(OPERATOR, {
+      sub: 'platform-admin',
+      email: 'admin@memorysmith.app',
+      groups: ['platform-admin'],
+    });
+    ownerSubscription = await onboard(OWNER);
+    await onboard(STRANGER);
+    await named(OWNER.email, 'Ana Pereira');
+    notebookId = await modelOf(OWNER.token, 'Licitações {{orgao}}');
+  });
+
+  it('answers every path of the community as if it were not there, whoever asks', async () => {
+    expect((await publish(OWNER.token, notebookId)).status).toBe(404);
+    expect(
+      (
+        await call(OWNER.token, `/portability/models/${notebookId}/publication`, {
+          method: 'DELETE',
+        })
+      ).status,
+    ).toBe(404);
+    expect((await call(null, '/public/catalog')).status).toBe(404);
+    expect((await call(null, '/public/catalog?q=procurement')).status).toBe(404);
+    expect((await call(null, '/public/catalog/01JBQ2X0000000000000000000')).status).toBe(404);
+    expect(
+      (
+        await call(STRANGER.token, '/portability/catalog/01JBQ2X0000000000000000000/notebooks', {
+          method: 'POST',
+          body: { name: 'Mine', values: { orgao: 'Prefeitura' } },
+        })
+      ).status,
+    ).toBe(404);
+    expect((await call(STRANGER.token, '/knowledge/community-tags')).status).toBe(404);
+    expect(
+      (
+        await call(STRANGER.token, '/knowledge/community-tags/01JBQ2X0000000000000000000', {
+          method: 'PUT',
+          body: { tags: ['saude'] },
+        })
+      ).status,
+    ).toBe(404);
+    expect(await harness.catalog.list()).toEqual([]);
+  });
+
+  it('keeps the model itself, which is no part of the community', async () => {
+    const model = await call(OWNER.token, `/portability/models/${notebookId}`);
+    expect(model.status).toBe(200);
+    expect(await json<Record<string, unknown>>(model)).toMatchObject({ notebookId });
+  });
+});

@@ -70,6 +70,45 @@ export class CloudFrontCatalogCache implements CatalogCache {
   }
 }
 
+/**
+ * Whether this installation keeps a community catalog. An installation turns
+ * it off with `COMMUNITY=off`, which its delivery writes; absent, it is on, as
+ * it was before an installation could choose.
+ */
+export function communityOf(variables: Readonly<Record<string, string | undefined>>): boolean {
+  return variables['COMMUNITY'] !== 'off';
+}
+
+/**
+ * The paths of the community, refused with a 404 where it is off: what anybody
+ * reads of the catalog, publishing and withdrawing, creating a notebook from a
+ * published model, and a person's tags on published models.
+ */
+const COMMUNITY_PATH =
+  /^\/(?:public\/catalog(?:\/|$)|portability\/catalog\/|portability\/models\/[^/]+\/publication\/?$|knowledge\/community-tags(?:\/|$))/;
+
+export function isCommunityPath(path: string): boolean {
+  return COMMUNITY_PATH.test(path);
+}
+
+/**
+ * The catalog as an installation with its community off holds it: what was
+ * published stays stored and unreachable, so a model reads as unpublished and
+ * nothing is found, and it comes back as it was if the community is turned on
+ * again. Removing still reaches the store, so deleting a model notebook takes
+ * its entry with it (INV-08); writing a new entry is refused.
+ */
+export function closedCatalog(store: CatalogStore): CatalogStore {
+  return {
+    get: async () => null,
+    list: async () => [],
+    put: async () => {
+      throw new Error('The community is off in this installation: nothing is published');
+    },
+    remove: (publicId) => store.remove(publicId),
+  };
+}
+
 /** Where there is no edge, as on a workstation and in the tests. */
 export const NO_EDGE_CACHE: CatalogCache = { invalidate: async () => undefined };
 

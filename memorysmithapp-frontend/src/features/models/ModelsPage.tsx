@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { listModels, listNotebooks } from '../../shared/api/source';
 import { queryKeys } from '../../shared/api/query-keys';
+import { communityOn } from '../../shared/config/runtime-config';
 import { notebookAddress, sharedModelAddress } from '../../shared/api/note-address';
 import { queryState } from '../../shared/api/query-state';
 import { messageKeyOf } from '../../shared/api/error-mapper';
@@ -168,9 +169,11 @@ export function ModelsPage() {
                 strip={parts.strip}
                 name={model.name}
                 description={model.objective}
+                // A model published before its installation turned the
+                // community off says nothing of it.
                 byline={
                   own
-                    ? model.publication
+                    ? model.publication && communityOn()
                       ? t('models.published')
                       : null
                     : t('models.sharedBy', { owner: model.sharedBy })

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { OutgoingShareDto, ShareProfileDto } from '@memorysmithapp/contracts';
 import { messageKeyOf } from '../../shared/api/error-mapper';
 import { queryKeys } from '../../shared/api/query-keys';
+import { communityOn } from '../../shared/config/runtime-config';
 import {
   changeShareProfile,
   getModel,
@@ -145,7 +146,10 @@ export function ShareDialog({
         </div>
         {isModel ? (
           <div className="share-licence">
-            <p className="callout-warning">{t('sharing.dialog.licence')}</p>
+            {/* The licence is the same; the community it names is not there. */}
+            <p className="callout-warning">
+              {communityOn() ? t('sharing.dialog.licence') : t('sharing.dialog.licenceNoCommunity')}
+            </p>
             {licenceNeeded ? (
               <label className="parameter-required">
                 <input

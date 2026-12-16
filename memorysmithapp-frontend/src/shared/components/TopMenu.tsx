@@ -2,6 +2,7 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { identifierOf } from '../api/note-address';
 import { useIsModel } from '../api/is-model';
+import { communityOn } from '../config/runtime-config';
 import {
   BookIcon,
   CopyIcon,
@@ -56,10 +57,13 @@ export function TopMenu({ layout = 'row' }: { layout?: 'row' | 'list' }) {
         <CopyIcon />
         {t('nav.models')}
       </Link>
-      <NavLink to="/community" className="top-menu-item">
-        <GlobeIcon />
-        {t('nav.community')}
-      </NavLink>
+      {/* An installation with its community off has no entry for it. */}
+      {communityOn() ? (
+        <NavLink to="/community" className="top-menu-item">
+          <GlobeIcon />
+          {t('nav.community')}
+        </NavLink>
+      ) : null}
       <NavLink to="/transfers" className="top-menu-item">
         <TransfersIcon />
         {t('nav.transfers')}

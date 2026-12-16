@@ -59,6 +59,7 @@ import {
 import { annotate, type Channel, webClientOf } from '@memorysmithapp/observability';
 import { operationErrorHandler, operationLog } from '@memorysmithapp/observability/hono';
 import { connectorRouteOf, targetsOf, WRITE_METHODS } from './work-gate.js';
+import { isCommunityPath } from './catalog.js';
 
 export interface AppDependencies {
   /** The environment, the version and the commit this function was deployed as (23.3). */
@@ -75,6 +76,12 @@ export interface AppDependencies {
    * production by a handler of its own.
    */
   readonly publicCatalog: PublicCatalogUseCases;
+  /**
+   * Whether this installation keeps a community catalog. Off, every path of the
+   * community answers 404 before it reaches a route, whoever asks; absent, it
+   * is on.
+   */
+  readonly community?: boolean;
   /** The display name of an account, which the catalog shows of an author (#357). */
   readonly nameOf: (email: string) => Promise<string | null>;
   /** Stage 1 of authorization, for the routes that need a notebook decision. */
@@ -322,7 +329,14 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
    * permissions limited to the catalog; here they answer the same, for the
    * suite and a workstation.
    */
-  app.route('/public/catalog', createPublicCatalogRoutes(deps.publicCatalog));
+  if (deps.community === false) {
+    app.use('*', async (c, next) => {
+      if (isCommunityPath(c.req.path)) return fail(c, DomainError.notFound('Not found'));
+      await next();
+    });
+  } else {
+    app.route('/public/catalog', createPublicCatalogRoutes(deps.publicCatalog));
+  }
 
   app.use('/access/*', async (c: Context<{ Variables: Variables }>, next: Next) => {
     const session = await authenticate(deps.verifier, c.req.header('authorization'));

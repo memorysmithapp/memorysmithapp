@@ -135,6 +135,8 @@ export function environmentOf(
     alarms,
     dashboards: choiceOf(node, 'dashboards'),
     tracing: choiceOf(node, 'tracing'),
+    // The project's own environments keep the community of memorysmith.app.
+    community: true,
     ...(notified ? { alarmEmail } : {}),
     ...(budget ? { budget } : {}),
   };

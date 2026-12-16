@@ -38,8 +38,14 @@ export interface InterfaceConfig {
    * one in their client.
    */
   readonly uploadsOrigin: string;
-  /** Where anybody reads the community catalog, through the edge (#360). */
-  readonly catalogOrigin: string;
+  /** Where anybody reads the community catalog, through the edge (#360), where there is one. */
+  readonly catalogOrigin?: string;
+  /**
+   * Present, and false, where the environment keeps no community: the
+   * interface then shows none of it. Absent everywhere else, so the project's
+   * own `/config.json` is what it was.
+   */
+  readonly community?: false;
   readonly cognitoDomain: string;
   readonly cognitoClientId: string;
   /**

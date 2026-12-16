@@ -5,16 +5,29 @@
  * what the cache already holds.
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { queryKeys } from '../api/query-keys';
+import { loadTestConfig } from '../config/runtime-config.fixture';
 import { TopMenu } from './TopMenu';
 
 vi.mock('../api/source', () => ({ getModel: vi.fn(() => new Promise(() => undefined)) }));
 
 const NOTEBOOK = '01j8x2k9qz3m4n5p6r7s8t9v0a';
+
+/** Every address the menu links to. */
+function entries(): string[] {
+  const html = renderToStaticMarkup(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/']}>
+        <TopMenu />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map((match) => match[1] ?? '');
+}
 
 /** `model` is what the notebook answers as a model: a model, `null`, or not read yet. */
 function lit(pathname: string, model?: unknown): string[] {
@@ -64,5 +77,22 @@ describe('the lit entry of the menu', () => {
 
   it('is Notebooks on the list of notebooks', () => {
     expect(lit('/notebooks')).toEqual(['/notebooks']);
+  });
+});
+
+describe('the entry of the community', () => {
+  afterEach(async () => {
+    await loadTestConfig(true);
+  });
+
+  it('is in the menu of an installation that serves the community', async () => {
+    await loadTestConfig(true);
+    expect(entries()).toContain('/community');
+  });
+
+  it('is not in the menu of an installation with its community off', async () => {
+    await loadTestConfig(false);
+    expect(entries()).not.toContain('/community');
+    expect(entries()).toEqual(expect.arrayContaining(['/', '/notebooks', '/models', '/about']));
   });
 });

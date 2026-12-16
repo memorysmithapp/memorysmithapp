@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import en from '../../i18n/locales/en_US.json';
 import pt from '../../i18n/locales/pt_BR.json';
-import { INTERFACE } from './about-screens';
+import { definitionKey, INTERFACE, screensOf } from './about-screens';
 
 describe('what the About page says you will find', () => {
   it('names the screens the interface serves today', () => {
@@ -48,5 +48,20 @@ describe('what the About page says you will find', () => {
   it('says that an archive carries the tables, the dashboards and the model', () => {
     expect(en.about.interface.transfers.definition).toContain('dashboards');
     expect(pt.about.interface.transfers.definition).toContain('Modelo de caderno');
+  });
+
+  it('names no community on an installation with it off', () => {
+    expect(screensOf(true)).toEqual(INTERFACE);
+    expect(screensOf(false)).not.toContain('community');
+    for (const locale of [en, pt]) {
+      for (const key of screensOf(false)) {
+        const said = definitionKey(key, false)
+          .split('.')
+          .reduce<unknown>((node, part) => (node as Record<string, unknown>)?.[part], locale);
+        expect(said, key).toBeTruthy();
+        expect(String(said), key).not.toMatch(/communit|comunidade/i);
+      }
+    }
+    expect(definitionKey('model', true)).toBe('about.interface.model.definition');
   });
 });

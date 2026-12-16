@@ -5,13 +5,14 @@ import { CopyButton } from '../../shared/components/CopyButton';
 import { Tabs } from '../../shared/components/Tabs';
 import { useDocumentTitle } from '../../shared/components/document-title';
 import {
+  communityOn,
   connectorEndpoint,
   hostedClientId,
   loadedRuntimeConfig,
 } from '../../shared/config/runtime-config';
 import { recordWelcomeSeen } from '../../shared/api/backend';
 import { useLiveSession } from '../../shared/auth/session';
-import { INTERFACE } from './about-screens';
+import { definitionKey, screensOf } from './about-screens';
 
 /**
  * The dashboard, unless this person has never been welcomed (#167).
@@ -165,10 +166,10 @@ export function AboutPage() {
         {/* Term and definition in one card, a row each: the term is what the
             eye scans for, so it carries the weight and the definition none. */}
         <dl className="about-list">
-          {INTERFACE.map((key) => (
+          {screensOf(communityOn()).map((key) => (
             <div key={key}>
               <dt>{t(`about.interface.${key}.term`)}</dt>
-              <dd>{t(`about.interface.${key}.definition`)}</dd>
+              <dd>{t(definitionKey(key, communityOn()))}</dd>
             </div>
           ))}
         </dl>

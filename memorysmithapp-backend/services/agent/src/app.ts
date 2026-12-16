@@ -472,6 +472,7 @@ export function createApp(
       bearerToken,
       deployment,
       config.siteOrigin,
+      config.community ?? true,
     );
     if (response === null) return c.newResponse(null, 202);
     return c.json(response);

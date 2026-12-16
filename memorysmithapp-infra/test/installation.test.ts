@@ -94,6 +94,13 @@ describe('the variables of an installation', () => {
     expect(() => installed(VARIABLES, { environment: 'production' })).toThrow('ALARM_EMAIL');
   });
 
+  it('keeps no community unless COMMUNITY says on', () => {
+    expect(installed().community).toBe(false);
+    expect(installed({ ...VARIABLES, COMMUNITY: 'off' }).community).toBe(false);
+    expect(installed({ ...VARIABLES, COMMUNITY: 'on' }).community).toBe(true);
+    expect(() => installed({ ...VARIABLES, COMMUNITY: 'yes' })).toThrow('COMMUNITY');
+  });
+
   it('holds the budget of the account wherever ALARM_EMAIL names somebody, at BUDGET or the default (#682)', () => {
     const address = { ALARM_EMAIL: 'ops@acme.example' };
     expect(installed({ ...VARIABLES, ...address }, { environment: 'production' }).budget).toEqual({

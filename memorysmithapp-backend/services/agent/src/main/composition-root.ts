@@ -14,6 +14,7 @@ import {
 import { deploymentFromVariables, type Deployment } from '@memorysmithapp/contracts';
 import { McpToolAdapter } from '../mcp/tools.js';
 import { SERVICE_VERSION } from '../mcp/environment.js';
+import { communityOf } from '../config.js';
 import { HttpConnectorBinder, type RequestSigner } from '../connector-binding.js';
 
 function internalApiOrigin(env: NodeJS.ProcessEnv): string {
@@ -41,6 +42,7 @@ export function buildToolAdapter(env: NodeJS.ProcessEnv = process.env): McpToolA
     },
     deploymentOf(env),
     (env['UPLOADS_ORIGIN'] ?? '').replace(/\/$/, '') || null,
+    communityOf(env),
   );
 }
 

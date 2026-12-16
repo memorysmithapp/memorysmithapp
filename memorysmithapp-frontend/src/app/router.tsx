@@ -1,5 +1,4 @@
 import { createBrowserRouter, Navigate, useParams } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
 import { AppShell } from '../shared/components/AppShell';
 // The sign-in is the first screen of most visits, and the root layout already
 // imports from it: it stays in the entry.
@@ -14,6 +13,7 @@ import {
   modelAddress,
   sharedModelAddress,
 } from '../shared/api/note-address';
+import { CommunityOnly, NotFound } from './NotFound';
 import { RequireSession, RootLayout } from './RootLayout';
 
 // Every other page arrives when it is opened (#547; the charts first, #368).
@@ -115,16 +115,6 @@ const CommunityPage = lazyPage(() =>
 );
 
 /**
- * Anything under a notebook that no route names, an address saved before 0.6.0
- * included. It is not redirected: resolving it would mean reading a name out
- * of an address, which is the tolerance the address gave up (RN-DSC-045).
- */
-function NotFound() {
-  const { t } = useTranslation();
-  return <p className="status">{t('common.notFound')}</p>;
-}
-
-/**
  * The address of a version of a model, kept by a bookmark from before #431: a
  * model has no versions any more, so it opens the model as it stands rather
  * than answering not-found. A model shared as a model reader and a community
@@ -196,11 +186,29 @@ export const router = createBrowserRouter([
               { path: '/about', element: <AboutPage /> },
               // The community catalog, read by a person signed in, inside the
               // frame and its menu (#360, #418, RN-PRT-079).
-              { path: '/community', element: <CommunityPage /> },
-              { path: '/community/:publicId', element: <CommunityModelPage /> },
+              {
+                path: '/community',
+                element: (
+                  <CommunityOnly>
+                    <CommunityPage />
+                  </CommunityOnly>
+                ),
+              },
+              {
+                path: '/community/:publicId',
+                element: (
+                  <CommunityOnly>
+                    <CommunityModelPage />
+                  </CommunityOnly>
+                ),
+              },
               {
                 path: '/community/:publicId/versions/:version',
-                element: <OldModelVersion kind="community" />,
+                element: (
+                  <CommunityOnly>
+                    <OldModelVersion kind="community" />
+                  </CommunityOnly>
+                ),
               },
               // What a person is called, the face beside it, and the password
               // they sign in with (#168).

@@ -56,6 +56,8 @@ export interface AgentStackProps extends StackProps {
    * the description of `begin_file_upload` name to the agent.
    */
   uploadsOrigin: string;
+  /** Whether the environment keeps a community catalog, whose tools the connector serves only then. */
+  community: boolean;
 }
 
 export class AgentStack extends Stack {
@@ -109,6 +111,8 @@ export class AgentStack extends Stack {
         STATE_SECRET_ID: stateSecret.secretArn,
         INTERNAL_API_ORIGIN: props.internalApiOrigin,
         UPLOADS_ORIGIN: props.uploadsOrigin,
+        // Off, the connector serves none of the community's tools.
+        COMMUNITY: props.community ? 'on' : 'off',
       },
     });
     const fn = service.function;

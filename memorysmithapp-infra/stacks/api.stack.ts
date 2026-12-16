@@ -18,6 +18,7 @@ import {
   Architecture,
   Code,
   LayerVersion,
+  type IFunction,
   Runtime,
   StartingPosition,
 } from 'aws-cdk-lib/aws-lambda';
@@ -124,8 +125,11 @@ export class ApiStack extends Stack {
   readonly apiOrigin: string;
   /** Where the parts of an upload are sent (#241). */
   readonly uploadsOrigin: string;
-  /** Where anybody reads the community catalog, through the edge (#360). */
-  readonly catalogOrigin: string;
+  /**
+   * Where anybody reads the community catalog, through the edge (#360), or
+   * null where the environment keeps no community.
+   */
+  readonly catalogOrigin: string | null;
   readonly httpApi: HttpApi;
 
   constructor(scope: Construct, id: string, props: ApiStackProps) {
@@ -167,49 +171,13 @@ export class ApiStack extends Stack {
     });
 
     /**
-     * The edge in front of the public route of the community catalog (#356,
-     * #360). Anonymous reads are kept a minute, so a crowd reading the catalog
-     * does not become Lambda and DynamoDB; a withdrawal empties it at once,
-     * which is the API's one CloudFront permission. It answers on the
-     * distribution's own host, so no certificate or record is needed, and it
-     * carries the CORS of the site itself: the Origin of a request is not part
-     * of what it keeps, so the gateway's answer to it cannot be.
+     * The community catalog (#360), which an installation of somebody else
+     * keeps only when it says so: without it there is no edge, no public
+     * route and no address of it, and the core refuses its paths.
      */
-    const catalogCors = new ResponseHeadersPolicy(this, 'CatalogHeaders', {
-      comment: `MemorySmith catalog (${props.environment.name})`,
-      corsBehavior: {
-        accessControlAllowCredentials: false,
-        accessControlAllowHeaders: ['content-type'],
-        accessControlAllowMethods: ['GET', 'HEAD', 'OPTIONS'],
-        accessControlAllowOrigins: [props.frontendOrigin, 'http://localhost:5173'],
-        accessControlExposeHeaders: ['x-memorysmith-environment', 'x-memorysmith-version'],
-        originOverride: true,
-      },
-    });
-    const catalogCache = new CachePolicy(this, 'CatalogCache', {
-      comment: `MemorySmith catalog (${props.environment.name}): a minute at the edge`,
-      defaultTtl: Duration.seconds(60),
-      minTtl: Duration.seconds(0),
-      maxTtl: Duration.minutes(5),
-      queryStringBehavior: CacheQueryStringBehavior.allowList('q', 'language'),
-      headerBehavior: CacheHeaderBehavior.none(),
-      cookieBehavior: CacheCookieBehavior.none(),
-    });
-    const catalogEdge = new Distribution(this, 'CatalogDistribution', {
-      comment: `MemorySmith community catalog (${props.environment.name})`,
-      priceClass: PriceClass.PRICE_CLASS_100,
-      defaultBehavior: {
-        origin: new HttpOrigin(props.apiDomainName, {
-          protocolPolicy: OriginProtocolPolicy.HTTPS_ONLY,
-        }),
-        allowedMethods: AllowedMethods.ALLOW_GET_HEAD_OPTIONS,
-        cachePolicy: catalogCache,
-        originRequestPolicy: OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
-        responseHeadersPolicy: catalogCors,
-        viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-      },
-    });
-    this.catalogOrigin = `https://${catalogEdge.distributionDomainName}`;
+    const community = props.environment.community;
+    const catalogEdge = community ? this.catalogEdge(props) : null;
+    this.catalogOrigin = catalogEdge ? `https://${catalogEdge.distributionDomainName}` : null;
 
     const environment = {
       ACCESS_TABLE: props.data.accessTable.table.tableName,
@@ -230,7 +198,9 @@ export class ApiStack extends Stack {
       // Where a link to a kept file or an export is answered (#255).
       FILES_ORIGIN: `https://${props.filesDomainName}`,
       // The edge a withdrawal empties, and who an author is told from (#360).
-      CATALOG_DISTRIBUTION_ID: catalogEdge.distributionId,
+      ...(catalogEdge ? { CATALOG_DISTRIBUTION_ID: catalogEdge.distributionId } : {}),
+      // Off, every path of the community answers 404 before it reaches a route.
+      COMMUNITY: community ? 'on' : 'off',
     };
 
     const api = new ServiceLambda(this, 'CoreApi', {
@@ -310,79 +280,19 @@ export class ApiStack extends Stack {
      * route, and the operator's withdrawal tells the author, from the address
      * of the environment and from no other.
      */
-    api.function.addToRolePolicy(
-      new PolicyStatement({
-        actions: ['cloudfront:CreateInvalidation'],
-        resources: [
-          `arn:aws:cloudfront::${this.account}:distribution/${catalogEdge.distributionId}`,
-        ],
-      }),
-    );
-
-    /**
-     * The public route of the catalog, a function of its own (#356): what it
-     * may reach is what makes it safe to answer anybody. It reads the catalog
-     * partition of the portability table and nothing else of it, the status of
-     * a subscription and no other attribute of the access table, and what a
-     * published model notebook is read with as it stands (#431, ADR-028): the
-     * items of the knowledge table, the content of notes, Guidance and
-     * Templates, and the trail of the notebook through its index. It writes
-     * nothing, and every read starts from a catalog entry (INV-02).
-     */
-    const publicCatalog = new ServiceLambda(this, 'PublicCatalog', {
-      entry: join(backend, 'apps', 'core-monolith', 'src', 'catalog.handler.ts'),
-      description: 'MemorySmith community catalog: the public, read-only route.',
-      environment: {
-        PORTABILITY_TABLE: props.data.portabilityTable.table.tableName,
-        ACCESS_TABLE: props.data.accessTable.table.tableName,
-        KNOWLEDGE_TABLE: props.data.knowledgeTable.table.tableName,
-        AUDIT_TABLE: props.data.auditTable.table.tableName,
-        CONTENT_BUCKET: props.data.contentBucket.bucketName,
-      },
-      timeout: Duration.seconds(20),
-      memorySize: 512,
-    });
-    publicCatalog.function.addToRolePolicy(
-      new PolicyStatement({
-        actions: ['dynamodb:GetItem', 'dynamodb:Query'],
-        resources: [props.data.portabilityTable.table.tableArn],
-        conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['CATALOG'] } },
-      }),
-    );
-    publicCatalog.function.addToRolePolicy(
-      new PolicyStatement({
-        actions: ['dynamodb:GetItem'],
-        resources: [props.data.accessTable.table.tableArn],
-        conditions: {
-          'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['PK', 'SK', 'status'] },
-          StringEqualsIfExists: { 'dynamodb:Select': 'SPECIFIC_ATTRIBUTES' },
-        },
-      }),
-    );
-    publicCatalog.function.addToRolePolicy(
-      new PolicyStatement({
-        actions: ['dynamodb:GetItem', 'dynamodb:Query'],
-        resources: [
-          props.data.knowledgeTable.table.tableArn,
-          `${props.data.knowledgeTable.table.tableArn}/index/*`,
-        ],
-      }),
-    );
-    publicCatalog.function.addToRolePolicy(
-      new PolicyStatement({
-        actions: ['dynamodb:Query'],
-        resources: [`${props.data.auditTable.table.tableArn}/index/*`],
-      }),
-    );
-    publicCatalog.function.addToRolePolicy(
-      new PolicyStatement({
-        actions: ['s3:GetObject', 's3:GetObjectVersion'],
-        resources: [props.data.contentBucket.arnForObjects('s/*/c/*')],
-      }),
-    );
-    if (props.data.contentBucket.encryptionKey) {
-      props.data.contentBucket.encryptionKey.grantDecrypt(publicCatalog.function);
+    if (catalogEdge) {
+      api.function.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['cloudfront:CreateInvalidation'],
+          resources: [
+            `arn:aws:cloudfront::${this.account}:distribution/${catalogEdge.distributionId}`,
+          ],
+        }),
+      );
     }
+
+    const publicCatalog = community ? this.publicCatalogFunction(props) : null;
+
     /**
      * The deletion of the versions notebook models kept before #431 (#434,
      * ADR-028): a function of its own, so that what starts it — the staging
@@ -787,20 +697,22 @@ export class ApiStack extends Stack {
 
     // Anybody, an account or none, reaches the catalog on these paths (#360);
     // the function answers what an entry says and nothing else.
-    const catalogIntegration = new HttpLambdaIntegration(
-      'PublicCatalogIntegration',
-      publicCatalog.function,
-    );
-    this.httpApi.addRoutes({
-      path: '/public/catalog',
-      methods: [HttpMethod.GET],
-      integration: catalogIntegration,
-    });
-    this.httpApi.addRoutes({
-      path: '/public/catalog/{proxy+}',
-      methods: [HttpMethod.GET],
-      integration: catalogIntegration,
-    });
+    if (publicCatalog) {
+      const catalogIntegration = new HttpLambdaIntegration(
+        'PublicCatalogIntegration',
+        publicCatalog,
+      );
+      this.httpApi.addRoutes({
+        path: '/public/catalog',
+        methods: [HttpMethod.GET],
+        integration: catalogIntegration,
+      });
+      this.httpApi.addRoutes({
+        path: '/public/catalog/{proxy+}',
+        methods: [HttpMethod.GET],
+        integration: catalogIntegration,
+      });
+    }
 
     if (props.hostedZone && domain) {
       new ARecord(this, 'ApiRecord', {
@@ -988,5 +900,119 @@ function handler(event) {
     } else {
       new CfnOutput(this, 'FilesHost', { value: files.distributionDomainName });
     }
+  }
+
+  /**
+   * The edge in front of the public route of the community catalog (#356,
+   * #360). Anonymous reads are kept a minute, so a crowd reading the catalog
+   * does not become Lambda and DynamoDB; a withdrawal empties it at once,
+   * which is the API's one CloudFront permission. It answers on the
+   * distribution's own host, so no certificate or record is needed, and it
+   * carries the CORS of the site itself: the Origin of a request is not part
+   * of what it keeps, so the gateway's answer to it cannot be.
+   */
+  private catalogEdge(props: ApiStackProps): Distribution {
+    const catalogCors = new ResponseHeadersPolicy(this, 'CatalogHeaders', {
+      comment: `MemorySmith catalog (${props.environment.name})`,
+      corsBehavior: {
+        accessControlAllowCredentials: false,
+        accessControlAllowHeaders: ['content-type'],
+        accessControlAllowMethods: ['GET', 'HEAD', 'OPTIONS'],
+        accessControlAllowOrigins: [props.frontendOrigin, 'http://localhost:5173'],
+        accessControlExposeHeaders: ['x-memorysmith-environment', 'x-memorysmith-version'],
+        originOverride: true,
+      },
+    });
+    const catalogCache = new CachePolicy(this, 'CatalogCache', {
+      comment: `MemorySmith catalog (${props.environment.name}): a minute at the edge`,
+      defaultTtl: Duration.seconds(60),
+      minTtl: Duration.seconds(0),
+      maxTtl: Duration.minutes(5),
+      queryStringBehavior: CacheQueryStringBehavior.allowList('q', 'language'),
+      headerBehavior: CacheHeaderBehavior.none(),
+      cookieBehavior: CacheCookieBehavior.none(),
+    });
+    return new Distribution(this, 'CatalogDistribution', {
+      comment: `MemorySmith community catalog (${props.environment.name})`,
+      priceClass: PriceClass.PRICE_CLASS_100,
+      defaultBehavior: {
+        origin: new HttpOrigin(props.apiDomainName, {
+          protocolPolicy: OriginProtocolPolicy.HTTPS_ONLY,
+        }),
+        allowedMethods: AllowedMethods.ALLOW_GET_HEAD_OPTIONS,
+        cachePolicy: catalogCache,
+        originRequestPolicy: OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+        responseHeadersPolicy: catalogCors,
+        viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+      },
+    });
+  }
+
+  /**
+   * The public route of the catalog, a function of its own (#356): what it
+   * may reach is what makes it safe to answer anybody. It reads the catalog
+   * partition of the portability table and nothing else of it, the status of
+   * a subscription and no other attribute of the access table, and what a
+   * published model notebook is read with as it stands (#431, ADR-028): the
+   * items of the knowledge table, the content of notes, Guidance and
+   * Templates, and the trail of the notebook through its index. It writes
+   * nothing, and every read starts from a catalog entry (INV-02).
+   */
+  private publicCatalogFunction(props: ApiStackProps): IFunction {
+    const publicCatalog = new ServiceLambda(this, 'PublicCatalog', {
+      entry: join(backend, 'apps', 'core-monolith', 'src', 'catalog.handler.ts'),
+      description: 'MemorySmith community catalog: the public, read-only route.',
+      environment: {
+        PORTABILITY_TABLE: props.data.portabilityTable.table.tableName,
+        ACCESS_TABLE: props.data.accessTable.table.tableName,
+        KNOWLEDGE_TABLE: props.data.knowledgeTable.table.tableName,
+        AUDIT_TABLE: props.data.auditTable.table.tableName,
+        CONTENT_BUCKET: props.data.contentBucket.bucketName,
+      },
+      timeout: Duration.seconds(20),
+      memorySize: 512,
+    });
+    publicCatalog.function.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['dynamodb:GetItem', 'dynamodb:Query'],
+        resources: [props.data.portabilityTable.table.tableArn],
+        conditions: { 'ForAllValues:StringEquals': { 'dynamodb:LeadingKeys': ['CATALOG'] } },
+      }),
+    );
+    publicCatalog.function.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['dynamodb:GetItem'],
+        resources: [props.data.accessTable.table.tableArn],
+        conditions: {
+          'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['PK', 'SK', 'status'] },
+          StringEqualsIfExists: { 'dynamodb:Select': 'SPECIFIC_ATTRIBUTES' },
+        },
+      }),
+    );
+    publicCatalog.function.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['dynamodb:GetItem', 'dynamodb:Query'],
+        resources: [
+          props.data.knowledgeTable.table.tableArn,
+          `${props.data.knowledgeTable.table.tableArn}/index/*`,
+        ],
+      }),
+    );
+    publicCatalog.function.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['dynamodb:Query'],
+        resources: [`${props.data.auditTable.table.tableArn}/index/*`],
+      }),
+    );
+    publicCatalog.function.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:GetObject', 's3:GetObjectVersion'],
+        resources: [props.data.contentBucket.arnForObjects('s/*/c/*')],
+      }),
+    );
+    if (props.data.contentBucket.encryptionKey) {
+      props.data.contentBucket.encryptionKey.grantDecrypt(publicCatalog.function);
+    }
+    return publicCatalog.function;
   }
 }

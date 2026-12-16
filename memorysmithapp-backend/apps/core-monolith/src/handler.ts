@@ -246,6 +246,8 @@ import {
   DynamoSubscriptionAccess,
   forgetPublication,
   NO_EDGE_CACHE,
+  closedCatalog,
+  communityOf,
   publicCatalogUseCasesOf,
 } from './catalog.js';
 import {
@@ -350,7 +352,9 @@ const sharing = buildShares(infra);
  * The community catalog (#360): its entries and reports, at the level of the
  * platform, and the edge in front of its public route, emptied on a withdrawal.
  */
-const catalog = new DynamoCatalogStore(infra.db, infra.portabilityTable);
+const community = communityOf(process.env);
+const catalogStore = new DynamoCatalogStore(infra.db, infra.portabilityTable);
+const catalog = community ? catalogStore : closedCatalog(catalogStore);
 const catalogCache = process.env['CATALOG_DISTRIBUTION_ID']
   ? new CloudFrontCatalogCache(process.env['CATALOG_DISTRIBUTION_ID'])
   : NO_EDGE_CACHE;
@@ -983,6 +987,7 @@ const app = createApp({
   discoveryUseCases,
   portabilityUseCases,
   publicCatalog: publicCatalogUseCasesOf(catalogReading, buildModelReadingOf(infra)),
+  community,
   nameOf: async (email) => {
     const parsed = Email.create(email);
     return parsed.ok ? accountDirectory.nameOf(parsed.value) : null;

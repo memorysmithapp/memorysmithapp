@@ -114,6 +114,14 @@ export interface EnvironmentConfig {
   /** Whether this delivery traces its functions through X-Ray (#271, ADR-021): the context `tracing`. */
   readonly tracing: boolean;
   /**
+   * Whether the environment keeps a community catalog, where anybody reads
+   * the models its people publish. On in the project's own environments; an
+   * installation of somebody else keeps none unless its `COMMUNITY` is `on`,
+   * and with none there is no public route, no catalog address, and the core
+   * and the connector refuse every path of it.
+   */
+  readonly community: boolean;
+  /**
    * Who the alarms notify, present in production, which always has an address
    * for its budget, and wherever `alarms` is on. It arrives as the context
    * `alarmEmail`, which `deliver` takes from the variable `ALARM_EMAIL` of the
@@ -496,6 +504,7 @@ export function installationEnvironmentOf(
     alarms,
     dashboards: choiceOf(node, 'dashboards'),
     tracing: choiceOf(node, 'tracing'),
+    community: communityOf(value('COMMUNITY')),
     ...(notified ? { alarmEmail } : {}),
     ...(budget ? { budget } : {}),
     ...(sender ? { senderAddress: sender } : {}),
@@ -504,6 +513,19 @@ export function installationEnvironmentOf(
     ...(identityProvider ? { identityProvider } : {}),
     ...(relay ? { relay } : {}),
   };
+}
+
+/**
+ * Whether an installation of somebody else keeps a community catalog: only
+ * when its `COMMUNITY` says `on`, since what its people publish there is read
+ * by anybody on the internet, which an organization chooses, never inherits.
+ */
+export function communityOf(given = ''): boolean {
+  if (given === '' || given === 'off') return false;
+  if (given === 'on') return true;
+  throw new Error(
+    `COMMUNITY is "${given}": on keeps a community catalog anybody reads, off (the default) keeps none.`,
+  );
 }
 
 type Named = Pick<EnvironmentConfig, 'name'> & Partial<Pick<EnvironmentConfig, 'installation'>>;

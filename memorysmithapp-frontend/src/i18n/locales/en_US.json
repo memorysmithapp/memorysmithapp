@@ -1091,7 +1091,8 @@
       },
       "model": {
         "term": "Notebook model",
-        "definition": "A notebook declared as a model creates others from it, as it stands, with its parameters filled in. Its history lists every change, and it can be published to the community; to keep a state of it, export the notebook. Models, in the menu at the top, lists them and creates a new one."
+        "definition": "A notebook declared as a model creates others from it, as it stands, with its parameters filled in. Its history lists every change, and it can be published to the community; to keep a state of it, export the notebook. Models, in the menu at the top, lists them and creates a new one.",
+        "definitionNoCommunity": "A notebook declared as a model creates others from it, as it stands, with its parameters filled in. Its history lists every change; to keep a state of it, export the notebook. Models, in the menu at the top, lists them and creates a new one."
       },
       "sessions": {
         "term": "Work sessions",
@@ -1103,7 +1104,8 @@
       },
       "search": {
         "term": "Search",
-        "definition": "The search at the top of every page, or Ctrl K, finds notebooks, models and community models by name; inside a notebook it searches its notes too, first, by what they say and by the properties they declare."
+        "definition": "The search at the top of every page, or Ctrl K, finds notebooks, models and community models by name; inside a notebook it searches its notes too, first, by what they say and by the properties they declare.",
+        "definitionNoCommunity": "The search at the top of every page, or Ctrl K, finds notebooks and models by name; inside a notebook it searches its notes too, first, by what they say and by the properties they declare."
       },
       "sharing": {
         "term": "Sharing",
@@ -1378,6 +1380,7 @@
       "increasePending": "Still {{profile}} until they accept the increase.",
       "changeExplained": "Reducing access applies at once. Increasing it waits for the person to accept again.",
       "licence": "This notebook is a model. Whoever you share it with may reuse and republish it freely, the community included: every distribution of a model is under CC0 1.0.",
+      "licenceNoCommunity": "This notebook is a model. Whoever you share it with may reuse and republish it freely: every distribution of a model is under CC0 1.0.",
       "acceptLicence": "I accept that this model is distributed under CC0 1.0"
     },
     "state": {
@@ -1769,6 +1772,7 @@
   "globalSearch": {
     "clear": "Clear the search",
     "placeholder": "Find notebooks, models and community models…",
+    "placeholderOwn": "Find notebooks and models…",
     "groups": {
       "notes": "In {{notebook}}",
       "notebooks": "Notebooks",
@@ -1777,7 +1781,8 @@
     },
     "nothing": "Nothing has that name.",
     "typeMore": "Type to find a notebook, a model or a community model.",
-    "placeholderNotebook": "Search this notebook, notebooks, models and the community…"
+    "placeholderNotebook": "Search this notebook, notebooks, models and the community…",
+    "placeholderNotebookOwn": "Search this notebook, notebooks and models…"
   },
   "overview": {
     "title": "Overview",

@@ -8,6 +8,7 @@ import type {
 } from '@memorysmithapp/contracts';
 import { messageKeyOf } from '../../shared/api/error-mapper';
 import { queryKeys } from '../../shared/api/query-keys';
+import { communityOn } from '../../shared/config/runtime-config';
 import { setCommunityTags, setNotebookTags, setPersonalTags } from '../../shared/api/source';
 import { Button } from '../../shared/components/Button';
 import { useSheetLayout } from '../../shared/components/Menu';
@@ -159,7 +160,8 @@ export function TagsDialog({
 }) {
   const { t } = useTranslation();
   const sheet = useSheetLayout();
-  if (!open) return null;
+  // A community model's tags are never written where the community is off.
+  if (!open || (community && !communityOn())) return null;
   const form = (
     <TagsForm
       notebook={notebook}

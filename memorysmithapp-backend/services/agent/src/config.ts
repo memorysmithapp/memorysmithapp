@@ -28,6 +28,17 @@ export interface AgentConfig {
    * (#395). Absent, the sign-in page of the pool opens as it always did.
    */
   identityProvider?: string;
+  /**
+   * Whether this installation keeps a community catalog: off, the connector
+   * serves none of its tools. Its delivery writes `COMMUNITY=off`; absent, it
+   * is on, as it was before an installation could choose.
+   */
+  community?: boolean;
+}
+
+/** Whether the environment of this function keeps a community catalog. */
+export function communityOf(env: NodeJS.ProcessEnv): boolean {
+  return env['COMMUNITY'] !== 'off';
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
@@ -44,5 +55,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
     proxyClientId: required('PROXY_CLIENT_ID'),
     stateSecretId: required('STATE_SECRET_ID'),
     ...(env['IDENTITY_PROVIDER'] ? { identityProvider: env['IDENTITY_PROVIDER'] } : {}),
+    community: communityOf(env),
   };
 }

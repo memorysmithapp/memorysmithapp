@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { messageKeyOf } from '../../shared/api/error-mapper';
 import { modelAddress, notebookAddress } from '../../shared/api/note-address';
 import { queryKeys } from '../../shared/api/query-keys';
+import { communityOn } from '../../shared/config/runtime-config';
 import {
   createFromCatalog,
   createFromModel,
@@ -375,10 +376,14 @@ function ModelPicker({
   });
   const mine = models.data.filter((model) => model.sharedBy === null).map(itemOf);
   const shared = models.data.filter((model) => model.sharedBy !== null).map(itemOf);
+  // An installation with its community off offers only the models the person reads.
+  const community = communityOn();
   const sources: Array<PickerSource<ModelOrigin>> = [
     { key: 'mine', label: t('newNotebook.origins.mine'), kind: 'local', items: mine },
     { key: 'shared', label: t('newNotebook.origins.shared'), kind: 'local', items: shared },
-    {
+  ];
+  if (community) {
+    sources.push({
       key: 'community',
       label: t('newNotebook.origins.community'),
       kind: 'remote',
@@ -396,8 +401,8 @@ function ModelPicker({
           total: page.total,
         };
       },
-    },
-  ];
+    });
+  }
 
   return (
     <SearchPicker
@@ -405,7 +410,9 @@ function ModelPicker({
       placeholder={t('newNotebook.searchModels')}
       sources={sources}
       // A person with no model of their own starts where there are some.
-      initial={mine.length > 0 ? 'mine' : shared.length > 0 ? 'shared' : 'community'}
+      initial={
+        mine.length > 0 ? 'mine' : shared.length > 0 ? 'shared' : community ? 'community' : 'mine'
+      }
       onPick={onPick}
       chosen={chosen}
     />

@@ -7,7 +7,7 @@
  * data the cache already holds.
  */
 
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -17,6 +17,7 @@ import type {
   NotebookModelDto,
 } from '@memorysmithapp/contracts';
 import { queryKeys } from '../../shared/api/query-keys';
+import { loadTestConfig } from '../../shared/config/runtime-config.fixture';
 import type { NotebookStructure } from '../../shared/types/api';
 
 const NOTEBOOK = '01J8X2K9QZ3M4N5P6R7S8T9V0A';
@@ -202,5 +203,52 @@ describe("the page of one's own model (#435)", () => {
     const html = render(`/notebooks/${NOTEBOOK.toLowerCase()}/model?tab=history`);
     expect(html).toMatch(/id="model-tab-about"[^>]*aria-selected="true"/);
     expect(html).not.toContain('model-history-table');
+  });
+
+  describe('on an installation', () => {
+    afterEach(async () => {
+      await loadTestConfig(true);
+    });
+
+    it('that serves the community, publishes it from its Community tab', async () => {
+      await loadTestConfig(true);
+      const html = render(`/notebooks/${NOTEBOOK.toLowerCase()}/model?tab=community`);
+      expect(html).toMatch(/id="model-tab-community"[^>]*aria-selected="true"/);
+      expect(html).toContain('model-publication-heading');
+      expect(html).toContain('Publish to the community');
+    });
+
+    it('with its community off, has no Community tab and publishes nothing', async () => {
+      await loadTestConfig(false);
+      const html = render(`/notebooks/${NOTEBOOK.toLowerCase()}/model?tab=community`);
+      expect(html).not.toContain('model-tab-community');
+      expect(html).toMatch(/id="model-tab-about"[^>]*aria-selected="true"/);
+      expect(html).not.toContain('model-publication');
+      expect(html).not.toContain('Publish to the community');
+    });
+  });
+});
+
+describe('a model shared as a model reader, on an installation with its community off', () => {
+  afterEach(async () => {
+    await loadTestConfig(true);
+  });
+
+  it('has no Community tab, closed or open', async () => {
+    await loadTestConfig(false);
+    const client = new QueryClient();
+    client.setQueryData(queryKeys.model(NOTEBOOK), MODEL);
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/models/${NOTEBOOK.toLowerCase()}?tab=community`]}>
+          <Routes>
+            <Route path="/models/:notebookId" element={<SharedModelPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(html).toContain('role="tablist"');
+    expect(html).not.toContain('model-tab-community');
+    expect(html).toMatch(/id="model-tab-about"[^>]*aria-selected="true"/);
   });
 });

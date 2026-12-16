@@ -18,6 +18,7 @@ import {
   ModelParameters,
   ModelTabs,
   OWN_MODEL_TABS,
+  shownModelTabs,
   type ModelTab,
 } from './ModelParts';
 import { ModelContentsPanel, ModelReferences, ParameterList } from './ModelContents';
@@ -45,7 +46,7 @@ export function ModelPage() {
   const owner = structure.permissions.administer;
   const client = useQueryClient();
   useDocumentTitle(t('model.title'), structure.notebook.name);
-  const [tab, selectTab] = useModelTab(OWN_MODEL_TABS);
+  const [tab, selectTab] = useModelTab(shownModelTabs(OWN_MODEL_TABS));
   // Where the bar takes the Save of the form open (#447).
   const [barSlot, setBarSlot] = useState<HTMLElement | null>(null);
 
@@ -137,7 +138,7 @@ export function SharedModelPage() {
   const { t } = useTranslation();
   const notebookId = useNotebookId();
   useDocumentTitle(t('model.title'));
-  const [tab, selectTab] = useModelTab(MODEL_TABS);
+  const [tab, selectTab] = useModelTab(shownModelTabs(MODEL_TABS));
   const model = useQuery({
     queryKey: queryKeys.model(notebookId),
     queryFn: () => getModel(notebookId),

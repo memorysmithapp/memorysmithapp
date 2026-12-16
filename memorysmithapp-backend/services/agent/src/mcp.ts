@@ -8,7 +8,7 @@
  */
 
 import type { VerifiedAgentToken } from './auth.js';
-import { TOOL_CATALOG } from './mcp/catalog.js';
+import { catalogueOf, TOOL_CATALOG } from './mcp/catalog.js';
 import type { McpToolAdapter, ToolResult } from './mcp/tools.js';
 import type { AgentCaller } from './mcp/gateway.js';
 import type { Deployment } from '@memorysmithapp/contracts';
@@ -141,6 +141,8 @@ export async function handleMcpRequest(
   bearerToken = '',
   deployment: Deployment = PRODUCTION_DEFAULT,
   siteOrigin?: string,
+  /** Whether this installation keeps a community catalog, whose tools it lists only then. */
+  community = true,
 ): Promise<JsonRpcResponse | null> {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     return rpcError(null, -32600, 'Invalid request');
@@ -174,7 +176,7 @@ export async function handleMcpRequest(
       return result(id, {});
 
     case 'tools/list':
-      return result(id, { tools: TOOL_CATALOG });
+      return result(id, { tools: catalogueOf(community).tools });
 
     case 'tools/call': {
       const name = request.params?.['name'];
