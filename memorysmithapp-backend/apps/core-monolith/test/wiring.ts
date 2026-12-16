@@ -1207,9 +1207,15 @@ export function buildTestApp(
       new CreateFromModel(sourcesOf(request), portabilityUseCases.startImport(request)),
     // The community catalog (#360), over the same use cases production builds.
     publishModel: (request) =>
-      new PublishModel({ ...modelsOf(request), catalog, cache: NO_EDGE_CACHE }, callerOf(request)),
+      new PublishModel(
+        { ...modelsOf(request), catalog, cache: NO_EDGE_CACHE, events },
+        callerOf(request),
+      ),
     withdrawModel: (request) =>
-      new WithdrawModel({ ...modelsOf(request), catalog, cache: NO_EDGE_CACHE }, callerOf(request)),
+      new WithdrawModel(
+        { ...modelsOf(request), catalog, cache: NO_EDGE_CACHE, events },
+        callerOf(request),
+      ),
     publicationOf: (request) =>
       new PublicationOf({ models: modelStoreOf(request.subscription), catalog }),
     createFromCatalog: (request) =>

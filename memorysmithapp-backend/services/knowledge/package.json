@@ -31,6 +31,7 @@
     "./adapters/file-store": "./src/adapters/outbound/s3/S3FileStore.ts",
     "./adapters/storage": "./src/adapters/outbound/dynamodb/DynamoStorageMeter.ts",
     "./adapters/personal-tags": "./src/adapters/outbound/dynamodb/DynamoPersonalTagStore.ts",
+    "./adapters/notebook-outbox": "./src/adapters/outbound/dynamodb/DynamoNotebookOutbox.ts",
     "./adapters/memory": "./src/adapters/outbound/memory/InMemoryAdapters.ts",
     "./adapters/http": "./src/adapters/inbound/http/routes.ts",
     "./adapters/presenters": "./src/adapters/inbound/http/presenters.ts",

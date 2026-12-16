@@ -410,6 +410,7 @@ Business rules are coded `RN-{AREA}-{NNN}`, append-only: a code is never renumbe
 | RN-AUD-017 | The timeline lists of a Work session that it started, each intent declared, with its kind, its description and its profile, and that it finished and how. A session that touched several notebooks is listed once. | |
 | RN-AUD-018 | Every read and search an agent makes in a notebook through the connector is kept for the Audit page for 90 days, in the subscription of the notebook, with the Work session and the agent profile the core verified for it; it is never an entry of the trail (INV-06), and the graph still shows it for two minutes alone (RN-DSC-068). | |
 | RN-AUD-019 | The timeline covers only what the person reaches today: every notebook of the subscription they read, at the access they have, and every notebook shared with them and open, read as the share reads. The owner of the subscription also reads the life of every notebook it ever had that is gone (RN-AUD-011). A notebook out of reach is no filter at all: it narrows to nothing (INV-09). | |
+| RN-AUD-020 | The trail of a model notebook records each time it is published to the community catalog, with its language, and each time it is withdrawn, under who did it, and the page Audit lists both among the changes of notebooks. | |
 
 ### Agent access
 

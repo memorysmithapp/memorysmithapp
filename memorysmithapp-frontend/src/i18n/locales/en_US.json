@@ -1684,6 +1684,8 @@
       "NotebookRenamed": "Notebook renamed",
       "NotebookStyled": "Notebook style set",
       "NotebookTagged": "Notebook tags set",
+      "ModelPublished": "Model published to the community",
+      "ModelWithdrawn": "Model withdrawn from the community",
       "GuidanceUpdated": "Guidance written",
       "GuidanceDeleted": "Guidance deleted",
       "AgentProfileUpdated": "Agent profile written",

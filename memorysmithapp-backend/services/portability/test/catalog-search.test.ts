@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { tagsMatchAll } from '@memorysmithapp/contracts';
+import { Authorship, UserId, ulid } from '@memorysmithapp/kernel';
 import { DynamoCatalogStore, InMemoryCatalogStore } from '../src/adapters/catalog.js';
 import { createPublicCatalogRoutes } from '../src/adapters/catalog-http.js';
 import {
@@ -213,13 +214,26 @@ describe('the tags of a published model (#651)', () => {
     const notebooks = { own: async () => ({ name, noteCount: 1, tags }) };
     const catalog = new InMemoryCatalogStore();
     const published = await new PublishModel(
-      { models, notebooks, catalog, cache: { invalidate: async () => undefined } },
-      { subscriptionId: 'sub-a', userId: 'user-a', isOwner: true },
+      {
+        models,
+        notebooks,
+        catalog,
+        cache: { invalidate: async () => undefined },
+        events: { publish: async () => undefined },
+      },
+      { subscriptionId: ulid(), userId: 'user-a', isOwner: true },
     ).execute({
       notebookId: 'notebook-1',
       language: 'pt-BR',
       acceptLicence: true,
       author: { name: 'Ana', email: 'ana@example.com' },
+      by: Authorship.byHuman(
+        (() => {
+          const user = UserId.create('user-a');
+          if (!user.ok) throw new Error('a user id');
+          return user.value;
+        })(),
+      ),
     });
     expect(published.ok && published.value.tags).toEqual(['school', 'environment:production']);
 

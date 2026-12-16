@@ -23,6 +23,7 @@ issues each entry cites.
 ### Security
 
 - **An installation keeps no community catalog unless it says so.** Until now every installation, an organization's included, let any owner of a subscription publish a notebook model that anybody on the internet could read. An installation of somebody else now keeps no community unless `COMMUNITY=on`: without it there is no public catalog, nothing is published, searched or created from it through the interface or the connector, every path of it answers as if it were not there, and the interface and the connector show none of it. What was published while it was on stays stored, out of reach, and comes back if it is turned on again. memorysmith.app keeps its community. An installation that uses it sets `COMMUNITY=on` before it delivers this version.
+- **The trail says who published a model to the community, and who withdrew it.** Publishing a model notebook and withdrawing it left no entry anywhere, so nobody could tell who had made a notebook readable by anybody on the internet. Both are now recorded in the trail of the notebook, under who did it, through the interface or the connector, and the page Audit lists them among the changes of notebooks.
 
 ### Fixed
 

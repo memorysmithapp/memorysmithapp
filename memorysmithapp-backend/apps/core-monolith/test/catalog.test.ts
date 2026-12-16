@@ -116,6 +116,44 @@ beforeEach(async () => {
 });
 
 describe('publishing a model to the community (#360)', () => {
+  it('leaves in the trail of the notebook who published and who withdrew it (INV-07)', async () => {
+    const { publicId } = await json<{ publicId: string }>(await publish(OWNER.token, notebookId));
+    const withdrawn = await call(OWNER.token, `/portability/models/${notebookId}/publication`, {
+      method: 'DELETE',
+    });
+    expect(withdrawn.status).toBe(204);
+
+    const told = harness.events.published.filter((event) => event.type.startsWith('Model'));
+    expect(told.map((event) => [event.type, event.subject, event.subjectId])).toEqual([
+      ['ModelPublished', 'NOTEBOOK', notebookId],
+      ['ModelWithdrawn', 'NOTEBOOK', notebookId],
+    ]);
+    expect(told.map((event) => event.authorship.user.value)).toEqual([OWNER.sub, OWNER.sub]);
+    expect(told.map((event) => event.payload)).toEqual([
+      { notebookId, publicId, language: 'pt-BR' },
+      { notebookId, publicId },
+    ]);
+
+    // The trail takes them as it takes any event of the bus.
+    await harness.auditConsumer.consume(
+      told.map((event) => ({
+        eventId: event.eventId,
+        type: event.type,
+        occurredAt: event.occurredAt.toISOString(),
+        subscriptionId: event.subscriptionId.value,
+        subject: event.subject,
+        subjectId: event.subjectId,
+        authorship: event.authorship.toJSON(),
+        contentRef: null,
+        payload: event.payload,
+      })),
+    );
+    const trail = await harness.auditTrail.timelineOf('NOTEBOOK', notebookId);
+    expect(trail.map((entry) => entry.type)).toEqual(
+      expect.arrayContaining(['ModelPublished', 'ModelWithdrawn']),
+    );
+  });
+
   it('asks for a name to show, never the e-mail, and for CC0 1.0', async () => {
     // A name that is the e-mail is no name: the catalog never shows an e-mail.
     await named(OWNER.email, OWNER.email);

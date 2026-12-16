@@ -144,7 +144,7 @@ No path alters an entry of `mv-audit`, and exactly one principal removes one: th
 
 ### INV-07 Every mutation takes an Authorship
 
-`Authorship` (the person, the agent they wrote through or none, the instant, and the Work session an agent's write was made in or none) has a private constructor (`packages/kernel/src/authorship.ts`), and every method that changes an aggregate — Notebook, Note, Guidance, Template, Subscription, Share, NotebookFile — takes one. There is no anonymous mutation. The preferences of a person about themselves (locale, picture, the welcome seen, the default subscription, a share marked as seen) are not domain mutations and carry none.
+`Authorship` (the person, the agent they wrote through or none, the instant, and the Work session an agent's write was made in or none) has a private constructor (`packages/kernel/src/authorship.ts`), and every method that changes an aggregate — Notebook, Note, Guidance, Template, Subscription, Share, NotebookFile — takes one. Publishing a model notebook to the community catalog and withdrawing it take one too, and tell it as `ModelPublished` and `ModelWithdrawn` through the outbox of the notebook (`DynamoNotebookOutbox`, joined to Portability in the composition root), so the trail records them as any other event. There is no anonymous mutation. The preferences of a person about themselves (locale, picture, the welcome seen, the default subscription, a share marked as seen) are not domain mutations and carry none.
 
 ### INV-08 Deleting is definitive and invalidity is inherited
 

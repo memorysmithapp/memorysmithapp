@@ -13,12 +13,15 @@
  */
 
 import {
+  createEvent,
   DomainError,
   err,
   Instant,
   ok,
+  SubscriptionId,
   ulid,
   type Authorship,
+  type EventPublisher,
   type Result,
 } from '@memorysmithapp/kernel';
 import {
@@ -64,6 +67,30 @@ export interface PublicationDependencies {
   readonly notebooks: OwnNotebooks;
   readonly catalog: CatalogStore;
   readonly cache: CatalogCache;
+  /**
+   * Where publishing and withdrawing are told, under who did it (INV-07): the
+   * outbox of the notebook, which the trail is written from.
+   */
+  readonly events: EventPublisher;
+}
+
+/** The entry the trail keeps of a model published or withdrawn. */
+function publicationEvent(
+  caller: ModelCaller,
+  type: 'ModelPublished' | 'ModelWithdrawn',
+  by: Authorship,
+  payload: { notebookId: string; publicId: string; language?: string },
+) {
+  const subscriptionId = SubscriptionId.fromClaim(caller.subscriptionId);
+  if (!subscriptionId.ok) throw new Error('A caller carries the subscription of its token');
+  return createEvent({
+    type,
+    subscriptionId: subscriptionId.value,
+    subject: 'NOTEBOOK',
+    subjectId: payload.notebookId,
+    authorship: by,
+    payload,
+  });
 }
 
 const LANGUAGE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
@@ -114,6 +141,7 @@ export class PublishModel {
     language: string;
     acceptLicence: boolean;
     author: Author;
+    by: Authorship;
   }): Promise<Result<PublicModel, DomainError>> {
     if (!this.caller.isOwner) return err(ownerOnly());
     const model = await this.deps.models.get(input.notebookId);
@@ -168,6 +196,13 @@ export class PublishModel {
       publicId: entry.publicId,
       licenceAcceptedAt: model.licenceAcceptedAt ?? now,
     });
+    await this.deps.events.publish([
+      publicationEvent(this.caller, 'ModelPublished', input.by, {
+        notebookId: model.notebookId,
+        publicId: entry.publicId,
+        language,
+      }),
+    ]);
     return ok(publicViewOf(entry));
   }
 }
@@ -179,7 +214,7 @@ export class WithdrawModel {
     private readonly caller: ModelCaller,
   ) {}
 
-  async execute(notebookId: string): Promise<Result<void, DomainError>> {
+  async execute(notebookId: string, by: Authorship): Promise<Result<void, DomainError>> {
     if (!this.caller.isOwner) return err(ownerOnly());
     const model = await this.deps.models.get(notebookId);
     if (!model) return err(DomainError.notFound('Model not found'));
@@ -187,6 +222,12 @@ export class WithdrawModel {
     await this.deps.catalog.remove(model.publicId);
     await this.deps.models.put({ ...model, publicId: null });
     await this.deps.cache.invalidate(model.publicId);
+    await this.deps.events.publish([
+      publicationEvent(this.caller, 'ModelWithdrawn', by, {
+        notebookId,
+        publicId: model.publicId,
+      }),
+    ]);
     return ok();
   }
 }

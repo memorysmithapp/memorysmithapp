@@ -80,6 +80,7 @@ import {
   SetPersonalTags,
 } from '@memorysmithapp/svc-knowledge/application/personal-tags';
 import { DynamoPersonalTagStore } from '@memorysmithapp/svc-knowledge/adapters/personal-tags';
+import { DynamoNotebookOutbox } from '@memorysmithapp/svc-knowledge/adapters/notebook-outbox';
 import {
   CreateFolder,
   DeleteTemplate,
@@ -859,7 +860,17 @@ const portabilityUseCases: PortabilityUseCases = {
 
 /** What publishing a model is built from, for one request (#360). */
 function publicationDependencies(request: PortabilityRequest) {
-  return { ...modelDependencies(request), catalog, cache: catalogCache };
+  return {
+    ...modelDependencies(request),
+    catalog,
+    cache: catalogCache,
+    // Told in the outbox of the model notebook, so the trail says who (INV-07).
+    events: new DynamoNotebookOutbox(
+      infra.db,
+      infra.knowledgeTable,
+      request.subscription.subscriptionId,
+    ),
+  };
 }
 
 /**

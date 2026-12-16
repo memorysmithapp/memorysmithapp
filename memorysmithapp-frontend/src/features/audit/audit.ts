@@ -29,6 +29,9 @@ export const KIND_GROUPS = {
     'NotebookRenamed',
     'NotebookStyled',
     'NotebookTagged',
+    // A model notebook published to the community and withdrawn, by whom.
+    'ModelPublished',
+    'ModelWithdrawn',
     'NotebookDeleted',
     'NotebookRestored',
     'NotebookPurged',
