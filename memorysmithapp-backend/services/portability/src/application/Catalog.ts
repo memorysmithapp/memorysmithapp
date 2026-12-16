@@ -100,7 +100,7 @@ const ownerOnly = (): DomainError =>
 /**
  * Says the entry of a published model again (#431): what the model declares,
  * and the name and the own tags of its notebook (#651), as they are now. A
- * model not published, or withdrawn by the operator, is left as it is.
+ * model not published, or withdrawn, is left as it is.
  */
 export async function refreshPublication(
   deps: Pick<PublicationDependencies, 'models' | 'notebooks' | 'catalog'>,
