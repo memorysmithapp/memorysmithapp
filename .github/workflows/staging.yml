@@ -98,7 +98,10 @@ jobs:
           DASHBOARDS: ${{ inputs.dashboards }}
           TRACING: ${{ inputs.tracing }}
           ACKNOWLEDGE: ${{ inputs.acknowledge }}
+          # Who the alarms and the budget of staging's account notify: with no
+          # address, staging holds no budget (#682).
           ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
+          BUDGET: ${{ vars.BUDGET }}
           INSTALLATION: ${{ vars.INSTALLATION }}
           AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
           DOMAIN_NAME: ${{ vars.DOMAIN_NAME }}

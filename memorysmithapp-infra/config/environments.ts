@@ -5,9 +5,10 @@
  * between them is read from `environments` in cdk.json: the account, the
  * region, the hosted zone and the zones it delegates. A synth that names no
  * environment is production. Two things that differ are not in cdk.json, and
- * arrive as context a delivery passes: the address the alarms and the budgets
+ * arrive as context a delivery passes: the address the alarms and the budget
  * notify, because the repository is public, and which of the observability
- * that costs money a delivery turns on (ADR-021).
+ * that costs money a delivery turns on (ADR-021). The limit of the budget of
+ * each account is `BUDGET_LIMITS`, the default an installation also starts from.
  *
  * The account is never taken from the credentials. Named explicitly in the
  * environment of every stack, it makes the CDK itself refuse to deploy into
@@ -22,6 +23,7 @@
  */
 
 import {
+  budgetOf,
   choiceOf,
   installationEnvironmentOf,
   type ContextReader,
@@ -105,10 +107,11 @@ export function environmentOf(
   const alarmEmail = String(node.tryGetContext('alarmEmail') ?? '').trim();
   if (notified && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(alarmEmail)) {
     throw new Error(
-      `The ${requested} environment ${alarms ? 'carries alarms' : 'carries the budgets'}, and no address to notify was given. ` +
+      `The ${requested} environment ${alarms ? 'carries alarms' : 'carries the budget of its account'}, and no address to notify was given. ` +
         'Pass it as -c alarmEmail=…, which deliver takes from ALARM_EMAIL: an alarm is never created with nowhere to go.',
     );
   }
+  const budget = budgetOf(requested as EnvironmentName, alarmEmail);
   const repository =
     typeof node.tryGetContext('repository') === 'string'
       ? String(node.tryGetContext('repository'))
@@ -133,5 +136,6 @@ export function environmentOf(
     dashboards: choiceOf(node, 'dashboards'),
     tracing: choiceOf(node, 'tracing'),
     ...(notified ? { alarmEmail } : {}),
+    ...(budget ? { budget } : {}),
   };
 }

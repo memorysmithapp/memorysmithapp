@@ -117,11 +117,13 @@ jobs:
           role-duration-seconds: 7200
       - name: Deliver
         env:
-          # Who the alarms and the budgets of production notify (#267): a
-          # variable of this environment, never a line of cdk.json, because the
-          # repository is public. Without it the delivery refuses before it
-          # builds anything.
+          # Who the alarms and the budget of production's account notify (#267,
+          # #682): a variable of this environment, never a line of cdk.json,
+          # because the repository is public. Without it the delivery refuses
+          # before it builds anything.
           ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
+          # The limit of that budget for an installation; empty, the default.
+          BUDGET: ${{ vars.BUDGET }}
           # Empty on a merge, so off (ADR-021).
           ALARMS: ${{ inputs.alarms }}
           DASHBOARDS: ${{ inputs.dashboards }}

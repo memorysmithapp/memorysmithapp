@@ -90,8 +90,23 @@ describe('the variables of an installation', () => {
     expect(installed().repositoryHost).toBe('none');
   });
 
-  it('asks production for who the budgets notify', () => {
+  it('asks production for who the budget of its account notifies', () => {
     expect(() => installed(VARIABLES, { environment: 'production' })).toThrow('ALARM_EMAIL');
+  });
+
+  it('holds the budget of the account wherever ALARM_EMAIL names somebody, at BUDGET or the default (#682)', () => {
+    const address = { ALARM_EMAIL: 'ops@acme.example' };
+    expect(installed({ ...VARIABLES, ...address }, { environment: 'production' }).budget).toEqual({
+      limit: 3,
+      address: 'ops@acme.example',
+    });
+    expect(installed({ ...VARIABLES, ...address, BUDGET: '40' }).budget).toEqual({
+      limit: 40,
+      address: 'ops@acme.example',
+    });
+    expect(installed({ ...VARIABLES, ...address, BUDGET: '0' }).budget).toBeUndefined();
+    expect(installed().budget).toBeUndefined();
+    expect(() => installed({ ...VARIABLES, ...address, BUDGET: 'forty' })).toThrow('BUDGET');
   });
 
   it('reads a delegation written flat, and refuses one that is not', () => {

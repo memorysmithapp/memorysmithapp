@@ -1,7 +1,7 @@
 /**
  * Network stack: the hosted zone of the environment, its certificates and,
- * where the environment carries alarms, the topic they notify and, in
- * production, the cost budgets of the account.
+ * where the environment carries alarms, the topic they notify and, wherever
+ * it has an address for its alerts, the cost budget of its account.
  *
  * The hosted zone already exists, created by hand once per environment, because
  * its name servers are drawn when it is created and recreating it would break
@@ -21,7 +21,7 @@ import * as ses from 'aws-cdk-lib/aws-ses';
 import type { Construct } from 'constructs';
 import type { EnvironmentConfig } from '../config/environments.js';
 import { AlarmTopic, mandatoryAlarm } from '../constructs/alarms.js';
-import { CostBudgets } from '../constructs/budgets.js';
+import { CostBudget } from '../constructs/budgets.js';
 
 export interface NetworkStackProps extends StackProps {
   readonly environment: EnvironmentConfig;
@@ -205,15 +205,17 @@ export class NetworkStack extends Stack {
 
     // With no zone and no address there is nothing here, and CloudFormation
     // refuses a template with no resource, while a delivery names this stack.
-    if (!zoneName && !props.environment.alarmEmail) new CfnWaitConditionHandle(this, 'Empty');
+    if (!zoneName && !props.environment.alarmEmail && !props.environment.budget) {
+      new CfnWaitConditionHandle(this, 'Empty');
+    }
 
     /**
-     * The budgets of the account (#279), which production owns: declared once,
-     * here, so a delivery of production creates them. Staging declares none:
-     * in an account of its own (#679), its budget is the organization's (#675).
+     * The budget of the account (#279, #682): each environment runs in an
+     * account of its own, and declares its budget here, wherever it has an
+     * address for the alerts.
      */
-    if (props.environment.name === 'production') {
-      new CostBudgets(this, 'Budgets', { environment: props.environment });
+    if (props.environment.budget) {
+      new CostBudget(this, 'Budget', { environment: props.environment });
     }
   }
 }

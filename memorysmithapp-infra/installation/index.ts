@@ -114,13 +114,15 @@ export interface EnvironmentConfig {
   /** Whether this delivery traces its functions through X-Ray (#271, ADR-021): the context `tracing`. */
   readonly tracing: boolean;
   /**
-   * Who the alarms and the budgets notify, present in production, which owns
-   * the budgets of the account, and wherever `alarms` is on. It arrives as the
-   * context `alarmEmail`, which `deliver` takes from the variable `ALARM_EMAIL`
-   * of the GitHub environment, and it is never written into cdk.json, because
-   * the repository is public.
+   * Who the alarms notify, present in production, which always has an address
+   * for its budget, and wherever `alarms` is on. It arrives as the context
+   * `alarmEmail`, which `deliver` takes from the variable `ALARM_EMAIL` of the
+   * GitHub environment, and it is never written into cdk.json, because the
+   * repository is public.
    */
   readonly alarmEmail?: string;
+  /** The budget of the account the environment runs in, wherever there is an address for it (#682). */
+  readonly budget?: BudgetConfig;
   /**
    * The sender of the pool: in a domain of its own, an address of it in place
    * of `no-reply@`; with the relay, the address it accepts. Ignored on the
@@ -135,6 +137,12 @@ export interface EnvironmentConfig {
   readonly identityProvider?: IdentityProviderConfig;
   /** The organization's relay, when the installation sends through it instead of SES (#396). */
   readonly relay?: RelayConfig;
+}
+
+/** A cost budget of an account: its limit in US$ a month, and who its alerts write to. */
+export interface BudgetConfig {
+  readonly limit: number;
+  readonly address: string;
 }
 
 export type InstallationVariables = Readonly<Record<string, string | undefined>>;
@@ -152,6 +160,49 @@ export function choiceOf(node: ContextReader, key: string): boolean {
   if (value === undefined || value === false || value === 'false') return false;
   if (value === true || value === 'true') return true;
   throw new Error(`The context "${key}" is "${String(value)}": it is true or false.`);
+}
+
+const ADDRESS = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/**
+ * What the account of each environment is held at, in US$ a month, when the
+ * installation does not say (#682). Each environment runs in an account of its
+ * own, so its budget is the whole account's. One day of `memorysmith.app`'s
+ * production alone cost US$ 0.05 in December 2026, about 2.50 a month with the
+ * hosted zone, the tax and the requests to Cost Explorer; its staging cost 9.54
+ * in November, most of it the tables the functional suite writes.
+ */
+export const BUDGET_LIMITS: Readonly<Record<EnvironmentName, number>> = {
+  production: 3,
+  staging: 10,
+};
+
+/**
+ * The budget of the account an environment runs in (#682): one wherever there
+ * is an address for its alerts, at the limit `given` in US$ a month or, with
+ * none given, the one of `BUDGET_LIMITS`. A limit of 0 declares none, for an
+ * installation whose staging shares the account of its production, which
+ * already holds the budget of the whole account.
+ */
+export function budgetOf(
+  name: EnvironmentName,
+  address: string,
+  given = '',
+): BudgetConfig | undefined {
+  if (address === '') return undefined;
+  if (!ADDRESS.test(address)) {
+    throw new Error(
+      `"${address}" is not an address the budget of the ${name} account can write to.`,
+    );
+  }
+  if (given === '') return { limit: BUDGET_LIMITS[name], address };
+  if (!/^\d{1,6}(?:\.\d{1,2})?$/.test(given)) {
+    throw new Error(
+      `BUDGET is "${given}": the limit of the account's budget in US$ a month, such as 25, or 0 for none.`,
+    );
+  }
+  const limit = Number(given);
+  return limit === 0 ? undefined : { limit, address };
 }
 
 /** Where the hosts of the default endpoints are until the first delivery has read them. */
@@ -418,11 +469,12 @@ export function installationEnvironmentOf(
   const alarms = choiceOf(node, 'alarms');
   const notified = alarms || name === 'production';
   const alarmEmail = String(node.tryGetContext('alarmEmail') ?? value('ALARM_EMAIL')).trim();
-  if (notified && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(alarmEmail)) {
+  if (notified && !ADDRESS.test(alarmEmail)) {
     throw new Error(
-      `The ${name} environment ${alarms ? 'carries alarms' : 'carries the budgets'}, and ALARM_EMAIL names nobody to notify.`,
+      `The ${name} environment ${alarms ? 'carries alarms' : 'carries the budget of its account'}, and ALARM_EMAIL names nobody to notify.`,
     );
   }
+  const budget = budgetOf(name, alarmEmail, value('BUDGET'));
   const sender = value('SENDER_ADDRESS');
   const oidcProviderArn = String(node.tryGetContext('oidcProviderArn') ?? '');
   const oidcIssuer = value('GITLAB_ISSUER') || 'gitlab.com';
@@ -445,6 +497,7 @@ export function installationEnvironmentOf(
     dashboards: choiceOf(node, 'dashboards'),
     tracing: choiceOf(node, 'tracing'),
     ...(notified ? { alarmEmail } : {}),
+    ...(budget ? { budget } : {}),
     ...(sender ? { senderAddress: sender } : {}),
     ...(oidcProviderArn ? { oidcProviderArn } : {}),
     oidcIssuer,

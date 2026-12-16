@@ -23,10 +23,11 @@
  * and a delivery that asks for none removes what an earlier one turned on.
  *
  * It refuses any account but the one cdk.json names for the environment, and a
- * delivery of production, which owns the budgets, or one with alarms, when
- * `ALARM_EMAIL` names nobody for them to notify: the address is a variable of
- * the GitHub environment, handed to the synthesis as context, and never
- * written into cdk.json, because the repository is public.
+ * delivery of production, which always holds the budget of its account, or one
+ * with alarms, when `ALARM_EMAIL` names nobody for them to notify: the address
+ * is a variable of the GitHub environment, handed to the synthesis as context,
+ * and never written into cdk.json, because the repository is public. Staging
+ * holds the budget of its account whenever it has the address (#682).
  *
  * An installation of somebody else (#342) names all of this in variables, from
  * `.env.<environment>` here or from the environment of its pipeline, and
@@ -106,7 +107,7 @@ loadInstallationFile(environment);
 const alarmEmail = process.env['ALARM_EMAIL']?.trim() ?? '';
 if ((values.alarms || environment === 'production') && alarmEmail === '') {
   refuse(
-    `${environment} ${values.alarms ? 'carries alarms' : 'carries the budgets'}, and ALARM_EMAIL names nobody for them to notify. Nothing was deployed.`,
+    `${environment} ${values.alarms ? 'carries alarms' : 'carries the budget of its account'}, and ALARM_EMAIL names nobody for them to notify. Nothing was deployed.`,
   );
 }
 const choices = (['alarms', 'dashboards', 'tracing'] as const).filter((choice) => values[choice]);
