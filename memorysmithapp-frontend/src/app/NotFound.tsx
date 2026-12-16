@@ -21,3 +21,16 @@ export function NotFound() {
 export function CommunityOnly({ children }: { children: ReactNode }) {
   return communityOn() ? <>{children}</> : <NotFound />;
 }
+
+/**
+ * A page that threw, in place of the page and inside the frame, so the menu
+ * and the way back stay where they were (#694).
+ */
+export function RouteError() {
+  const { t } = useTranslation();
+  return (
+    <p className="status" role="alert">
+      {t('errors.unexpected')}
+    </p>
+  );
+}

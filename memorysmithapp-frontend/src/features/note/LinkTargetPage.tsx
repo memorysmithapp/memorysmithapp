@@ -32,12 +32,25 @@ import { queryKeys } from '../../shared/api/query-keys';
  * address and a person who clicked the link are answering the same question,
  * and two copies of that answer drift apart.
  */
+/**
+ * The name an address names, decoded once more as it was encoded: a malformed
+ * escape (`%E0%A4`, a lone `%`, `%ZZ`) is the name as written, a link that
+ * reaches nothing, never a page that breaks (#694).
+ */
+export function linkTargetOf(target: string): string {
+  try {
+    return decodeURIComponent(target).normalize('NFC');
+  } catch {
+    return target.normalize('NFC');
+  }
+}
+
 export function LinkTargetPage() {
   const navigate = useNavigate();
   const notebookId = useNotebookId();
   const { target = '' } = useParams();
   const { structure } = useOutletContext<NotebookOutletContext>();
-  const decoded = decodeURIComponent(target).normalize('NFC');
+  const decoded = linkTargetOf(target);
 
   useDocumentTitle(decoded, structure.notebook.name);
 
