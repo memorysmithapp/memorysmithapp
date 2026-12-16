@@ -65,6 +65,26 @@ function delegationOf(raw: unknown, environment: string): Delegation {
 }
 
 /** The environment a synth describes, validated field by field. */
+/**
+ * Whether one of the project's own environments keeps its community: always,
+ * but for a delivery of staging whose context `community` is false, which is
+ * how the project sees what an installation with none serves. Production keeps
+ * the community of memorysmith.app, and refuses to leave it out.
+ */
+export function projectCommunityOf(node: ContextReader, environment: string): boolean {
+  const value = node.tryGetContext('community');
+  if (value === undefined || value === true || value === 'true') return true;
+  if (value !== false && value !== 'false') {
+    throw new Error(`The context "community" is "${String(value)}": it is true or false.`);
+  }
+  if (environment === 'production') {
+    throw new Error(
+      'Production keeps the community of memorysmith.app: the context "community" is false only in staging.',
+    );
+  }
+  return false;
+}
+
 export function environmentOf(
   node: ContextReader,
   variables: InstallationVariables = process.env,
@@ -135,8 +155,9 @@ export function environmentOf(
     alarms,
     dashboards: choiceOf(node, 'dashboards'),
     tracing: choiceOf(node, 'tracing'),
-    // The project's own environments keep the community of memorysmith.app.
-    community: true,
+    // The project's own environments keep the community of memorysmith.app;
+    // a delivery of staging may leave it out, to see an installation with none.
+    community: projectCommunityOf(node, requested),
     ...(notified ? { alarmEmail } : {}),
     ...(budget ? { budget } : {}),
   };

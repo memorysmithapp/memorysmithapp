@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { Template } from 'aws-cdk-lib/assertions';
+import { environmentOf } from '../config/environments.js';
 import { appFor, stacksOf } from './stacks.js';
 
 function variablesOf(template: Template, description: RegExp): Record<string, unknown> {
@@ -58,5 +59,22 @@ describe('the community catalog of an environment', () => {
     expect(core['COMMUNITY']).toBe('off');
     expect(core).not.toHaveProperty('CATALOG_DISTRIBUTION_ID');
     expect(variablesOf(Template.fromStack(agent), /MCP server/)['COMMUNITY']).toBe('off');
+  });
+
+  it('is left out of the project’s staging only when a delivery says so, never out of production', () => {
+    expect(environmentOf(appFor('staging').node).community).toBe(true);
+    expect(environmentOf(appFor('staging', { community: 'false' }).node).community).toBe(false);
+    expect(
+      environmentOf(appFor('production', { alarmEmail: 'ops@example.com' }).node, {}).community,
+    ).toBe(true);
+    expect(() =>
+      environmentOf(
+        appFor('production', { community: 'false', alarmEmail: 'ops@example.com' }).node,
+        {},
+      ),
+    ).toThrow('Production keeps the community');
+    expect(() => environmentOf(appFor('staging', { community: 'maybe' }).node)).toThrow(
+      'true or false',
+    );
   });
 });

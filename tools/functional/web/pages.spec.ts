@@ -101,7 +101,9 @@ test.describe('the pages of an account', () => {
     app,
     state,
   }) => {
-    for (const path of ['/', '/notebooks', '/models', '/community', '/transfers', '/profile']) {
+    const paths = ['/', '/notebooks', '/models', '/community', '/transfers', '/profile'];
+    // The community has no page where the environment keeps none (RN-PRT-097).
+    for (const path of paths.filter((each) => state.community || each !== '/community')) {
       await app.goto(`${state.surfaces.site}${path}`);
       const head = app.locator('main header.page-heading .shelf-heading h1');
       await expect(head, `the head of ${path}`).toBeVisible();
@@ -294,7 +296,7 @@ test.describe('the pages of an account', () => {
       '/',
       '/notebooks',
       '/models',
-      '/community',
+      ...(state.community ? ['/community'] : []),
       '/transfers',
       '/audit',
       '/about',
@@ -305,7 +307,8 @@ test.describe('the pages of an account', () => {
       await expect(app.locator('aside')).toHaveCount(0);
     }
     const items = app.locator('nav.top-menu .top-menu-item');
-    await expect(items).toHaveCount(7);
+    // Community is an entry only where the environment keeps one (RN-PRT-097).
+    await expect(items).toHaveCount(state.community ? 7 : 6);
     // Each entry carries its icon.
     for (const item of await items.all()) await expect(item.locator('svg')).toHaveCount(1);
     // The slogan left the header.
@@ -654,7 +657,8 @@ test.describe('the pages of an account', () => {
     }
     // Every screen the interface serves, each named once (#401), the agent
     // profiles and the Work sessions among them (#587).
-    await expect(app.locator('.about-list > div')).toHaveCount(14);
+    // The community is one of them only where the environment keeps one.
+    await expect(app.locator('.about-list > div')).toHaveCount(state.community ? 14 : 13);
     // And the foot says which version this is, beside the way in.
     if (state.version) {
       await expect(app.locator('.about-version')).toContainText(state.version);

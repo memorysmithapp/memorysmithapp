@@ -107,3 +107,15 @@ function fullPath(segments: ReadonlyArray<string | null>): string {
   }
   return path || '/';
 }
+
+/**
+ * The tools of the community catalog, which a connector serves only where the
+ * environment keeps a community (RN-PRT-097).
+ */
+export const COMMUNITY_TOOLS: readonly string[] = [
+  'publish_model',
+  'withdraw_model',
+  'search_community_models',
+  'read_community_model',
+  'create_notebook_from_community_model',
+];

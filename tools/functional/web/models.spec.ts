@@ -546,6 +546,7 @@ test.describe('notebook models', () => {
     appLocale,
     words: common,
   }, testInfo) => {
+    test.skip(!state.community, 'This environment keeps no community (RN-PRT-097).');
     const words = MODEL_WORDS[appLocale];
     const picker = PICKER_WORDS[appLocale];
     const model = `/portability/models/${notebook.notebookId}`;
@@ -742,6 +743,7 @@ test.describe('notebook models', () => {
     state,
     appLocale,
   }, testInfo) => {
+    test.skip(!state.community, 'This environment keeps no community (RN-PRT-097).');
     const words = COMMUNITY_WORDS[appLocale];
     const model = `/portability/models/${notebook.notebookId}`;
     await owner.ok('PUT', model, { objective: `Keep the findings of ${notebook.name}` });
@@ -946,3 +948,42 @@ const COMMUNITY_WORDS: Record<
     kindNote: 'Nota',
   },
 };
+
+test.describe('an environment that keeps no community (RN-PRT-097)', () => {
+  test('shows no trace of the community: no menu entry, no page, no publication of a model', async ({
+    app,
+    notebook,
+    owner,
+    state,
+    appLocale,
+    words: common,
+  }, testInfo) => {
+    test.skip(state.community, 'This environment keeps a community.');
+    const words = MODEL_WORDS[appLocale];
+    const picker = PICKER_WORDS[appLocale];
+    await owner.ok('PUT', `/portability/models/${notebook.notebookId}`, {
+      objective: `Keep the findings of ${notebook.name}`,
+    });
+
+    // The model opens on About, a Community tab asked for included, and has none.
+    await app.goto(notebook.page('/model?tab=community'));
+    await expect(app.getByRole('tab', { name: words.tabAbout, exact: true })).toBeVisible();
+    await expect(app.getByRole('tab', { name: picker.community, exact: true })).toHaveCount(0);
+    await expect(app.locator('section.model-publication')).toHaveCount(0);
+    await testInfo.attach('model-without-community.png', {
+      body: await app.screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    });
+
+    // No entry of the menu, and the address of the community is no page.
+    await expect(
+      app.locator('nav.top-menu').getByText(picker.community, { exact: true }),
+    ).toHaveCount(0);
+    await app.goto(`${state.surfaces.site}/community`);
+    await expect(app.getByText(common.notFound, { exact: true })).toBeVisible();
+    await testInfo.attach('community-not-found.png', {
+      body: await app.screenshot({ animations: 'disabled' }),
+      contentType: 'image/png',
+    });
+  });
+});

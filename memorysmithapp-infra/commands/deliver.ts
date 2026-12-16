@@ -3,6 +3,7 @@
  *
  *   pnpm -C memorysmithapp-infra deliver [--environment staging] [--skip-build]
  *                                        [--alarms] [--dashboards] [--tracing]
+ *                                        [--without-community]
  *                                        [--acknowledge X.Y.Z]
  *
  * It is what the Deliver and Smoke stages ran, in one command and in the same
@@ -83,6 +84,11 @@ const { values } = parseArgs({
     alarms: { type: 'boolean', default: process.env['ALARMS'] === 'true' },
     dashboards: { type: 'boolean', default: process.env['DASHBOARDS'] === 'true' },
     tracing: { type: 'boolean', default: process.env['TRACING'] === 'true' },
+    // Staging of the project with no community, as an installation keeps none.
+    'without-community': {
+      type: 'boolean',
+      default: process.env['WITHOUT_COMMUNITY'] === 'true',
+    },
     // The version whose steps due before the deploy were done (#668).
     acknowledge: { type: 'string', default: process.env['ACKNOWLEDGE']?.trim() || undefined },
   },
@@ -111,6 +117,15 @@ if ((values.alarms || environment === 'production') && alarmEmail === '') {
   );
 }
 const choices = (['alarms', 'dashboards', 'tracing'] as const).filter((choice) => values[choice]);
+
+// An installation says whether it keeps a community with COMMUNITY; the
+// project leaves its own out only in staging, to see what such a one serves.
+const withoutCommunity = values['without-community'] === true;
+if (withoutCommunity && (environment === 'production' || process.env['INSTALLATION']?.trim())) {
+  refuse(
+    'Only the staging of the project is delivered without its community; an installation says so with COMMUNITY. Nothing was deployed.',
+  );
+}
 
 /** What this delivery goes to: the variables of an installation, or what cdk.json declares. */
 const destination = (): {
@@ -243,6 +258,7 @@ say(
   `Delivering ${version} to ${installation ? `${installation} ` : ''}${environment}, account ${account}, ${region}.`,
 );
 say(`  with ${choices.length > 0 ? choices.join(', ') : 'no alarms, dashboards or tracing'}.`);
+if (withoutCommunity) say('  without its community.');
 if (git('status', '--porcelain').length > 0) {
   say(`  the working tree has changes that ${sha.slice(0, 7)} does not hold.`);
 }
@@ -383,6 +399,7 @@ const synthesise = (hosts: DefaultHosts | null): void =>
     ...(alarmEmail === '' ? [] : ['-c', `alarmEmail=${alarmEmail}`]),
     ...(hosts ? ['-c', `defaultHosts=${JSON.stringify(hosts)}`] : []),
     ...choices.flatMap((choice) => ['-c', `${choice}=true`]),
+    ...(withoutCommunity ? ['-c', 'community=false'] : []),
     ...secretContext,
   ]);
 

@@ -47,6 +47,11 @@ export default async function globalSetup(): Promise<void> {
 
   rmSync(REPORT_DIRECTORY, { recursive: true, force: true });
 
+  // Whether the environment keeps a community, as the site says to everybody.
+  const config = await fetch(`https://${zone}/config.json`, { cache: 'no-store' });
+  if (!config.ok) throw new Error(`https://${zone}/config.json answered ${config.status}.`);
+  const community = ((await config.json()) as { community?: unknown }).community !== false;
+
   const runId = `${Date.now().toString(36)}${randomBytes(3).toString('hex')}`;
   const base = {
     runId,
@@ -59,6 +64,7 @@ export default async function globalSetup(): Promise<void> {
       mcp: `https://mcp.${zone}`,
       auth: `https://auth.${zone}`,
     },
+    community,
     userPoolId: output('UserPoolId'),
     webClientId: output('WebClientId'),
   };
@@ -100,6 +106,6 @@ export default async function globalSetup(): Promise<void> {
   };
   writeState(state);
   process.stdout.write(
-    `Functional run ${runId} against ${environment} (${base.surfaces.site}), serving ${state.version ?? 'an unstated version'}.\n`,
+    `Functional run ${runId} against ${environment} (${base.surfaces.site}), serving ${state.version ?? 'an unstated version'}, ${community ? 'with' : 'without'} its community.\n`,
   );
 }

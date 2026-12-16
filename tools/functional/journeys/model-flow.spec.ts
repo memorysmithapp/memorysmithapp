@@ -290,6 +290,8 @@ test('a regulated-domain model goes from its author to a named person and to the
     await owner.ok('DELETE', `${shares}/${otherUser}`);
 
     // ---- Published, found and used as a stranger would ----------------------
+    // Only where the environment keeps a community (RN-PRT-097).
+    if (!state.community) return;
     // The note above is counted a moment after it is written: measure once it is.
     const publishingBytes = await eventually(
       'the note of the editor to be counted',

@@ -124,6 +124,8 @@ jobs:
           ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
           # The limit of that budget for an installation; empty, the default.
           BUDGET: ${{ vars.BUDGET }}
+          # Whether an installation keeps a community catalog: on, or none.
+          COMMUNITY: ${{ vars.COMMUNITY }}
           # Empty on a merge, so off (ADR-021).
           ALARMS: ${{ inputs.alarms }}
           DASHBOARDS: ${{ inputs.dashboards }}

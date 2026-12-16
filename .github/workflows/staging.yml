@@ -43,6 +43,12 @@ on:
         description: Deliver with X-Ray tracing
         type: boolean
         default: false
+      # The project's staging keeps the community; off, it serves what an
+      # installation with none serves, and the functional suite checks that.
+      community:
+        description: Deliver with the community catalog
+        type: boolean
+        default: true
       # The version whose steps due before the deploy were done, as the
       # delivery that refused listed them (#668). Empty on a merge.
       acknowledge:
@@ -97,7 +103,10 @@ jobs:
           ALARMS: ${{ inputs.alarms }}
           DASHBOARDS: ${{ inputs.dashboards }}
           TRACING: ${{ inputs.tracing }}
+          WITHOUT_COMMUNITY: ${{ vars.INSTALLATION == '' && !inputs.community }}
           ACKNOWLEDGE: ${{ inputs.acknowledge }}
+          # Whether an installation keeps a community catalog: on, or none.
+          COMMUNITY: ${{ vars.COMMUNITY }}
           # Who the alarms and the budget of staging's account notify: with no
           # address, staging holds no budget (#682).
           ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
