@@ -15,6 +15,11 @@ issues each entry cites.
 
 - **Each AWS account holds the budget of its own environment.** The account of production declared two budgets sized for an account that ran production, staging and the chat together: US$ 40 for the whole account, and US$ 3 for MemorySmith's staging, read by its tags, which could no longer see staging once it moved to an account of its own. Now the *Network* stack of each environment declares one budget for the whole of its account, wherever its delivery has an `ALARM_EMAIL`: US$ 3 a month in production and US$ 10 in staging, alerting at 95% and 100% of the spend and at 100% of the forecast. An installation of somebody else gets the same budget, at the limit it sets in the new variable `BUDGET`, or none with `0` (#682).
 
+### Fixed
+
+- **An assistant whose sign-in goes through more than one of its own addresses connects again.** After a person pressed *Allow* on the page where they allow an assistant, the browser held every step of the way back to the assistant to the first of its addresses, so an assistant whose callback goes on to another of its own hosts, as Gemini does through Google's account linking, never received the sign-in, and *Allow* seemed to do nothing however many times it was pressed. The way back is no longer held to one address (#686).
+- ***Allow* says when it is waiting.** On the same page, *Allow* turns on only a moment after the person moves the pointer over the page, so that a click meant for another window never lands on it. The page now says so under the buttons, and a click that falls on *Allow* before it turns on is answered with "click it again" instead of being lost without a word (#687).
+
 ## [0.29.0] - 2026-12-14
 
 ### Changed

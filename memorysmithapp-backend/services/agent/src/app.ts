@@ -265,7 +265,7 @@ export function createApp(
       consent,
       nonce,
     });
-    return c.newResponse(page, 200, consentPageHeaders(state.redirectUri, nonce));
+    return c.newResponse(page, 200, consentPageHeaders(nonce));
   });
 
   /**

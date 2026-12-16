@@ -318,7 +318,9 @@ describe('the person allows a connector before its code travels on (RN-AGT-088)'
     const policy = response.headers.get('content-security-policy') ?? '';
     expect(policy).toContain("default-src 'none'");
     expect(policy).toContain("frame-ancestors 'none'");
-    expect(policy).toContain("form-action 'self' https://client.example");
+    // No form-action: it would hold every redirect after the answer, and a
+    // callback that goes on to another host would never be reached (#686).
+    expect(policy).not.toContain('form-action');
     expect(response.headers.get('x-frame-options')).toBe('DENY');
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('referrer-policy')).toBe('same-origin');
