@@ -93,6 +93,16 @@ describe('the line of one operation', () => {
     });
   });
 
+  it('keeps the client of an initialize as a line, and the revision only as a date', () => {
+    const base = { operation: 'initialize', outcome: 'ok', durationMs: 1 };
+    expect(
+      sanitize({ ...base, mcpClient: 'Gemini\n1.0', protocolVersion: '2025-06-18' }),
+    ).toMatchObject({ mcpClient: 'Gemini 1.0', protocolVersion: '2025-06-18' });
+    const line = sanitize({ ...base, mcpClient: '  ', protocolVersion: 'the newest, please' });
+    expect(line).not.toHaveProperty('mcpClient');
+    expect(line).not.toHaveProperty('protocolVersion');
+  });
+
   it('reads an outcome off an HTTP status', () => {
     expect([200, 204, 302, 400, 404, 409, 412, 413, 500].map(outcomeOfStatus)).toEqual([
       'ok',

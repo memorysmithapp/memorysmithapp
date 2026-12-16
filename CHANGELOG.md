@@ -14,6 +14,7 @@ issues each entry cites.
 ### Changed
 
 - **Each AWS account holds the budget of its own environment.** The account of production declared two budgets sized for an account that ran production, staging and the chat together: US$ 40 for the whole account, and US$ 3 for MemorySmith's staging, read by its tags, which could no longer see staging once it moved to an account of its own. Now the *Network* stack of each environment declares one budget for the whole of its account, wherever its delivery has an `ALARM_EMAIL`: US$ 3 a month in production and US$ 10 in staging, alerting at 95% and 100% of the spend and at 100% of the forecast. An installation of somebody else gets the same budget, at the limit it sets in the new variable `BUDGET`, or none with `0` (#682).
+- **The log of the connector says which assistant connected.** The line of an `initialize` now carries the name and version the assistant gave itself (`mcpClient`) and the revision of MCP it asked for (`protocolVersion`), so an assistant that connects and gives up before calling any tool, as Gemini does today, can be told apart in the log (#685).
 
 ### Fixed
 

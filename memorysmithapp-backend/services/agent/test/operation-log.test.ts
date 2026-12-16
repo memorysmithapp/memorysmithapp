@@ -142,6 +142,38 @@ describe('the line of a tool call', () => {
   });
 });
 
+describe('the line of an initialize (#685)', () => {
+  async function initialize(params?: Record<string, unknown>) {
+    const scope = openScope('mcp-request-0010');
+    await runInScope(scope, () =>
+      handleMcpRequest(
+        { jsonrpc: '2.0', id: 1, method: 'initialize', ...(params ? { params } : {}) },
+        token,
+        toolsAnswering({ content: [], isError: false }),
+      ),
+    );
+    return scope.annotations;
+  }
+
+  it('says which client connected and the revision it asked for', async () => {
+    expect(
+      await initialize({
+        protocolVersion: '2025-03-26',
+        clientInfo: { name: 'Gemini', version: '1.0' },
+        capabilities: {},
+      }),
+    ).toEqual({ operation: 'initialize', mcpClient: 'Gemini 1.0', protocolVersion: '2025-03-26' });
+  });
+
+  it('says nothing of a client that gave neither', async () => {
+    expect(await initialize()).toEqual({ operation: 'initialize' });
+    expect(await initialize({ clientInfo: { name: 'Gemini' } })).toEqual({
+      operation: 'initialize',
+      mcpClient: 'Gemini',
+    });
+  });
+});
+
 describe('the line of a request to the connector', () => {
   const config = {
     publicOrigin: 'https://mcp.example',

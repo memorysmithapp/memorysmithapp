@@ -28,6 +28,8 @@ export type Annotations = Partial<
     | 'channel'
     | 'agentClient'
     | 'webClient'
+    | 'mcpClient'
+    | 'protocolVersion'
     | 'eventId'
     | 'errorName'
     | 'errorCode'
