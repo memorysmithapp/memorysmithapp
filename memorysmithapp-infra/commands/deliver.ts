@@ -64,6 +64,7 @@ import {
   type EnvironmentConfig,
 } from '../installation/index.js';
 import { ensureSecret } from './lib/delivery-secrets.js';
+import { deliverOptionsOf } from './lib/deliver-options.js';
 import { readDeployed, removalsOf } from './lib/deployed.js';
 import { readUpgrades, servedVersionOf } from './lib/served.js';
 import {
@@ -78,21 +79,20 @@ import { servedVersion, type ServingEnvironment } from './lib/release.js';
 import { commitsAheadOfMain, git, readText, REPOSITORY_ROOT } from './lib/repository.js';
 import { DELIVERY_ORDER, stackIdOf } from './lib/teardown.js';
 
-const { values } = parseArgs({
+// The flags carry no default: what is not given is read from its variable once
+// the installation file is loaded, below (#692).
+const { values: flags } = parseArgs({
   options: {
     environment: { type: 'string', default: process.env['ENVIRONMENT'] ?? 'staging' },
     'skip-build': { type: 'boolean', default: false },
     'skip-smoke': { type: 'boolean', default: false },
-    alarms: { type: 'boolean', default: process.env['ALARMS'] === 'true' },
-    dashboards: { type: 'boolean', default: process.env['DASHBOARDS'] === 'true' },
-    tracing: { type: 'boolean', default: process.env['TRACING'] === 'true' },
+    alarms: { type: 'boolean' },
+    dashboards: { type: 'boolean' },
+    tracing: { type: 'boolean' },
     // Staging of the project with no community, as an installation keeps none.
-    'without-community': {
-      type: 'boolean',
-      default: process.env['WITHOUT_COMMUNITY'] === 'true',
-    },
+    'without-community': { type: 'boolean' },
     // The version whose steps due before the deploy were done (#668).
-    acknowledge: { type: 'string', default: process.env['ACKNOWLEDGE']?.trim() || undefined },
+    acknowledge: { type: 'string' },
   },
 });
 
@@ -105,12 +105,13 @@ function refuse(message: string): never {
 
 // ---- Which environment, and whose credentials -------------------------------
 
-const environment = values.environment;
+const environment = flags.environment;
 if (environment !== 'production' && environment !== 'staging') {
   refuse(`There is no environment called "${environment}".`);
 }
 
 loadInstallationFile(environment);
+const values = { ...flags, ...deliverOptionsOf(flags, process.env) };
 
 const alarmEmail = process.env['ALARM_EMAIL']?.trim() ?? '';
 if ((values.alarms || environment === 'production') && alarmEmail === '') {

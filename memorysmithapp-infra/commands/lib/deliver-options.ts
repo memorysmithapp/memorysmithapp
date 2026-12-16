@@ -1,0 +1,35 @@
+/**
+ * The options of `deliver`, each from its flag, or else from the variable of
+ * the same name. The variables are read after the installation file is
+ * loaded, so what `.env.<environment>` says counts as much as what the
+ * environment of the process says, and a flag given still wins (#692).
+ */
+
+export interface DeliverFlags {
+  readonly alarms?: boolean | undefined;
+  readonly dashboards?: boolean | undefined;
+  readonly tracing?: boolean | undefined;
+  readonly 'without-community'?: boolean | undefined;
+  readonly acknowledge?: string | undefined;
+}
+
+export interface DeliverOptions {
+  readonly alarms: boolean;
+  readonly dashboards: boolean;
+  readonly tracing: boolean;
+  readonly 'without-community': boolean;
+  readonly acknowledge: string | undefined;
+}
+
+type Variables = Readonly<Record<string, string | undefined>>;
+
+export function deliverOptionsOf(flags: DeliverFlags, variables: Variables): DeliverOptions {
+  const on = (name: string): boolean => variables[name]?.trim() === 'true';
+  return {
+    alarms: flags.alarms ?? on('ALARMS'),
+    dashboards: flags.dashboards ?? on('DASHBOARDS'),
+    tracing: flags.tracing ?? on('TRACING'),
+    'without-community': flags['without-community'] ?? on('WITHOUT_COMMUNITY'),
+    acknowledge: flags.acknowledge ?? (variables['ACKNOWLEDGE']?.trim() || undefined),
+  };
+}
