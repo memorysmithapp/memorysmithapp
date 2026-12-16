@@ -11,6 +11,10 @@ issues each entry cites.
 
 ## [Unreleased]
 
+### Added
+
+- **Gemini connects to MemorySmith.** Gemini on the web adds MemorySmith as a custom connector with nothing but its address: it registers through a client document Google hosts, so it asks for no Client ID and no secret. The page *About MemorySmith.app* gains a Gemini tab with the steps, in English and Portuguese, from *Customize › Connectors › + Custom* to calling MemorySmith with `@` in a conversation (#685).
+
 ### Changed
 
 - **Each AWS account holds the budget of its own environment.** The account of production declared two budgets sized for an account that ran production, staging and the chat together: US$ 40 for the whole account, and US$ 3 for MemorySmith's staging, read by its tags, which could no longer see staging once it moved to an account of its own. Now the *Network* stack of each environment declares one budget for the whole of its account, wherever its delivery has an `ALARM_EMAIL`: US$ 3 a month in production and US$ 10 in staging, alerting at 95% and 100% of the spend and at 100% of the forecast. An installation of somebody else gets the same budget, at the limit it sets in the new variable `BUDGET`, or none with `0` (#682).

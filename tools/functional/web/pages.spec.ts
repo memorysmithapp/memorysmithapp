@@ -601,6 +601,14 @@ test.describe('the pages of an account', () => {
     );
     await expect(panel.locator('li').first()).not.toHaveText(first ?? '');
 
+    // Gemini needs nothing but the address: five steps, no prompt and no
+    // Client ID, since Google hosts its document (#685). How it sends a file
+    // was not tried, so it has no tab among the files.
+    await app.locator('#about-clients-tab-gemini').click();
+    await expect(panel.locator('li')).toHaveCount(5);
+    await expect(panel.locator('.about-prompt, .about-client-id')).toHaveCount(0);
+    await expect(app.locator('#about-files-tab-gemini')).toHaveCount(0);
+
     // Muse's tab is a prompt to paste, naming this environment's server (#665).
     await app.locator('#about-clients-tab-muse').click();
     await expect(panel.locator('li')).toHaveCount(4);

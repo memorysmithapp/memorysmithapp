@@ -9,7 +9,7 @@ Knowledge kept in Markdown is read by people and, more and more, written by AI a
 ## 2. Audience
 
 - **A person who keeps knowledge in notebooks** and works with an AI assistant. Needs to read and edit the notes comfortably, on a computer and on a phone, and to trust that what an agent wrote follows the notebook's own rules and says who wrote it.
-- **The agent working for that person**, through Claude or ChatGPT. Needs to learn, from the notebook itself, where to write and how, and to be told when what it wrote will not read the way it meant.
+- **The agent working for that person**, through Claude, ChatGPT or Gemini. Needs to learn, from the notebook itself, where to write and how, and to be told when what it wrote will not read the way it meant.
 - **The operator of the platform**, who approves subscriptions and keeps the service running, and reaches no customer content.
 
 ## 3. Goals and scope
@@ -90,7 +90,7 @@ The terms as the code names them. In the `pt_BR` locale, and only there, four ar
 
 ## 6. Journeys
 
-**A person sets up a notebook with an agent.** They connect Claude or ChatGPT to `https://mcp.memorysmith.app/mcp` and sign in. They describe what they want to keep; the agent reads the skill `design-notebook`, proposes the Guidance, the folders and their Templates, and creates them once the person agrees.
+**A person sets up a notebook with an agent.** They connect Claude, ChatGPT or Gemini to `https://mcp.memorysmith.app/mcp` and sign in. They describe what they want to keep; the agent reads the skill `design-notebook`, proposes the Guidance, the folders and their Templates, and creates them once the person agrees.
 
 **An agent writes in a notebook.** It calls `whoami`, reads the Notebook Context, the Guidance and the Template of the folder, writes the note through `create_note` or `update_note`, reads the notices it gets back, and looks at the note with `preview_note` before handing the work over. Every write records the person and the agent.
 

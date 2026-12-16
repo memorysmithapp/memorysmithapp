@@ -7,7 +7,7 @@ MemorySmith hosts knowledge notebooks in Markdown that describe themselves: each
 ## How it works
 
 - **For the person:** [memorysmith.app](https://memorysmith.app), a reading surface first and an editor on the same page, with links and backlinks, search, the graph of a notebook, the history of each note, attachments, sharing, export and print, in English and Portuguese.
-- **For the agent:** the MCP connector at `https://mcp.memorysmith.app/mcp`, added to Claude or ChatGPT as a custom connector. The agent calls `whoami`, reads the notebook's context, and learns the method from the skills the server serves.
+- **For the agent:** the MCP connector at `https://mcp.memorysmith.app/mcp`, added to Claude, ChatGPT or Gemini as a custom connector. The agent calls `whoami`, reads the notebook's context, and learns the method from the skills the server serves.
 - **The notation:** notes are written in the [MemorySmith Markdown Specification](https://github.com/memorysmithapp/memorysmithapp-markdown), CommonMark and GFM with wikilinks, embeds, callouts and frontmatter, read the same way by the server, the interface and the agent.
 
 Accounts are created on request. Once signed in, the *About* page says how to connect each client.

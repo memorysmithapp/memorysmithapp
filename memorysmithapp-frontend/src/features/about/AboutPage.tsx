@@ -36,9 +36,20 @@ export function WelcomeGate({ children }: { children: ReactNode }) {
  */
 const FIVE_STEPS = ['one', 'two', 'three', 'four', 'five'] as const;
 
-/** The clients whose steps the page gives, one at a time (#216, #465, #665). */
-const CLIENTS = ['claude', 'chatgpt', 'grok', 'muse'] as const;
+/**
+ * The clients whose steps the page gives, one at a time (#216, #465, #665).
+ * Gemini registers through CIMD with a document Google hosts, so its steps
+ * need nothing but the address (#685).
+ */
+const CLIENTS = ['claude', 'chatgpt', 'gemini', 'grok', 'muse'] as const;
 type Client = (typeof CLIENTS)[number];
+
+/**
+ * The clients whose way of sending a file was tried. Gemini's was not, so it
+ * has no tab there rather than steps nobody followed (#685).
+ */
+const FILE_CLIENTS = ['claude', 'chatgpt', 'grok', 'muse'] as const;
+type FileClient = (typeof FILE_CLIENTS)[number];
 
 /**
  * Muse creates a connector from a conversation, so its first step is a prompt
@@ -49,6 +60,7 @@ type Client = (typeof CLIENTS)[number];
 const STEPS: Readonly<Record<Client, readonly string[]>> = {
   claude: FIVE_STEPS,
   chatgpt: FIVE_STEPS,
+  gemini: FIVE_STEPS,
   grok: FIVE_STEPS,
   muse: ['one', 'two', 'three', 'four'],
 };
@@ -57,7 +69,7 @@ const STEPS: Readonly<Record<Client, readonly string[]>> = {
  * What sending a file through each client needs, in the order it is met
  * (#244). Grok needs no setting at all, so its one step says so (#465).
  */
-const FILE_STEPS: Readonly<Record<Client, readonly string[]>> = {
+const FILE_STEPS: Readonly<Record<FileClient, readonly string[]>> = {
   claude: ['one', 'two', 'three'],
   chatgpt: ['one', 'two', 'three'],
   grok: ['one'],
@@ -92,7 +104,7 @@ export function AboutPage() {
   const welcomed = useLiveSession((s) => s.session?.welcomeSeen ?? true);
   const markWelcomeSeen = useLiveSession((s) => s.markWelcomeSeen);
   const [client, setClient] = useState<Client>('claude');
-  const [filesClient, setFilesClient] = useState<Client>('claude');
+  const [filesClient, setFilesClient] = useState<FileClient>('claude');
   /** The host the parts of a file go to, which a client may ask to allow (#241). */
   const uploadsHost = config?.uploadsOrigin ? new URL(config.uploadsOrigin).host : '';
 
@@ -242,7 +254,7 @@ export function AboutPage() {
           id="about-files"
           label={t('about.files.heading')}
           className="about-clients"
-          tabs={CLIENTS.map((key) => ({ key, label: t(`about.connector.${key}.heading`) }))}
+          tabs={FILE_CLIENTS.map((key) => ({ key, label: t(`about.connector.${key}.heading`) }))}
           active={filesClient}
           onSelect={setFilesClient}
         />

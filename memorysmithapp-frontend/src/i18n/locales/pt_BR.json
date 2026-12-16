@@ -1140,6 +1140,14 @@
         "four": "Marque <b>Entendo e quero continuar</b> e clique em <b>Criar como plugin</b>; o aviso é o mesmo para qualquer servidor fora do catálogo. Entre com esta mesma conta e autorize.",
         "five": "Numa conversa, clique no <b>+</b>, escolha <b>MemorySmith.app</b> entre os plugins e peça seus cadernos."
       },
+      "gemini": {
+        "heading": "No Gemini",
+        "one": "No menu lateral, clique em <b>Personalizar</b>, abra <b>Conectores</b> e clique em <b>+ Personalizado</b>.",
+        "two": "Em <b>URL do servidor MCP</b>, cole o endereço acima e clique em <b>Avançar</b>; deixe as <b>Configurações avançadas</b> em branco.",
+        "three": "Marque <b>Entendo e aceito os riscos de segurança e privacidade</b> e clique em <b>Conectar</b>; na janela do Google que vincula a sua conta à conta Memorysmith, clique em <b>Concordar e continuar</b>.",
+        "four": "O Gemini abre a tela de login do MemorySmith; entre com esta mesma conta e autorize. De volta ao Gemini, em <b>Salvar app personalizado</b>, clique em <b>Conectar</b>: o MemorySmith aparece em <b>Apps personalizados</b>, no fim da página de Conectores.",
+        "five": "Numa conversa, digite <b>@</b>, escolha o MemorySmith e peça seus cadernos."
+      },
       "grok": {
         "heading": "No Grok",
         "one": "Abra o menu da sua conta e depois <b>Configurações</b>, e escolha <b>Connect Apps</b>.",
