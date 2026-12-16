@@ -3630,6 +3630,7 @@ A note to rename.
   test('[page:/notebooks/:notebookId/notes/:noteId] at phone width sets every field at 16 px, never scrolls the note sideways, and reaches the notebook from the ☰ (#419)', async ({
     app,
     notebook,
+    state,
   }, testInfo) => {
     await app.setViewportSize({ width: 390, height: 780 });
     await app.goto(notebook.page(`/notes/${notebook.tableNoteId.toLowerCase()}`));
@@ -3655,7 +3656,8 @@ A note to rename.
     await expect(search).toHaveCSS('font-size', '16px');
 
     // Then the menu of the product, and the notebook in groups, its tree last.
-    await expect(menu.locator('nav.top-menu .top-menu-item')).toHaveCount(7);
+    // Community is an entry only where the environment keeps one (RN-PRT-097).
+    await expect(menu.locator('nav.top-menu .top-menu-item')).toHaveCount(state.community ? 7 : 6);
     await expect(menu.locator('.mobile-menu-group .sidebar-notebook')).toBeVisible();
     for (const path of ['/attachments', '/tables', '/dashboards', '/graph']) {
       await expect(menu.locator(`.mobile-menu-group a[href$="${path}"]`)).toBeVisible();

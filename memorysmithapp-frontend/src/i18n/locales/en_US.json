@@ -921,9 +921,9 @@
         "table": "A table, linked to the notes that show it and the dashboards that draw from it.",
         "dashboard": "A dashboard, linked to the tables it draws from.",
         "property": "A value of this property, linked to the notes that carry it.",
-        "propertyOff": "Switched on in the gear, a property draws its values as nodes, in a colour of its own.",
+        "propertyOff": "Switched on in the gear, a property draws its values as nodes, in a color of its own.",
         "noneLabel": "Ink",
-        "none": "What is drawn once the colours of this notebook run out."
+        "none": "What is drawn once the colors of this notebook run out."
       },
       "edges": "Only the lines between notes are links, the ones backlinks count. The lines to a folder, a file, a table or a dashboard show where each one sits.",
       "hold": "A first click or tap on a node holds it: its lines stay lit and its neighbors are named. A second one, or Open at the foot, opens it; on an attribute's value it lets the group go."
@@ -1100,7 +1100,7 @@
       },
       "graph": {
         "term": "Graph",
-        "definition": "Every note as a point and every link as a line, with the folders, files, tables and dashboards of the notebook beside them, each kind in a colour of its own, which is where an isolated note, or a cluster nobody connected, becomes visible."
+        "definition": "Every note as a point and every link as a line, with the folders, files, tables and dashboards of the notebook beside them, each kind in a color of its own, which is where an isolated note, or a cluster nobody connected, becomes visible."
       },
       "search": {
         "term": "Search",
@@ -1128,7 +1128,7 @@
         "one": "In the side menu, open <b>Plugins</b>.",
         "two": "Click <b>Add</b> and choose <b>Add custom connector</b>.",
         "three": "Under <b>Name</b>, write <b>MemorySmith.app</b>; under <b>MCP server URL</b>, paste the address above; click <b>Continue</b>.",
-        "four": "Claude opens the MemorySmith sign-in page (if it does not, click <b>Connect</b> on the connector); sign in with this same account and authorise it.",
+        "four": "Claude opens the MemorySmith sign-in page (if it does not, click <b>Connect</b> on the connector); sign in with this same account and authorize it.",
         "five": "In a conversation, click <b>+</b> and then <b>Plugins</b>, check that MemorySmith.app is switched on, and ask for your notebooks."
       },
       "chatgpt": {
@@ -1136,7 +1136,7 @@
         "one": "In the browser, not the phone or tablet app, which does not show these options: in the side menu, open <b>Plugins</b>.",
         "two": "Click <b>Add</b>, at the top right, and choose <b>Add custom MCP server</b>.",
         "three": "Under <b>Name</b>, write <b>MemorySmith.app</b>; under <b>Connection</b>, keep <b>Server URL</b> and paste the address above; keep <b>Authentication</b> on <b>OAuth</b>.",
-        "four": "Tick <b>I understand and want to continue</b> and click <b>Create as a plugin</b>; the warning is the same for any server outside the catalogue. Sign in with this same account and authorise it.",
+        "four": "Tick <b>I understand and want to continue</b> and click <b>Create as a plugin</b>; the warning is the same for any server outside the catalogue. Sign in with this same account and authorize it.",
         "five": "In a conversation, click the <b>+</b>, pick <b>MemorySmith.app</b> among the plugins and ask for your notebooks."
       },
       "gemini": {
@@ -1144,7 +1144,7 @@
         "one": "In the side menu, click <b>Customize</b>, open <b>Connectors</b> and click <b>+ Custom</b>.",
         "two": "Under <b>MCP server URL</b>, paste the address above and click <b>Next</b>; leave <b>Advanced settings</b> empty.",
         "three": "Check <b>I understand and accept the security and privacy risks</b> and click <b>Connect</b>; in the Google window that links your account to the Memorysmith account, click <b>Agree and continue</b>.",
-        "four": "Gemini opens the MemorySmith sign-in page; sign in with this same account and authorise it. Back in Gemini, in <b>Save custom app</b>, click <b>Connect</b>: MemorySmith shows under <b>Custom apps</b>, at the end of the Connectors page.",
+        "four": "Gemini opens the MemorySmith sign-in page; sign in with this same account and authorize it. Back in Gemini, in <b>Save custom app</b>, click <b>Connect</b>: MemorySmith shows under <b>Custom apps</b>, at the end of the Connectors page.",
         "five": "In a conversation, type <b>@</b>, choose MemorySmith and ask for your notebooks."
       },
       "grok": {
@@ -1152,15 +1152,15 @@
         "one": "Open the menu of your account and then <b>Settings</b>, and choose <b>Connect Apps</b>.",
         "two": "Click the <b>Custom</b> filter and then <b>Add a custom connector</b>.",
         "three": "In <b>Add MCP Server</b>, under <b>Name</b>, write <b>MemorySmith.app</b>; under <b>Server URL</b>, paste the address above; click <b>Add MCP</b>.",
-        "four": "Grok opens the MemorySmith sign-in page in a window of its own; sign in with this same account and authorise it. The connector then reads <b>Connected</b>.",
+        "four": "Grok opens the MemorySmith sign-in page in a window of its own; sign in with this same account and authorize it. The connector then reads <b>Connected</b>.",
         "five": "In a conversation, click the <b>+</b>, then <b>Connectors</b> and <b>MemorySmith.app</b>, which joins your message, and ask for your notebooks."
       },
       "muse": {
         "heading": "In Muse",
         "one": "In a conversation with Muse, paste the prompt above and send it.",
         "two": "Muse shows the connector with a <b>Connect</b> button. Clicking it opens <b>Add custom connector</b>, which asks for the <b>Client ID</b>: paste the Client ID above into it and click <b>Add</b>. There is no client secret.",
-        "three": "Click <b>Continue</b>, sign in with this same account and authorise it.",
-        "four": "Once the connection is authorised, ask Muse for your notebooks.",
+        "three": "Click <b>Continue</b>, sign in with this same account and authorize it.",
+        "four": "Once the connection is authorized, ask Muse for your notebooks.",
         "clientId": "Client ID",
         "prompt": "I want to connect MemorySmith to Muse through MCP.\n\nThe MCP server is remote, at {{endpoint}}"
       },
