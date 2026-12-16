@@ -3590,11 +3590,11 @@ A note to rename.
     await eventually(
       'the name Facet resolved to its two notes',
       () =>
-        owner.ok<{ kind: string; noteIds: string[] }>(
+        owner.ok<{ kind: string; notes: { noteId: string }[] }>(
           'GET',
           `/discovery/notebooks/${notebook.notebookId}/links/Facet`,
         ),
-      (answer) => answer.kind === 'note' && answer.noteIds.length === 2,
+      (answer) => answer.kind === 'note' && answer.notes.length === 2,
     );
     await app.goto(notebook.page(`/notes/${notebook.tableNoteId.toLowerCase()}`));
     const link = app.locator('table a.wikilink', { hasText: 'Facet' });
