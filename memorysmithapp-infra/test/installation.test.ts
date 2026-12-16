@@ -190,6 +190,25 @@ describe('the variables of an installation', () => {
     expect(named.length).toBeGreaterThan(5);
     for (const name of named) expect(example).toContain(`${name}`);
   });
+
+  it('has every variable it reads handed to deliver by both workflows of a fork, and the two secrets (#690)', () => {
+    const source = readFileSync(new URL('../installation/index.ts', import.meta.url), 'utf8');
+    const named = [...source.matchAll(/(?:value|required)\('([A-Z_]+)'\)/g)].map((m) => m[1] ?? '');
+    // Where GitLab signs its tokens is the fork's own pipeline on GitLab, never these workflows.
+    const handed = [...new Set(named)].filter((name) => name !== 'GITLAB_ISSUER');
+    expect(handed.length).toBeGreaterThan(20);
+    for (const workflow of ['staging', 'production']) {
+      const text = readFileSync(
+        new URL(`../../.github/workflows/${workflow}.yml`, import.meta.url),
+        'utf8',
+      );
+      const missing = handed.filter((name) => !text.includes(`${name}: \${{ vars.${name}`));
+      expect(missing, `${workflow}.yml`).toEqual([]);
+      for (const secret of ['IDP_CLIENT_SECRET', 'SMTP_PASSWORD']) {
+        expect(text, `${workflow}.yml`).toContain(`${secret}: \${{ secrets.${secret} }}`);
+      }
+    }
+  });
 });
 
 describe('the names of an installation', () => {
@@ -708,6 +727,33 @@ describe('what install-account decides', () => {
     expect(steps).toContain('IDP_ISSUER');
     expect(steps).toContain('SMTP_HOST');
     expect(steps).toContain('the secrets IDP_CLIENT_SECRET, SMTP_PASSWORD');
+  });
+
+  it('names the choices of an installation beyond the defaults, so its pipeline delivers them (#690)', () => {
+    const named = (variables: Record<string, string>): string =>
+      humanSteps(
+        installed({
+          ...VARIABLES,
+          REPOSITORY_HOST: 'github',
+          REPOSITORY: 'acme/memorysmith',
+          ...variables,
+        }),
+        null,
+      ).join('\n');
+    const plain = named({});
+    for (const name of ['COMMUNITY', 'IDP_QUOTA', 'IDP_TRUST_EMAIL', 'MAIL_SUBNET_IDS']) {
+      expect(plain).not.toContain(name);
+    }
+    expect(named({ COMMUNITY: 'on' })).toContain('COMMUNITY');
+    const provider = named({
+      IDP_NAME: 'Acme',
+      IDP_ISSUER: 'https://sso.acme.example/realms/acme',
+      IDP_CLIENT_ID: 'memorysmith',
+      IDP_EMAIL_CLAIM: 'preferred_username',
+      IDP_TRUST_EMAIL: 'true',
+    });
+    expect(provider).toContain('IDP_EMAIL_CLAIM');
+    expect(provider).toContain('IDP_TRUST_EMAIL');
   });
 
   it('says SENDER_ADDRESS is ignored only where nothing reads it (#559)', () => {
