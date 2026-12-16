@@ -3581,8 +3581,21 @@ A note to rename.
   test('[page:/notebooks/:notebookId/notes/:noteId] opens the choice of a link written in a table over the page, and at phone width as a sheet', async ({
     app,
     notebook,
+    owner,
     words,
   }) => {
+    // The two notes named Facet reach the graph a moment after they are
+    // written (ADR-006): the choice is opened once the name resolves to both,
+    // or it says, rightly, that no note carries the name yet (#691).
+    await eventually(
+      'the name Facet resolved to its two notes',
+      () =>
+        owner.ok<{ kind: string; noteIds: string[] }>(
+          'GET',
+          `/discovery/notebooks/${notebook.notebookId}/links/Facet`,
+        ),
+      (answer) => answer.kind === 'note' && answer.noteIds.length === 2,
+    );
     await app.goto(notebook.page(`/notes/${notebook.tableNoteId.toLowerCase()}`));
     const link = app.locator('table a.wikilink', { hasText: 'Facet' });
     await link.click();
