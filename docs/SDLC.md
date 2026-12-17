@@ -97,7 +97,7 @@ Each is created with `gh label create <label> --color <color> --description "<de
 
 **The fix is committed on the `release/vX.Y.Z` of that milestone**, like any change ([§3](#3-branches)). Its commit message and its `CHANGELOG.md` entry describe the behavior a person or an agent now meets, never how the flaw was exploited, and reference neither an issue nor the advisory. The entry goes under `Security`, not `Fixed`: an advisory that is never published answers 404 to everybody outside, an identifier would point at the diff that closed the flaw, and the category is the only signal an installation of somebody else gets that the version is worth taking soon.
 
-**An advisory closes once production carries the fix, and is closed, not published.** Its description then names the commit of the fix and the version that delivered it.
+**An advisory closes once staging delivers the fix and the functional suite passes on it, and is closed, not published.** Its description then names the commit of the fix, the staging run that validated it and the version that carries it to production. Its GHSA identifier stays in the description of that version's milestone, so the release still says it carries a security fix.
 
 ## 3. Branches
 
