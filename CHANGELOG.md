@@ -13,6 +13,7 @@ issues each entry cites.
 
 ### Added
 
+- **You can see and disconnect the AI assistants connected to your account.** The Audit page has a *Connected assistants* button. It lists each assistant you connected, when you connected it and when it was last used, and lets you disconnect it after a question. A disconnected assistant reaches nothing from then on, reads included, and has to be connected again to come back. The Audit page shows the disconnection, and how many times per hour the assistant tried to reach your notebooks after it (#695).
 - **Gemini connects to MemorySmith.** Gemini on the web adds MemorySmith as a custom connector with nothing but its address: it registers through a client document Google hosts, so it asks for no Client ID and no secret. The page *About MemorySmith.app* gains a Gemini tab with the steps, in English and Portuguese, from *Customize › Connectors › + Custom* to calling MemorySmith with `@` in a conversation (#685).
 
 ### Changed

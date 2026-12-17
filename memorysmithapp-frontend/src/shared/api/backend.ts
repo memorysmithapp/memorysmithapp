@@ -66,6 +66,8 @@ import type {
   PersonalTagsDto,
   CommunityPersonalTagsDto,
   TimelinePageDto,
+  ConnectionListDto,
+  ConnectionDto,
   SubscriptionUsageDto,
   DeclareModelRequest,
   ModelListDto,
@@ -201,6 +203,18 @@ export async function listPersonalTags(): Promise<PersonalTagsDto[]> {
 /** One page of the Audit timeline (#602), the query as the address writes it. */
 export async function getAuditTimeline(query: string): Promise<TimelinePageDto> {
   return request<TimelinePageDto>(`/audit/timeline${query ? `?${query}` : ''}`);
+}
+
+/** The assistants connected to the person's account, newest first (#695). */
+export async function listConnections(): Promise<ConnectionDto[]> {
+  return (await request<ConnectionListDto>('/access/connections')).connections;
+}
+
+/** Disconnects one of the person's assistants: it reaches nothing from then on (#695). */
+export async function disconnectConnection(connectionId: string): Promise<void> {
+  await request<void>(`/access/connections/${encodeURIComponent(connectionId)}`, {
+    method: 'DELETE',
+  });
 }
 
 /** The person's own tags on one notebook, set whole; none forgets the notebook. */

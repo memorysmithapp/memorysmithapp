@@ -25,6 +25,8 @@ export const queryKeys = {
   /** The person's own tags on the community models of others (#653). */
   communityTags: () => ['community-tags'] as const,
   auditTimeline: (query: string) => ['audit-timeline', query] as const,
+  /** The assistants connected to the person's account (#695). */
+  connections: () => ['connections'] as const,
 
   /**
    * What fills the space of the subscription (#197). Deleting a notebook, a

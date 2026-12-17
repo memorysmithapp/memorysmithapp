@@ -35,7 +35,7 @@ import type { SecretResolver } from './secrets.js';
 import { verifyAccessToken } from './auth.js';
 import { handleMcpRequest } from './mcp.js';
 import type { McpToolAdapter } from './mcp/tools.js';
-import type { ConnectorBinder } from './connector-binding.js';
+import { ConnectionRevoked, type ConnectorBinder } from './connector-binding.js';
 import { DEPLOYMENT_HEADERS, type Deployment } from '@memorysmithapp/contracts';
 import { PRODUCTION_DEFAULT } from './mcp/environment.js';
 import { annotate, errorFieldsOf } from '@memorysmithapp/observability';
@@ -97,6 +97,26 @@ export function upstreamAuthorize(
     upstream.searchParams.set('identity_provider', config.identityProvider);
   }
   return upstream.toString();
+}
+
+/**
+ * Revokes refresh tokens at Cognito, through the public endpoint every app
+ * client may call (#695). A failure leaves nothing open: Access refuses every
+ * renewal of a disconnected connection anyway.
+ */
+async function revokeRefreshTokens(
+  config: { readonly cognitoDomain: string; readonly proxyClientId: string },
+  tokens: readonly string[],
+): Promise<void> {
+  await Promise.all(
+    [...new Set(tokens)].map((token) =>
+      fetch(`${config.cognitoDomain}/oauth2/revoke`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ token, client_id: config.proxyClientId }).toString(),
+      }).catch(() => undefined),
+    ),
+  );
 }
 
 export function createApp(
@@ -420,12 +440,36 @@ export function createApp(
     const body = await response.text();
     const tokens = response.ok ? issuedTokens(body) : null;
     if (tokens) {
+      let revoked = false;
       await bindTo(tokens).catch((error: unknown) => {
+        if (error instanceof ConnectionRevoked) {
+          revoked = true;
+          return;
+        }
         // The token is answered anyway, and every write through it will be
         // refused until the connector reconnects: the line says the binding
         // failed, which is an error of ours and not of the client.
         annotate({ ...errorFieldsOf(error), outcome: 'error', errorCode: 'CONNECTOR_NOT_BOUND' });
       });
+      if (revoked) {
+        // The person disconnected this assistant (#695): nothing is handed
+        // out, and the refresh tokens Cognito knows are revoked, so the
+        // assistant has to be connected again by the person.
+        await revokeRefreshTokens(
+          config,
+          [form['refresh_token'], tokens.refreshToken].filter(
+            (token): token is string => typeof token === 'string',
+          ),
+        );
+        annotate({ outcome: 'refused', errorCode: 'CONNECTION_REVOKED' });
+        return c.json(
+          {
+            error: 'invalid_grant',
+            error_description: 'The person disconnected this assistant from MemorySmith',
+          },
+          400,
+        );
+      }
     }
     return c.newResponse(body, response.status as 200, {
       'content-type': response.headers.get('content-type') ?? 'application/json',

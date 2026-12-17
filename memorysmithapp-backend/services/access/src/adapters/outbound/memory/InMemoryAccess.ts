@@ -21,12 +21,15 @@ import {
 } from '@memorysmithapp/kernel';
 import type { Subscription } from '../../../domain/subscription/Subscription.js';
 import { Share } from '../../../domain/share/Share.js';
-import type { AccountLocale, Email, PersonName } from '../../../domain/values.js';
+import { hourOf, type AccountLocale, type Email, type PersonName } from '../../../domain/values.js';
 import type {
   AccountDirectory,
   AvatarRepository,
   MemberAvatar,
+  ConnectorBinding,
   ConnectorBindingRepository,
+  Connection,
+  ConnectionRefusals,
   PlatformSubscriptionAdmin,
   PlatformSubscriptionView,
   AccountLookup,
@@ -41,7 +44,12 @@ import type {
 export class InMemoryAccessDatabase {
   readonly subscriptions = new Map<string, { subscription: Subscription; version: number }>();
   readonly links = new Map<string, SubscriptionLink>();
-  readonly connectors = new Map<string, { agent: AgentIdentity; expiresAt: Instant }>();
+  readonly connectors = new Map<
+    string,
+    { agent: AgentIdentity; expiresAt: Instant; connectionId: string | null }
+  >();
+  readonly connections = new Map<string, Connection>();
+  readonly refusals = new Map<string, ConnectionRefusals>();
   readonly avatars = new Map<string, MemberAvatar>();
   /** Both sides of every share, keyed as the table keys them (INV-01). */
   readonly shares = new Map<string, Share>();
@@ -51,6 +59,8 @@ export class InMemoryAccessDatabase {
     this.subscriptions.clear();
     this.links.clear();
     this.connectors.clear();
+    this.connections.clear();
+    this.refusals.clear();
     this.avatars.clear();
   }
 }
@@ -202,14 +212,19 @@ export class InMemoryConnectorBindingRepository implements ConnectorBindingRepos
     return `S#${this.sub.subscriptionId.value}#CONNECTOR#${kind}#${id}`;
   }
 
+  private connectionKey(userId: string, connectionId: string): string {
+    return `S#${this.sub.subscriptionId.value}#CONNECTION#${userId}#${connectionId}`;
+  }
+
   async bindAccessToken(
     tokenId: string,
     agent: AgentIdentity,
     expiresAt: Instant,
+    connectionId: string | null,
   ): Promise<boolean> {
     const key = this.key('TOKEN', tokenId);
     if (this.db.connectors.has(key)) return false;
-    this.db.connectors.set(key, { agent, expiresAt });
+    this.db.connectors.set(key, { agent, expiresAt, connectionId });
     return true;
   }
 
@@ -217,22 +232,88 @@ export class InMemoryConnectorBindingRepository implements ConnectorBindingRepos
     tokenHash: string,
     agent: AgentIdentity,
     expiresAt: Instant,
+    connectionId: string | null,
   ): Promise<void> {
-    this.db.connectors.set(this.key('REFRESH', tokenHash), { agent, expiresAt });
+    this.db.connectors.set(this.key('REFRESH', tokenHash), { agent, expiresAt, connectionId });
   }
 
   async agentOfAccessToken(tokenId: string, now: Instant): Promise<AgentIdentity | null> {
+    return this.read(this.key('TOKEN', tokenId), now)?.agent ?? null;
+  }
+
+  async bindingOfAccessToken(tokenId: string, now: Instant): Promise<ConnectorBinding | null> {
     return this.read(this.key('TOKEN', tokenId), now);
   }
 
-  async agentOfRefreshToken(tokenHash: string, now: Instant): Promise<AgentIdentity | null> {
+  async bindingOfRefreshToken(tokenHash: string, now: Instant): Promise<ConnectorBinding | null> {
     return this.read(this.key('REFRESH', tokenHash), now);
   }
 
-  private read(key: string, now: Instant): AgentIdentity | null {
+  async openConnection(connection: Connection): Promise<void> {
+    this.db.connections.set(
+      this.connectionKey(connection.userId, connection.connectionId),
+      connection,
+    );
+  }
+
+  async connection(userId: string, connectionId: string): Promise<Connection | null> {
+    return this.db.connections.get(this.connectionKey(userId, connectionId)) ?? null;
+  }
+
+  async connectionsOf(userId: string): Promise<Connection[]> {
+    const prefix = this.connectionKey(userId, '');
+    return [...this.db.connections.entries()]
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([, connection]) => connection);
+  }
+
+  async touchConnection(userId: string, connectionId: string, at: Instant): Promise<void> {
+    const key = this.connectionKey(userId, connectionId);
+    const found = this.db.connections.get(key);
+    if (found && !found.revokedAt) this.db.connections.set(key, { ...found, lastUsedAt: at });
+  }
+
+  async revokeConnection(userId: string, connectionId: string, at: Instant): Promise<boolean> {
+    const key = this.connectionKey(userId, connectionId);
+    const found = this.db.connections.get(key);
+    if (!found || found.revokedAt) return false;
+    this.db.connections.set(key, { ...found, revokedAt: at });
+    return true;
+  }
+
+  async recordRefusal(connection: Connection, at: Instant, path: string): Promise<void> {
+    const hour = hourOf(at);
+    const key = `${this.connectionKey(connection.userId, connection.connectionId)}#REFUSED#${hour.toISOString()}`;
+    const found = this.db.refusals.get(key);
+    this.db.refusals.set(key, {
+      connectionId: connection.connectionId,
+      agent: connection.agent,
+      hour,
+      count: (found?.count ?? 0) + 1,
+      lastAt: at,
+      lastPath: path.slice(0, 200),
+    });
+  }
+
+  async refusalsOf(
+    userId: string,
+    from: Instant | null,
+    to: Instant | null,
+  ): Promise<ConnectionRefusals[]> {
+    const prefix = this.connectionKey(userId, '');
+    return [...this.db.refusals.entries()]
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([, refusals]) => refusals)
+      .filter(
+        (refusals) =>
+          (!from || !refusals.lastAt.isBefore(from)) && (!to || refusals.lastAt.isAtOrBefore(to)),
+      );
+  }
+
+  private read(key: string, now: Instant): ConnectorBinding | null {
     const found = this.db.connectors.get(key);
     if (!found || found.expiresAt.isAtOrBefore(now)) return null;
-    return found.agent;
+    return { agent: found.agent, connectionId: found.connectionId };
   }
 }
 

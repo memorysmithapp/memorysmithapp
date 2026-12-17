@@ -21,7 +21,11 @@ import type { WorkSession } from '@memorysmithapp/svc-knowledge/domain';
 import type { KnowledgeRequest } from '@memorysmithapp/svc-knowledge/adapters/http';
 import { ListNotebooks } from '@memorysmithapp/svc-knowledge/application/notebooks';
 import { ListNotebookWorkSessions } from '@memorysmithapp/svc-knowledge/application/work-sessions';
-import type { SharedNotebooks, ShareRepository } from '@memorysmithapp/svc-access/domain/ports';
+import type {
+  ConnectorBindingRepository,
+  SharedNotebooks,
+  ShareRepository,
+} from '@memorysmithapp/svc-access/domain/ports';
 import { openShared, openSharesOf } from './shares.js';
 
 /** What the composition hands this module, for production and the in-memory wiring alike. */
@@ -40,6 +44,62 @@ export interface TimelineDependencies {
     from: string | null,
     to: string | null,
   ) => Promise<ActivityEntry[]>;
+  /** The connections of the person, which the account's lines are read from (#695). */
+  readonly connectionsOf?: (subscription: SubscriptionContext) => ConnectionsTrail;
+}
+
+/** What the Audit page reads of a person's connections (#695). */
+export type ConnectionsTrail = Pick<ConnectorBindingRepository, 'connectionsOf' | 'refusalsOf'>;
+
+/**
+ * The lines of the person's account (#695): each assistant they disconnected,
+ * and each hour in which a disconnected one was refused, with how many times.
+ * They belong to no notebook.
+ */
+export async function linesOfConnections(
+  trail: ConnectionsTrail,
+  asking: string,
+  from: Instant | null,
+  to: Instant | null,
+): Promise<TimelineLineDto[]> {
+  const [connections, refusals] = await Promise.all([
+    trail.connectionsOf(asking),
+    trail.refusalsOf(asking, from, to),
+  ]);
+  const base = {
+    notebookId: '',
+    subject: 'CONNECTION',
+    userId: asking,
+    you: true,
+    profile: null,
+    session: null,
+  };
+  return [
+    ...connections.flatMap((connection) =>
+      connection.revokedAt && within(connection.revokedAt, from, to)
+        ? [
+            {
+              ...base,
+              id: `${connection.connectionId}#disconnected`,
+              at: connection.revokedAt.toISOString(),
+              kind: 'ConnectorDisconnected',
+              subjectId: connection.connectionId,
+              agent: connection.agent.clientName,
+              detail: { connectedAt: connection.connectedAt.toISOString() },
+            },
+          ]
+        : [],
+    ),
+    ...refusals.map((each) => ({
+      ...base,
+      id: `${each.connectionId}#refused#${each.hour.toISOString()}`,
+      at: each.lastAt.toISOString(),
+      kind: 'ConnectorRefused',
+      subjectId: each.connectionId,
+      agent: each.agent.clientName,
+      detail: { count: each.count, path: each.lastPath },
+    })),
+  ];
 }
 
 const within = (at: Instant, from: Instant | null, to: Instant | null): boolean =>
@@ -203,6 +263,13 @@ export async function timelineSourcesOf(
       });
     }
   }
+  const connections = deps.connectionsOf?.(request.subscription);
+  if (connections) {
+    sources.push({
+      notebook: null,
+      lines: (from, to) => linesOfConnections(connections, asking, from, to).catch(() => []),
+    });
+  }
   for (const each of shared) {
     sources.push(
       liveSource(
@@ -226,6 +293,7 @@ export function timelineDependenciesOf(input: {
   readonly parse: (raw: string) => NotebookId | null;
   readonly trailOf: TimelineDependencies['trailOf'];
   readonly readsOf: TimelineDependencies['readsOf'];
+  readonly connectionsOf?: TimelineDependencies['connectionsOf'];
 }): TimelineDependencies {
   return {
     readable: async (request) => {
@@ -264,5 +332,6 @@ export function timelineDependenciesOf(input: {
       return listed.ok ? listed.value : [];
     },
     readsOf: input.readsOf,
+    ...(input.connectionsOf ? { connectionsOf: input.connectionsOf } : {}),
   };
 }

@@ -20,8 +20,9 @@ import {
   type AgentIdentity,
   type Result,
   type UserId,
+  ulid,
 } from '@memorysmithapp/kernel';
-import type { ConnectorBindingRepository } from '../domain/ports/index.js';
+import type { Connection, ConnectorBindingRepository } from '../domain/ports/index.js';
 import { ACCESS_LIMITS } from '../domain/values.js';
 
 /** What a session presents: the app client of its token, and the token itself. */
@@ -56,11 +57,16 @@ async function agentBehind(
   return bindings.agentOfAccessToken(credential.tokenId, now);
 }
 
-/** The proxy records the connector a token was just issued to. */
+/**
+ * The proxy records the connector a token was just issued to. A sign-in through
+ * a connector opens a connection of the person (#695): its tokens are renewed
+ * under it, and disconnecting it ends them all.
+ */
 export class BindConnector {
   constructor(private readonly bindings: ConnectorBindingRepository) {}
 
   async execute(input: {
+    user: UserId;
     tokenId: string;
     tokenExpiresAt: Instant;
     agent: AgentIdentity;
@@ -68,33 +74,55 @@ export class BindConnector {
     now?: Instant;
   }): Promise<Result<void, DomainError>> {
     const now = input.now ?? Instant.now();
+    const connectionId = ulid(now.toEpochSeconds() * 1000);
     const recorded = await this.bindings.bindAccessToken(
       input.tokenId,
       input.agent,
       input.tokenExpiresAt,
+      connectionId,
     );
     if (!recorded) return err(DomainError.conflict(ALREADY_BOUND));
 
+    await this.bindings.openConnection({
+      connectionId,
+      userId: input.user.value,
+      agent: input.agent,
+      connectedAt: now,
+      lastUsedAt: now,
+      revokedAt: null,
+    });
     if (input.refreshTokenHash) {
       await this.bindings.bindRefreshToken(
         input.refreshTokenHash,
         input.agent,
         now.plusDays(ACCESS_LIMITS.connectorRefreshTokenDays),
+        connectionId,
       );
     }
     return ok();
   }
 }
 
+/** Why a connection the person disconnected renews and reaches nothing (#695). */
+/** The reason a refusal of a disconnected connection carries: `CONNECTION_REVOKED` of the contracts. */
+const CONNECTION_REVOKED = 'CONNECTION_REVOKED';
+
+export const DISCONNECTED =
+  'The person disconnected this assistant from MemorySmith. Nothing was done. Ask them to ' +
+  'connect it again if they want it back.';
+
 /**
  * A refreshed token is bound to the connector of the refresh token that renewed
  * it. The connector is never taken from the request: presenting a refresh token
- * gets exactly the connector it was issued to, or none.
+ * gets exactly the connector it was issued to, or none. A connection the person
+ * disconnected renews nothing (#695), and a token bound before connections
+ * existed gets one on its first renewal.
  */
 export class RebindConnector {
   constructor(private readonly bindings: ConnectorBindingRepository) {}
 
   async execute(input: {
+    user: UserId;
     tokenId: string;
     tokenExpiresAt: Instant;
     refreshTokenHash: string;
@@ -102,23 +130,49 @@ export class RebindConnector {
     now?: Instant;
   }): Promise<Result<void, DomainError>> {
     const now = input.now ?? Instant.now();
-    const agent = await this.bindings.agentOfRefreshToken(input.refreshTokenHash, now);
-    if (!agent) return err(DomainError.notFound('No connector is bound to this refresh token'));
+    const binding = await this.bindings.bindingOfRefreshToken(input.refreshTokenHash, now);
+    if (!binding) return err(DomainError.notFound('No connector is bound to this refresh token'));
+    const agent = binding.agent;
+
+    const found = binding.connectionId
+      ? await this.bindings.connection(input.user.value, binding.connectionId)
+      : null;
+    if (found?.revokedAt) {
+      return err(DomainError.preconditionFailed(DISCONNECTED, { reason: CONNECTION_REVOKED }));
+    }
+    const connectionId = binding.connectionId ?? ulid(now.toEpochSeconds() * 1000);
+    if (found) {
+      await this.bindings.touchConnection(input.user.value, connectionId, now);
+    } else {
+      await this.bindings.openConnection({
+        connectionId,
+        userId: input.user.value,
+        agent,
+        connectedAt: now,
+        lastUsedAt: now,
+        revokedAt: null,
+      });
+    }
 
     const recorded = await this.bindings.bindAccessToken(
       input.tokenId,
       agent,
       input.tokenExpiresAt,
+      connectionId,
     );
     if (!recorded) return err(DomainError.conflict(ALREADY_BOUND));
 
     // With rotation, the next refresh presents the new token, so the binding
-    // follows it. Without rotation there is nothing to follow.
-    if (input.rotatedRefreshTokenHash) {
+    // follows it. Without rotation there is nothing to follow, but a binding
+    // that had no connection learns the one it now has.
+    const next =
+      input.rotatedRefreshTokenHash ?? (binding.connectionId ? null : input.refreshTokenHash);
+    if (next) {
       await this.bindings.bindRefreshToken(
-        input.rotatedRefreshTokenHash,
+        next,
         agent,
         now.plusDays(ACCESS_LIMITS.connectorRefreshTokenDays),
+        connectionId,
       );
     }
     return ok();
@@ -173,5 +227,71 @@ export class ResolveAuthorship {
     return agent
       ? ok(Authorship.byAgent(input.user, agent, now))
       : err(DomainError.preconditionFailed(UNIDENTIFIED_CONNECTOR));
+  }
+}
+
+/** The assistants connected to the person's account, newest first (#695). */
+export class ListConnections {
+  /** Null for a session with no subscription, which has no connection. */
+  constructor(private readonly bindings: ConnectorBindingRepository | null) {}
+
+  async execute(user: UserId): Promise<Connection[]> {
+    if (!this.bindings) return [];
+    return (await this.bindings.connectionsOf(user.value))
+      .filter((connection) => !connection.revokedAt)
+      .sort((left, right) => (left.connectedAt.isBefore(right.connectedAt) ? 1 : -1));
+  }
+}
+
+/**
+ * The person disconnects one of their assistants (#695): from then on the
+ * proxy renews none of its tokens and the core answers none of its requests.
+ * Only the person disconnects their own; any other connection is not found.
+ */
+export class DisconnectConnection {
+  constructor(private readonly bindings: ConnectorBindingRepository | null) {}
+
+  async execute(input: {
+    user: UserId;
+    connectionId: string;
+    now?: Instant;
+  }): Promise<Result<void, DomainError>> {
+    if (!this.bindings) return err(DomainError.notFound('Connection not found'));
+    const revoked = await this.bindings.revokeConnection(
+      input.user.value,
+      input.connectionId,
+      input.now ?? Instant.now(),
+    );
+    return revoked ? ok() : err(DomainError.notFound('Connection not found'));
+  }
+}
+
+/**
+ * Whether a request of a connector's token comes through a connection the
+ * person disconnected, recording the attempt when it does (#695). A token of
+ * any other client, and one bound before connections existed, passes.
+ */
+export class RefuseDisconnected {
+  constructor(
+    private readonly bindings: ConnectorBindingRepository,
+    private readonly connectorClientId: string,
+  ) {}
+
+  async execute(input: {
+    user: UserId;
+    credential: TokenCredential;
+    path: string;
+    now?: Instant;
+  }): Promise<DomainError | null> {
+    const now = input.now ?? Instant.now();
+    if (input.credential.clientId !== this.connectorClientId || !input.credential.tokenId) {
+      return null;
+    }
+    const binding = await this.bindings.bindingOfAccessToken(input.credential.tokenId, now);
+    if (!binding?.connectionId) return null;
+    const connection = await this.bindings.connection(input.user.value, binding.connectionId);
+    if (!connection?.revokedAt) return null;
+    await this.bindings.recordRefusal(connection, now, input.path);
+    return DomainError.preconditionFailed(DISCONNECTED, { reason: CONNECTION_REVOKED });
   }
 }

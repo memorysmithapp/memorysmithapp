@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CONNECTOR_BINDING_PATH,
+  ConnectionRevoked,
   HttpConnectorBinder,
   refreshTokenHash,
   type OutgoingRequest,
@@ -84,6 +85,28 @@ describe('the proxy records a binding through a signed request', () => {
     await expect(
       binder.bind({ accessToken: 'access.jwt', connector: CONNECTOR, refreshToken: null }),
     ).rejects.toThrow('404');
+  });
+
+  it('says the person disconnected the connection when Access refuses the renewal so (#695)', async () => {
+    const binder = new HttpConnectorBinder(
+      'https://api.example.com',
+      async (request) => request.headers,
+      (async () =>
+        new Response(
+          JSON.stringify({
+            code: 'PRECONDITION_FAILED',
+            details: { reason: 'CONNECTION_REVOKED' },
+          }),
+          { status: 412 },
+        )) as typeof fetch,
+    );
+    await expect(
+      binder.rebind({
+        accessToken: 'access.jwt',
+        refreshToken: 'refresh-1',
+        rotatedRefreshToken: null,
+      }),
+    ).rejects.toBeInstanceOf(ConnectionRevoked);
   });
 });
 

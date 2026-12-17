@@ -23,9 +23,13 @@ import {
 import { Instant, ok, type DomainError, type Result } from '@memorysmithapp/kernel';
 import type { AuditEvent } from '../../domain/index.js';
 
-/** One notebook of the timeline, and how its lines are read over a period. */
+/**
+ * One notebook of the timeline, and how its lines are read over a period. A
+ * source of no notebook holds the lines of the person's account, such as the
+ * assistants they disconnected (#695): a filter by notebook leaves it out.
+ */
 export interface TimelineSource {
-  readonly notebook: TimelineNotebookDto;
+  readonly notebook: TimelineNotebookDto | null;
   lines(from: Instant | null, to: Instant | null): Promise<TimelineLineDto[]>;
 }
 
@@ -99,7 +103,9 @@ export class GetTimeline {
     // A notebook out of reach is no filter at all: it narrows to nothing (INV-09).
     const read =
       query.notebooks.length > 0
-        ? all.filter((source) => query.notebooks.includes(source.notebook.notebookId))
+        ? all.filter(
+            (source) => source.notebook && query.notebooks.includes(source.notebook.notebookId),
+          )
         : all;
     const cursorAt = query.cursor?.split('|')[0] ?? null;
     const oldest = query.order === 'oldest';
@@ -131,7 +137,7 @@ export class GetTimeline {
       lines: page,
       next: lines.length > query.limit && last ? timelineCursorOf(last) : null,
       notebooks: all
-        .map((source) => source.notebook)
+        .flatMap((source) => (source.notebook ? [source.notebook] : []))
         .sort((left, right) => left.name.localeCompare(right.name)),
     });
   }

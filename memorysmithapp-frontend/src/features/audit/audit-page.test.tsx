@@ -64,8 +64,16 @@ const PAGE: TimelinePageDto = {
   notebooks: [{ notebookId: NOTEBOOK, name: 'Normas', deleted: false, shared: false }],
 };
 
-const api = vi.hoisted(() => ({ timeline: vi.fn() }));
-vi.mock('../../shared/api/source', () => ({ getAuditTimeline: api.timeline }));
+const api = vi.hoisted(() => ({
+  timeline: vi.fn(),
+  connections: vi.fn(),
+  disconnect: vi.fn(),
+}));
+vi.mock('../../shared/api/source', () => ({
+  getAuditTimeline: api.timeline,
+  listConnections: api.connections,
+  disconnectConnection: api.disconnect,
+}));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -275,5 +283,84 @@ describe('the Audit page', () => {
     expect(api.timeline).toHaveBeenLastCalledWith(
       `order=oldest&limit=20&after=${encodeURIComponent('2026-12-03T12:00:00.000Z|e3')}`,
     );
+  });
+
+  it('says what the account itself saw: an assistant disconnected and its attempts refused (#695)', async () => {
+    api.timeline.mockResolvedValue({
+      lines: [
+        {
+          id: 'C1#refused#2026-12-16T13:00:00.000Z',
+          at: '2026-12-16T13:20:00.000Z',
+          kind: 'ConnectorRefused',
+          notebookId: '',
+          subject: 'CONNECTION',
+          subjectId: 'C1',
+          userId: 'user-a',
+          you: true,
+          agent: 'Claude',
+          profile: null,
+          session: null,
+          detail: { count: 3, path: '/knowledge/notebooks' },
+        },
+        {
+          id: 'C1#disconnected',
+          at: '2026-12-16T12:00:00.000Z',
+          kind: 'ConnectorDisconnected',
+          notebookId: '',
+          subject: 'CONNECTION',
+          subjectId: 'C1',
+          userId: 'user-a',
+          you: true,
+          agent: 'Claude',
+          profile: null,
+          session: null,
+          detail: {},
+        },
+      ],
+      next: null,
+      notebooks: [],
+    });
+    await mount('/audit');
+    const lines = [...host.querySelectorAll('.audit-line')].map((each) => each.textContent ?? '');
+    expect(lines[0]).toContain('Your account');
+    expect(lines[0]).toContain('3 attempts refused');
+    expect(lines[0]).toContain('Claude');
+    expect(lines[1]).toContain('Assistant disconnected');
+  });
+
+  it('lists the connected assistants and disconnects one after asking (#695)', async () => {
+    api.connections.mockReset().mockResolvedValue([
+      {
+        connectionId: 'C1',
+        clientName: 'Claude',
+        clientId: 'https://claude.ai/oauth/mcp-oauth-client-metadata',
+        connectedAt: '2026-12-01T10:00:00.000Z',
+        lastUsedAt: '2026-12-16T09:00:00.000Z',
+      },
+    ]);
+    api.disconnect.mockReset().mockResolvedValue(undefined);
+    await mount('/audit');
+    const open = [...host.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Connected assistants',
+    );
+    await act(async () => open?.click());
+    for (let tries = 0; tries < 50 && !document.querySelector('.connections-item'); tries++) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+    }
+    const item = document.querySelector('.connections-item');
+    expect(item?.textContent).toContain('Claude');
+    const ask = [...(item?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent === 'Disconnect',
+    );
+    await act(async () => ask?.click());
+    expect(document.body.textContent).toContain('Disconnect Claude?');
+    expect(api.disconnect).not.toHaveBeenCalled();
+    const confirm = [...document.querySelectorAll<HTMLButtonElement>('dialog button')].find(
+      (button) => button.textContent === 'Disconnect',
+    );
+    await act(async () => confirm?.click());
+    expect(api.disconnect).toHaveBeenCalledWith('C1');
   });
 });

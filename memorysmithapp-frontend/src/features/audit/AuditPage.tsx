@@ -33,6 +33,7 @@ import {
   type AuditFilters,
   type KindGroup,
 } from './audit';
+import { ConnectionsDialog } from './ConnectionsDialog';
 
 /**
  * The Audit page (#602, RN-AUD-016 to RN-AUD-019): one timeline of what
@@ -77,10 +78,21 @@ export function AuditPage() {
     if (next > loaded && timeline.hasNextPage) void timeline.fetchNextPage();
     setPaged({ query: asked, page: next });
   };
+  // The assistants connected to the account, disconnected from here (#695).
+  const [connections, setConnections] = useState(false);
 
   return (
     <section className="page audit-page">
-      <PageHeading title={t('nav.audit')} help={{ page: 'audit', text: t('audit.help') }} />
+      <PageHeading
+        title={t('nav.audit')}
+        help={{ page: 'audit', text: t('audit.help') }}
+        action={
+          <Button variant="quiet" onClick={() => setConnections(true)}>
+            {t('connections.open')}
+          </Button>
+        }
+      />
+      <ConnectionsDialog open={connections} onClose={() => setConnections(false)} />
       <AuditFilterForm
         key={params.toString()}
         filters={filters}
@@ -168,7 +180,10 @@ function AuditLines({
               return (
                 <tr key={line.id} className="audit-line">
                   <td data-label={t('audit.columns.notebook')} className="audit-line-where">
-                    {notebook && !gone ? (
+                    {line.notebookId === '' ? (
+                      // A line of the account itself, in no notebook (#695).
+                      <span>{t('audit.account')}</span>
+                    ) : notebook && !gone ? (
                       <Link to={notebookAddress(line.notebookId)}>{notebook.name}</Link>
                     ) : (
                       <span>
@@ -181,7 +196,7 @@ function AuditLines({
                     <time dateTime={line.at}>{when.format(new Date(line.at))}</time>
                   </td>
                   <td data-label={t('audit.columns.what')} className="audit-line-what">
-                    <strong>{kindLabel(line.kind, t)}</strong>
+                    <strong>{kindLabel(line.kind, t, line.detail)}</strong>
                     {name ? (
                       <> {subject ? <Link to={subject}>{name}</Link> : <span>{name}</span>}</>
                     ) : subject && line.subject !== 'NOTEBOOK' ? (
@@ -243,8 +258,15 @@ function AuditLines({
   );
 }
 
-function kindLabel(kind: string, t: ReturnType<typeof useTranslation>['t']): string {
+function kindLabel(
+  kind: string,
+  t: ReturnType<typeof useTranslation>['t'],
+  detail: Record<string, unknown> = {},
+): string {
+  // How many attempts an hour of refusals counted (#695).
+  const count = typeof detail['count'] === 'number' ? { count: detail['count'] } : {};
   return t(`audit.kind.${kind}`, {
+    ...count,
     defaultValue: t(`model.change.${kind}`, { defaultValue: kind }),
   });
 }

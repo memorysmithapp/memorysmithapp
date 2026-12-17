@@ -330,6 +330,30 @@ export const connectorBindingRequestSchema = z.discriminatedUnion('grant', [
 export const connectorSchema = agentIdentitySchema;
 
 /**
+ * An assistant connected to the person's account (#695): one authorization of
+ * one connector, from the sign-in that created it until it is disconnected.
+ * Connecting the same assistant again is another connection.
+ */
+export const connectionSchema = z.object({
+  connectionId: z.string(),
+  /** The connector, by the name it registered with. */
+  clientName: z.string(),
+  /** The address the connector registered from, its CIMD client id. */
+  clientId: z.string(),
+  connectedAt: z.string(),
+  /** The last time it renewed its access, which it does about every hour it is used. */
+  lastUsedAt: z.string(),
+});
+
+export const connectionListSchema = z.object({ connections: z.array(connectionSchema) });
+
+/**
+ * What the core answers a request made through a connection the person
+ * disconnected: 401, so the assistant asks the person to connect again.
+ */
+export const CONNECTION_REVOKED = 'CONNECTION_REVOKED';
+
+/**
  * A share of a notebook with a person who holds another subscription
  * (RN-ACC-024 to RN-ACC-030). The notebook stays under the subscription that
  * owns it; the share is the one door through that boundary, and it opens only
@@ -461,6 +485,8 @@ export type SetSubscriptionStatusRequest = z.infer<typeof setSubscriptionStatusR
 export type ChangeSubscriptionPlanRequest = z.infer<typeof changeSubscriptionPlanRequestSchema>;
 export type ConnectorBindingRequest = z.infer<typeof connectorBindingRequestSchema>;
 export type ConnectorDto = z.infer<typeof connectorSchema>;
+export type ConnectionDto = z.infer<typeof connectionSchema>;
+export type ConnectionListDto = z.infer<typeof connectionListSchema>;
 export type UsageShareDto = z.infer<typeof usageShareSchema>;
 export type SubscriptionUsageDto = z.infer<typeof subscriptionUsageSchema>;
 export type ShareProfileDto = z.infer<typeof shareProfileSchema>;

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, upstreamAuthorize } from '../src/app.js';
 import type { AgentConfig } from '../src/config.js';
-import type { ConnectorBinder } from '../src/connector-binding.js';
+import { ConnectionRevoked, type ConnectorBinder } from '../src/connector-binding.js';
 import { McpToolAdapter } from '../src/mcp/tools.js';
 import { encodeState } from '../src/state.js';
 
@@ -585,6 +585,34 @@ describe('the connector is bound to the token it was issued (item 4 of 13.3)', (
         },
       },
     ]);
+  });
+
+  it('hands out nothing for a connection the person disconnected, and revokes its refresh tokens (#695)', async () => {
+    const binder: ConnectorBinder = {
+      bind: async () => undefined,
+      rebind: async () => {
+        throw new ConnectionRevoked();
+      },
+    };
+    const target = createApp(config, resolveStateSecret, tools, binder);
+    const fetchMock = cognitoAnswering(
+      '{"access_token":"access-2.jwt","refresh_token":"refresh-2"}',
+    );
+
+    const response = await target.request(
+      '/token',
+      tokenRequest({ grant_type: 'refresh_token', refresh_token: 'refresh-1', client_id: CLIENT }),
+    );
+
+    expect(response.status).toBe(400);
+    const answer = (await response.json()) as { error: string };
+    expect(answer.error).toBe('invalid_grant');
+    expect(JSON.stringify(answer)).not.toContain('access-2.jwt');
+    const revoked = fetchMock.mock.calls
+      .filter(([url]) => String(url).endsWith('/oauth2/revoke'))
+      .map(([, init]) => new URLSearchParams(String(init?.body ?? '')).get('token'))
+      .sort();
+    expect(revoked).toEqual(['refresh-1', 'refresh-2']);
   });
 
   it('carries the connector forward to a rotated refresh token', async () => {

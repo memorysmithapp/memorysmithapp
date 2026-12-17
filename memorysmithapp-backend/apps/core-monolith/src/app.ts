@@ -20,6 +20,7 @@ import {
   type HealthDto,
   WORK_PROFILE_HEADER,
   WORK_SESSION_HEADER,
+  CONNECTION_REVOKED,
 } from '@memorysmithapp/contracts';
 import { authenticate, type TokenVerifier } from '@memorysmithapp/svc-access/adapters/auth';
 import {
@@ -140,6 +141,14 @@ export interface AppDependencies {
    * Absent, every request is logged as the interface's.
    */
   readonly connectorClientId?: string;
+  /**
+   * Why a request made with a connector's token may not run because the person
+   * disconnected its connection, recording the attempt, or null (#695).
+   */
+  readonly refuseDisconnected?: (
+    session: AccessRequest,
+    path: string,
+  ) => Promise<DomainError | null>;
 }
 
 /** The notebook a Knowledge, Discovery or Audit path addresses, when it addresses one. */
@@ -186,6 +195,22 @@ function annotateCaller(deps: AppDependencies, session: AccessRequest): void {
     channel,
     ...(session.context ? { subscriptionId: session.context.subscriptionId.value } : {}),
   });
+}
+
+/**
+ * A request through a connection the person disconnected, answered 401 so the
+ * assistant asks the person to connect again (#695), or null when it may run.
+ */
+async function disconnectedAnswer(
+  c: Context,
+  deps: AppDependencies,
+  session: AccessRequest,
+): Promise<Response | null> {
+  if (!deps.refuseDisconnected || !isConnectorToken(deps, session)) return null;
+  const refused = await deps.refuseDisconnected(session, c.req.path);
+  if (!refused) return null;
+  c.header('WWW-Authenticate', 'Bearer error="invalid_token", error_description="disconnected"');
+  return c.json({ code: CONNECTION_REVOKED, message: refused.message }, 401);
 }
 
 /** The methods that only read; every other one may change something. */
@@ -342,6 +367,8 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
     const session = await authenticate(deps.verifier, c.req.header('authorization'));
     if (!session.ok) return fail(c, session.error);
     annotateCaller(deps, session.value);
+    const disconnected = await disconnectedAnswer(c, deps, session.value);
+    if (disconnected) return disconnected;
     // A connector's token acts on no account (#646): a write here is refused
     // whatever its session, and the platform is not there for it even when
     // its person administers it. The binding of the proxy never reaches this
@@ -372,6 +399,8 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
       const session = await authenticate(deps.verifier, c.req.header('authorization'));
       if (!session.ok) return fail(c, session.error);
       annotateCaller(deps, session.value);
+      const disconnected = await disconnectedAnswer(c, deps, session.value);
+      if (disconnected) return disconnected;
       c.set('access', session.value);
 
       const found = await deps.resolveContext(session.value);

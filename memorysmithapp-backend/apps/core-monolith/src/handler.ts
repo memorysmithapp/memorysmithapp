@@ -46,6 +46,9 @@ import {
   BindConnector,
   ConnectorOfSession,
   RebindConnector,
+  ListConnections,
+  DisconnectConnection,
+  RefuseDisconnected,
   ResolveAuthorship,
 } from '@memorysmithapp/svc-access/application/connectors';
 import {
@@ -442,6 +445,10 @@ const accessUseCases: AccessUseCases = {
       buildAccess(infra, request.context).scoped?.connectors ?? null,
       connectorClientId,
     ),
+  listConnections: (request) =>
+    new ListConnections(buildAccess(infra, request.context).scoped?.connectors ?? null),
+  disconnectConnection: (request) =>
+    new DisconnectConnection(buildAccess(infra, request.context).scoped?.connectors ?? null),
   // Knowledge, Portability and Access joined where the budget is (#197).
   subscriptionUsage: (request) => buildSubscriptionUsage(infra, request.context),
   ...shareUseCasesOf({
@@ -616,6 +623,7 @@ const timelineDependencies = timelineDependenciesOf({
     new DynamoAuditTrail(infra.db, infra.auditTable, subscription.subscriptionId),
   readsOf: (subscription, notebookId, from, to) =>
     buildDiscovery(infra, subscription).activity.readsOf(notebookId, from, to),
+  connectionsOf: (subscription) => buildConnectorBindings(infra, subscription),
 });
 
 const discoveryUseCases: DiscoveryUseCases = {
@@ -980,6 +988,14 @@ const app = createApp({
   verifier,
   // A token of the proxy's app client is an agent's, and its line says so.
   connectorClientId,
+  // A connection the person disconnected reaches nothing (#695).
+  refuseDisconnected: async (session, path) =>
+    session.context
+      ? new RefuseDisconnected(
+          buildConnectorBindings(infra, session.context),
+          connectorClientId,
+        ).execute({ user: session.context.userId, credential: session.credential, path })
+      : null,
   connectorBindings: {
     verifier,
     connectorClientId,

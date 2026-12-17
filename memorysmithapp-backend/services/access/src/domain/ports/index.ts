@@ -114,16 +114,83 @@ export interface SubscriptionOnboarding {
  */
 export interface ConnectorBindingRepository {
   /**
-   * Records the connector of an access token, once. It answers false when the
-   * token already had one, and that one stays: a token never changes connector.
+   * Records the connector of an access token, once, with the connection it
+   * belongs to. It answers false when the token already had one, and that one
+   * stays: a token never changes connector.
    */
-  bindAccessToken(tokenId: string, agent: AgentIdentity, expiresAt: Instant): Promise<boolean>;
-  /** Records, or replaces, the connector a refresh token renews. */
-  bindRefreshToken(tokenHash: string, agent: AgentIdentity, expiresAt: Instant): Promise<void>;
+  bindAccessToken(
+    tokenId: string,
+    agent: AgentIdentity,
+    expiresAt: Instant,
+    connectionId: string | null,
+  ): Promise<boolean>;
+  /** Records, or replaces, the connector and connection a refresh token renews. */
+  bindRefreshToken(
+    tokenHash: string,
+    agent: AgentIdentity,
+    expiresAt: Instant,
+    connectionId: string | null,
+  ): Promise<void>;
   /** The connector of an access token, or null when it has none or it expired. */
   agentOfAccessToken(tokenId: string, now: Instant): Promise<AgentIdentity | null>;
-  /** The connector a refresh token renews, or null when it has none or it expired. */
-  agentOfRefreshToken(tokenHash: string, now: Instant): Promise<AgentIdentity | null>;
+  /** The connector and connection of an access token, or null when it has none or it expired. */
+  bindingOfAccessToken(tokenId: string, now: Instant): Promise<ConnectorBinding | null>;
+  /** The connector and connection a refresh token renews, or null when it has none or it expired. */
+  bindingOfRefreshToken(tokenHash: string, now: Instant): Promise<ConnectorBinding | null>;
+
+  // ---- The connections of a person (#695) ----------------------------------
+
+  /** Records a connection, or records it again under the same identifier. */
+  openConnection(connection: Connection): Promise<void>;
+  /** One connection of the person, revoked or not, or null. */
+  connection(userId: string, connectionId: string): Promise<Connection | null>;
+  /** Every connection of the person still kept, revoked ones included. */
+  connectionsOf(userId: string): Promise<Connection[]>;
+  /** The connection renewed its access at this instant. */
+  touchConnection(userId: string, connectionId: string, at: Instant): Promise<void>;
+  /** Revokes a live connection of the person; false when there is none to revoke. */
+  revokeConnection(userId: string, connectionId: string, at: Instant): Promise<boolean>;
+  /** One more refused attempt of a revoked connection, counted in the hour it falls in. */
+  recordRefusal(connection: Connection, at: Instant, path: string): Promise<void>;
+  /** The hours in which the person's revoked connections were refused, over a period. */
+  refusalsOf(
+    userId: string,
+    from: Instant | null,
+    to: Instant | null,
+  ): Promise<ConnectionRefusals[]>;
+}
+
+/** What a token of the connector proxy was bound to (ADR-009). */
+export interface ConnectorBinding {
+  readonly agent: AgentIdentity;
+  /** The connection of the token; null for a token bound before connections existed. */
+  readonly connectionId: string | null;
+}
+
+/**
+ * One authorization of a connector by a person, from the sign-in that created
+ * it until the person disconnects it (#695). Its tokens are renewed under it,
+ * and a revoked connection renews none and reaches nothing.
+ */
+export interface Connection {
+  readonly connectionId: string;
+  readonly userId: string;
+  readonly agent: AgentIdentity;
+  readonly connectedAt: Instant;
+  readonly lastUsedAt: Instant;
+  readonly revokedAt: Instant | null;
+}
+
+/** The attempts a revoked connection made in one hour, refused (#695). */
+export interface ConnectionRefusals {
+  readonly connectionId: string;
+  readonly agent: AgentIdentity;
+  /** The start of the hour. */
+  readonly hour: Instant;
+  readonly count: number;
+  readonly lastAt: Instant;
+  /** The last address it tried to reach. */
+  readonly lastPath: string;
 }
 
 /** What a user is, for the session payload. Identity lives in Cognito. */

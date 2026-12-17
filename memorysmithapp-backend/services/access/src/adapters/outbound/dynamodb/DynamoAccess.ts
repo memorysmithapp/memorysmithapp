@@ -50,6 +50,8 @@ import {
   type ShareState,
 } from '../../../domain/share/Share.js';
 import {
+  ACCESS_LIMITS,
+  hourOf,
   AvatarSource,
   Email,
   RejectionReason,
@@ -59,7 +61,10 @@ import {
 import type {
   AvatarRepository,
   MemberAvatar,
+  ConnectorBinding,
   ConnectorBindingRepository,
+  Connection,
+  ConnectionRefusals,
   PlatformSubscriptionAdmin,
   PlatformSubscriptionView,
   ShareRepository,
@@ -460,16 +465,21 @@ export class DynamoConnectorBindingRepository implements ConnectorBindingReposit
     private readonly tableName: string,
   ) {}
 
+  private get pk(): string {
+    return `S#${this.sub.subscriptionId.value}`;
+  }
+
   async bindAccessToken(
     tokenId: string,
     agent: AgentIdentity,
     expiresAt: Instant,
+    connectionId: string | null,
   ): Promise<boolean> {
     try {
       await this.db.send(
         new PutCommand({
           TableName: this.tableName,
-          Item: this.item(`CONNECTOR#TOKEN#${tokenId}`, agent, expiresAt),
+          Item: this.item(`CONNECTOR#TOKEN#${tokenId}`, agent, expiresAt, connectionId),
           ConditionExpression: 'attribute_not_exists(PK)',
         }),
       );
@@ -484,47 +494,238 @@ export class DynamoConnectorBindingRepository implements ConnectorBindingReposit
     tokenHash: string,
     agent: AgentIdentity,
     expiresAt: Instant,
+    connectionId: string | null,
   ): Promise<void> {
     await this.db.send(
       new PutCommand({
         TableName: this.tableName,
-        Item: this.item(`CONNECTOR#REFRESH#${tokenHash}`, agent, expiresAt),
+        Item: this.item(`CONNECTOR#REFRESH#${tokenHash}`, agent, expiresAt, connectionId),
       }),
     );
   }
 
-  agentOfAccessToken(tokenId: string, now: Instant): Promise<AgentIdentity | null> {
+  async agentOfAccessToken(tokenId: string, now: Instant): Promise<AgentIdentity | null> {
+    return (await this.read(`CONNECTOR#TOKEN#${tokenId}`, now))?.agent ?? null;
+  }
+
+  bindingOfAccessToken(tokenId: string, now: Instant): Promise<ConnectorBinding | null> {
     return this.read(`CONNECTOR#TOKEN#${tokenId}`, now);
   }
 
-  agentOfRefreshToken(tokenHash: string, now: Instant): Promise<AgentIdentity | null> {
+  bindingOfRefreshToken(tokenHash: string, now: Instant): Promise<ConnectorBinding | null> {
     return this.read(`CONNECTOR#REFRESH#${tokenHash}`, now);
   }
 
-  private item(sk: string, agent: AgentIdentity, expiresAt: Instant): Item {
+  // ---- Connections (#695) ---------------------------------------------------
+
+  async openConnection(connection: Connection): Promise<void> {
+    await this.db.send(
+      new PutCommand({ TableName: this.tableName, Item: this.connectionItem(connection) }),
+    );
+  }
+
+  async connection(userId: string, connectionId: string): Promise<Connection | null> {
+    const response = await this.db.send(
+      new GetCommand({
+        TableName: this.tableName,
+        Key: { PK: this.pk, SK: connectionKey(userId, connectionId) },
+      }),
+    );
+    return response.Item ? connectionOf(response.Item as Item) : null;
+  }
+
+  async connectionsOf(userId: string): Promise<Connection[]> {
+    return (await this.under(`CONNECTION#${userId}#`))
+      .filter((item) => item['entity'] === 'CONNECTION')
+      .map(connectionOf);
+  }
+
+  async touchConnection(userId: string, connectionId: string, at: Instant): Promise<void> {
+    await this.db
+      .send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: { PK: this.pk, SK: connectionKey(userId, connectionId) },
+          UpdateExpression: 'SET lastUsedAt = :at, #ttl = :ttl',
+          ConditionExpression: 'attribute_exists(PK) AND attribute_not_exists(revokedAt)',
+          ExpressionAttributeNames: { '#ttl': 'ttl' },
+          ExpressionAttributeValues: {
+            ':at': at.toISOString(),
+            ':ttl': liveUntil(at).toEpochSeconds(),
+          },
+        }),
+      )
+      .catch((error: unknown) => {
+        if ((error as { name?: string })?.name === 'ConditionalCheckFailedException') return;
+        throw error;
+      });
+  }
+
+  async revokeConnection(userId: string, connectionId: string, at: Instant): Promise<boolean> {
+    try {
+      await this.db.send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: { PK: this.pk, SK: connectionKey(userId, connectionId) },
+          UpdateExpression: 'SET revokedAt = :at, #ttl = :ttl',
+          ConditionExpression: 'attribute_exists(PK) AND attribute_not_exists(revokedAt)',
+          ExpressionAttributeNames: { '#ttl': 'ttl' },
+          ExpressionAttributeValues: {
+            ':at': at.toISOString(),
+            ':ttl': keptUntil(at).toEpochSeconds(),
+          },
+        }),
+      );
+      return true;
+    } catch (error) {
+      if ((error as { name?: string })?.name === 'ConditionalCheckFailedException') return false;
+      throw error;
+    }
+  }
+
+  async recordRefusal(connection: Connection, at: Instant, path: string): Promise<void> {
+    const hour = hourOf(at);
+    await this.db.send(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: {
+          PK: this.pk,
+          SK: `${connectionKey(connection.userId, connection.connectionId)}#REFUSED#${hour.toISOString()}`,
+        },
+        UpdateExpression:
+          'ADD #count :one SET entity = :entity, connectionId = :id, clientId = :clientId, ' +
+          'clientName = :clientName, #hour = :hour, lastAt = :at, lastPath = :path, #ttl = :ttl',
+        ExpressionAttributeNames: { '#count': 'count', '#hour': 'hour', '#ttl': 'ttl' },
+        ExpressionAttributeValues: {
+          ':one': 1,
+          ':entity': 'CONNECTION_REFUSALS',
+          ':id': connection.connectionId,
+          ':clientId': connection.agent.clientId,
+          ':clientName': connection.agent.clientName,
+          ':hour': hour.toISOString(),
+          ':at': at.toISOString(),
+          ':path': path.slice(0, 200),
+          ':ttl': keptUntil(hour).toEpochSeconds(),
+        },
+      }),
+    );
+  }
+
+  async refusalsOf(
+    userId: string,
+    from: Instant | null,
+    to: Instant | null,
+  ): Promise<ConnectionRefusals[]> {
+    return (await this.under(`CONNECTION#${userId}#`))
+      .filter((item) => item['entity'] === 'CONNECTION_REFUSALS')
+      .map((item): ConnectionRefusals => ({
+        connectionId: String(item['connectionId']),
+        agent: need(AgentIdentity.create(String(item['clientId']), String(item['clientName']))),
+        hour: need(Instant.fromISO(String(item['hour']))),
+        count: Number(item['count'] ?? 0),
+        lastAt: need(Instant.fromISO(String(item['lastAt']))),
+        lastPath: String(item['lastPath'] ?? ''),
+      }))
+      .filter(
+        (refusals) =>
+          (!from || !refusals.lastAt.isBefore(from)) && (!to || refusals.lastAt.isAtOrBefore(to)),
+      );
+  }
+
+  private async under(prefix: string): Promise<Item[]> {
+    const items: Item[] = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const page = await this.db.send(
+        new QueryCommand({
+          TableName: this.tableName,
+          KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+          ExpressionAttributeValues: { ':pk': this.pk, ':prefix': prefix },
+          ExclusiveStartKey: start,
+        }),
+      );
+      items.push(...((page.Items ?? []) as Item[]));
+      start = page.LastEvaluatedKey;
+    } while (start);
+    return items;
+  }
+
+  private connectionItem(connection: Connection): Item {
     return {
-      PK: `S#${this.sub.subscriptionId.value}`,
+      PK: this.pk,
+      SK: connectionKey(connection.userId, connection.connectionId),
+      entity: 'CONNECTION',
+      connectionId: connection.connectionId,
+      userId: connection.userId,
+      clientId: connection.agent.clientId,
+      clientName: connection.agent.clientName,
+      connectedAt: connection.connectedAt.toISOString(),
+      lastUsedAt: connection.lastUsedAt.toISOString(),
+      ...(connection.revokedAt ? { revokedAt: connection.revokedAt.toISOString() } : {}),
+      ttl: (connection.revokedAt
+        ? keptUntil(connection.revokedAt)
+        : liveUntil(connection.lastUsedAt)
+      ).toEpochSeconds(),
+    };
+  }
+
+  private item(
+    sk: string,
+    agent: AgentIdentity,
+    expiresAt: Instant,
+    connectionId: string | null,
+  ): Item {
+    return {
+      PK: this.pk,
       SK: sk,
       entity: 'CONNECTOR_BINDING',
       clientId: agent.clientId,
       clientName: agent.clientName,
+      ...(connectionId ? { connectionId } : {}),
       expiresAt: expiresAt.toISOString(),
       ttl: expiresAt.toEpochSeconds(),
     };
   }
 
-  private async read(sk: string, now: Instant): Promise<AgentIdentity | null> {
+  private async read(sk: string, now: Instant): Promise<ConnectorBinding | null> {
     const response = await this.db.send(
-      new GetCommand({
-        TableName: this.tableName,
-        Key: { PK: `S#${this.sub.subscriptionId.value}`, SK: sk },
-      }),
+      new GetCommand({ TableName: this.tableName, Key: { PK: this.pk, SK: sk } }),
     );
     const item = response.Item as Item | undefined;
     if (!item) return null;
     if (need(Instant.fromISO(String(item['expiresAt']))).isAtOrBefore(now)) return null;
-    return need(AgentIdentity.create(String(item['clientId']), String(item['clientName'])));
+    return {
+      agent: need(AgentIdentity.create(String(item['clientId']), String(item['clientName']))),
+      connectionId: typeof item['connectionId'] === 'string' ? item['connectionId'] : null,
+    };
   }
+}
+
+/** The key of a person's connection, under the subscription of its tokens (INV-01). */
+function connectionKey(userId: string, connectionId: string): string {
+  return `CONNECTION#${userId}#${connectionId}`;
+}
+
+/** A live connection is kept as long as the refresh token it renewed last. */
+function liveUntil(lastUsedAt: Instant): Instant {
+  return lastUsedAt.plusDays(ACCESS_LIMITS.connectorRefreshTokenDays);
+}
+
+/** A revoked connection, and its refusals, are kept for the Audit page (RN-AUD-018). */
+function keptUntil(at: Instant): Instant {
+  return at.plusDays(ACCESS_LIMITS.connectionTrailDays);
+}
+
+function connectionOf(item: Item): Connection {
+  return {
+    connectionId: String(item['connectionId']),
+    userId: String(item['userId']),
+    agent: need(AgentIdentity.create(String(item['clientId']), String(item['clientName']))),
+    connectedAt: need(Instant.fromISO(String(item['connectedAt']))),
+    lastUsedAt: need(Instant.fromISO(String(item['lastUsedAt']))),
+    revokedAt:
+      typeof item['revokedAt'] === 'string' ? need(Instant.fromISO(item['revokedAt'])) : null,
+  };
 }
 
 /**

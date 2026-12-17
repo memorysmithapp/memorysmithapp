@@ -2042,7 +2042,8 @@
       "dashboards": "Painéis",
       "sessions": "Sessões de trabalho",
       "reads": "Leituras de agentes",
-      "searches": "Buscas de agentes"
+      "searches": "Buscas de agentes",
+      "connections": "Assistentes conectados"
     },
     "kind": {
       "NotebookDeleted": "Caderno excluído",
@@ -2066,7 +2067,26 @@
       "WorkIntentAdded": "Intenção declarada",
       "WorkSessionFinished": "Sessão de trabalho encerrada",
       "AgentRead": "Leitura de um agente",
-      "AgentSearch": "Busca de um agente"
-    }
+      "AgentSearch": "Busca de um agente",
+      "ConnectorDisconnected": "Assistente desconectado",
+      "ConnectorRefused_one": "{{count}} tentativa recusada",
+      "ConnectorRefused_other": "{{count}} tentativas recusadas",
+      "ConnectorRefused": "Tentativas recusadas"
+    },
+    "account": "Sua conta"
+  },
+  "connections": {
+    "open": "Assistentes conectados",
+    "title": "Assistentes conectados",
+    "intro": "Os assistentes de IA que você conectou ao MemorySmith. Desconecte um e ele não alcança mais nada; as tentativas dele depois disso aparecem aqui, na Auditoria.",
+    "loading": "Carregando…",
+    "none": "Nenhum assistente está conectado à sua conta.",
+    "failed": "Não foi possível ler ou alterar os assistentes. Tente de novo.",
+    "connectedAt": "Conectado em {{date}}",
+    "lastUsedAt": "usado por último em {{date}}",
+    "disconnect": "Desconectar",
+    "keep": "Manter",
+    "confirmTitle": "Desconectar {{name}}?",
+    "confirm": "{{name}} deixa de alcançar seus cadernos na hora, inclusive para ler. Para usar de novo, conecte-o outra vez pelo assistente."
   }
 }

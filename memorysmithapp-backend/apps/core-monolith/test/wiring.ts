@@ -83,6 +83,9 @@ import {
   ConnectorOfSession,
   RebindConnector,
   ResolveAuthorship,
+  ListConnections,
+  DisconnectConnection,
+  RefuseDisconnected,
 } from '@memorysmithapp/svc-access/application/connectors';
 import {
   InMemoryContentSlotRepository,
@@ -582,6 +585,9 @@ export function buildTestApp(
     },
     connectorOfSession: (request) =>
       new ConnectorOfSession(scopedAccess(request)?.connectors ?? null, CONNECTOR_CLIENT_ID),
+    listConnections: (request) => new ListConnections(scopedAccess(request)?.connectors ?? null),
+    disconnectConnection: (request) =>
+      new DisconnectConnection(scopedAccess(request)?.connectors ?? null),
     /**
      * What fills the space (#197). The counters are what the relay would have
      * made of every event this subscription recorded — the same arithmetic,
@@ -1226,6 +1232,13 @@ export function buildTestApp(
     deployment,
     verifier,
     connectorClientId: CONNECTOR_CLIENT_ID,
+    refuseDisconnected: async (session, path) =>
+      session.context
+        ? new RefuseDisconnected(
+            new InMemoryConnectorBindingRepository(session.context, accessDb),
+            CONNECTOR_CLIENT_ID,
+          ).execute({ user: session.context.userId, credential: session.credential, path })
+        : null,
     connectorBindings: {
       verifier,
       connectorClientId: CONNECTOR_CLIENT_ID,
@@ -1296,6 +1309,8 @@ export function buildTestApp(
           trailOf: () => auditTrail,
           readsOf: (_subscription, notebookId, from, to) =>
             discovery.activity.readsOf(notebookId, from, to),
+          connectionsOf: (subscription) =>
+            new InMemoryConnectorBindingRepository(subscription, accessDb),
         }),
       ),
     accessUseCases,

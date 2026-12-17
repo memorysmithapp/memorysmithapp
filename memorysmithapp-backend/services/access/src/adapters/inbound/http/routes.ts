@@ -41,6 +41,8 @@ import type {
   BindConnector,
   ConnectorOfSession,
   RebindConnector,
+  ListConnections,
+  DisconnectConnection,
   TokenCredential,
 } from '../../../application/connectors.js';
 import type {
@@ -122,6 +124,9 @@ export interface AccessUseCases {
   readonly removeMember: (request: AccessRequest) => RemoveMember;
   readonly transferOwnership: (request: AccessRequest) => TransferOwnership;
   readonly connectorOfSession: (request: AccessRequest) => ConnectorOfSession;
+  /** The assistants connected to the person's account, and disconnecting one (#695). */
+  readonly listConnections: (request: AccessRequest) => ListConnections;
+  readonly disconnectConnection: (request: AccessRequest) => DisconnectConnection;
   readonly subscriptionUsage: (request: AccessRequest) => SubscriptionUsageQuery;
   // Sharing a notebook with a person of another subscription (RN-ACC-024 to RN-ACC-030).
   readonly shareNotebook: (request: AccessRequest) => ShareNotebook;
@@ -376,6 +381,40 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
     const request = c.get('access');
     const found = await useCases.connectorOfSession(request).execute(request.credential);
     return respond(c, found.ok ? { ok: true as const, value: found.value.toJSON() } : found);
+  });
+
+  /**
+   * The assistants connected to the person's account (#695): each one
+   * authorization of a connector, newest first. Only the person's own.
+   */
+  app.get('/connections', async (c) => {
+    const request = c.get('access');
+    const connections = await useCases.listConnections(request).execute(request.profile.userId);
+    return c.json({
+      connections: connections.map((connection) => ({
+        connectionId: connection.connectionId,
+        clientName: connection.agent.clientName,
+        clientId: connection.agent.clientId,
+        connectedAt: connection.connectedAt.toISOString(),
+        lastUsedAt: connection.lastUsedAt.toISOString(),
+      })),
+    });
+  });
+
+  /**
+   * Disconnects one of the person's assistants (#695). An assistant never
+   * reaches it: a connector's token writes nothing under /access.
+   */
+  app.delete('/connections/:id', async (c) => {
+    const request = c.get('access');
+    return respond(
+      c,
+      await useCases.disconnectConnection(request).execute({
+        user: request.profile.userId,
+        connectionId: c.req.param('id'),
+      }),
+      204,
+    );
   });
 
   // ---- Onboarding ----------------------------------------------------------
@@ -848,6 +887,7 @@ export function createConnectorBindingRoutes(deps: ConnectorBindingDependencies)
       return respond(
         c,
         await deps.bindConnector(context.value).execute({
+          user: context.value.userId,
           tokenId: token.jti,
           tokenExpiresAt: expiresAt.value,
           agent: agent.value,
@@ -860,6 +900,7 @@ export function createConnectorBindingRoutes(deps: ConnectorBindingDependencies)
     return respond(
       c,
       await deps.rebindConnector(context.value).execute({
+        user: context.value.userId,
         tokenId: token.jti,
         tokenExpiresAt: expiresAt.value,
         refreshTokenHash: binding.refreshTokenHash,

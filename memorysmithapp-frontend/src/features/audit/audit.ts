@@ -79,6 +79,8 @@ export const KIND_GROUPS = {
   sessions: ['WorkSessionStarted', 'WorkIntentAdded', 'WorkSessionFinished'],
   reads: ['AgentRead'],
   searches: ['AgentSearch'],
+  // The assistants the person disconnected, and what they tried after (#695).
+  connections: ['ConnectorDisconnected', 'ConnectorRefused'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type KindGroup = keyof typeof KIND_GROUPS;

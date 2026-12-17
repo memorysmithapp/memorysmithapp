@@ -1,4 +1,5 @@
 [
+  "DELETE /access/connections/:id",
   "DELETE /access/members/:user",
   "DELETE /access/notebooks/:v/shares/:user",
   "DELETE /access/shared/:v",
@@ -14,6 +15,7 @@
   "DELETE /knowledge/notebooks/:v/tables/:t",
   "DELETE /portability/models/:v/publication",
   "DELETE /portability/transfers/:t",
+  "GET /access/connections",
   "GET /access/connector",
   "GET /access/members",
   "GET /access/notebooks/:v/shares",
