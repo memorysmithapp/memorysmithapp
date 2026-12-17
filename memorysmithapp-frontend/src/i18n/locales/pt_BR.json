@@ -1094,7 +1094,8 @@
       },
       "model": {
         "term": "Modelo de caderno",
-        "definition": "Um caderno declarado como modelo cria outros a partir dele, como está, com os parâmetros preenchidos. O histórico lista cada mudança, e ele pode ser publicado na comunidade; para guardar um estado dele, exporte o caderno. Os Modelos, no menu do topo, listam todos e criam um novo."
+        "definition": "Um caderno declarado como modelo cria outros a partir dele, como está, com os parâmetros preenchidos. O histórico lista cada mudança, e ele pode ser publicado na comunidade; para guardar um estado dele, exporte o caderno. Os Modelos, no menu do topo, listam todos e criam um novo.",
+        "definitionNoCommunity": "Um caderno declarado como modelo cria outros a partir dele, como está, com os parâmetros preenchidos. O histórico lista cada mudança; para guardar um estado dele, exporte o caderno. Os Modelos, no menu do topo, listam todos e criam um novo."
       },
       "sessions": {
         "term": "Sessões de trabalho",
@@ -1106,7 +1107,8 @@
       },
       "search": {
         "term": "Busca",
-        "definition": "A pesquisa no topo de toda página, ou Ctrl K, encontra cadernos, modelos e modelos da comunidade pelo nome; dentro de um caderno ela busca também nas notas dele, primeiro, pelo que dizem e pelas propriedades que declaram."
+        "definition": "A pesquisa no topo de toda página, ou Ctrl K, encontra cadernos, modelos e modelos da comunidade pelo nome; dentro de um caderno ela busca também nas notas dele, primeiro, pelo que dizem e pelas propriedades que declaram.",
+        "definitionNoCommunity": "A pesquisa no topo de toda página, ou Ctrl K, encontra cadernos e modelos pelo nome; dentro de um caderno ela busca também nas notas dele, primeiro, pelo que dizem e pelas propriedades que declaram."
       },
       "sharing": {
         "term": "Compartilhamento",
@@ -1139,6 +1141,14 @@
         "three": "Em <b>Nome</b>, escreva <b>MemorySmith.app</b>; em <b>Conexão</b>, deixe <b>URL do servidor</b> e cole o endereço acima; deixe <b>Autenticação</b> em <b>OAuth</b>.",
         "four": "Marque <b>Entendo e quero continuar</b> e clique em <b>Criar como plugin</b>; o aviso é o mesmo para qualquer servidor fora do catálogo. Entre com esta mesma conta e autorize.",
         "five": "Numa conversa, clique no <b>+</b>, escolha <b>MemorySmith.app</b> entre os plugins e peça seus cadernos."
+      },
+      "gemini": {
+        "heading": "No Gemini",
+        "one": "No menu lateral, clique em <b>Personalizar</b>, abra <b>Conectores</b> e clique em <b>+ Personalizado</b>.",
+        "two": "Em <b>URL do servidor MCP</b>, cole o endereço acima e clique em <b>Avançar</b>; deixe as <b>Configurações avançadas</b> em branco.",
+        "three": "Marque <b>Entendo e aceito os riscos de segurança e privacidade</b> e clique em <b>Conectar</b>; na janela do Google que vincula a sua conta à conta Memorysmith, clique em <b>Concordar e continuar</b>.",
+        "four": "O Gemini abre a tela de login do MemorySmith; entre com esta mesma conta e autorize. De volta ao Gemini, em <b>Salvar app personalizado</b>, clique em <b>Conectar</b>: o MemorySmith aparece em <b>Apps personalizados</b>, no fim da página de Conectores.",
+        "five": "Numa conversa, digite <b>@</b>, escolha o MemorySmith e peça seus cadernos."
       },
       "grok": {
         "heading": "No Grok",
@@ -1373,6 +1383,7 @@
       "increasePending": "Continua {{profile}} até a pessoa aceitar o aumento.",
       "changeExplained": "Reduzir o acesso vale na hora. Aumentá-lo espera a pessoa aceitar de novo.",
       "licence": "Este caderno é um Modelo de caderno. Quem o receber pode reutilizá-lo e republicá-lo livremente, inclusive na comunidade: toda distribuição de um modelo é sob CC0 1.0.",
+      "licenceNoCommunity": "Este caderno é um Modelo de caderno. Quem o receber pode reutilizá-lo e republicá-lo livremente: toda distribuição de um modelo é sob CC0 1.0.",
       "acceptLicence": "Aceito que este modelo seja distribuído sob CC0 1.0"
     },
     "state": {
@@ -1676,6 +1687,8 @@
       "NotebookRenamed": "Caderno renomeado",
       "NotebookStyled": "Estilo do caderno definido",
       "NotebookTagged": "Tags do caderno definidas",
+      "ModelPublished": "Modelo publicado na comunidade",
+      "ModelWithdrawn": "Modelo retirado da comunidade",
       "GuidanceUpdated": "Orientação escrita",
       "GuidanceDeleted": "Orientação excluída",
       "AgentProfileUpdated": "Perfil de agente escrito",
@@ -1764,6 +1777,7 @@
   "globalSearch": {
     "clear": "Limpar a pesquisa",
     "placeholder": "Encontre cadernos, modelos e modelos da comunidade…",
+    "placeholderOwn": "Encontre cadernos e modelos…",
     "groups": {
       "notes": "Em {{notebook}}",
       "notebooks": "Cadernos",
@@ -1772,7 +1786,8 @@
     },
     "nothing": "Nada com esse nome.",
     "typeMore": "Digite para encontrar um caderno, um modelo ou um modelo da comunidade.",
-    "placeholderNotebook": "Pesquisar neste caderno, em cadernos, modelos e na comunidade…"
+    "placeholderNotebook": "Pesquisar neste caderno, em cadernos, modelos e na comunidade…",
+    "placeholderNotebookOwn": "Pesquisar neste caderno, em cadernos e modelos…"
   },
   "overview": {
     "title": "Visão geral",
@@ -2027,7 +2042,8 @@
       "dashboards": "Painéis",
       "sessions": "Sessões de trabalho",
       "reads": "Leituras de agentes",
-      "searches": "Buscas de agentes"
+      "searches": "Buscas de agentes",
+      "connections": "Assistentes conectados"
     },
     "kind": {
       "NotebookDeleted": "Caderno excluído",
@@ -2051,7 +2067,26 @@
       "WorkIntentAdded": "Intenção declarada",
       "WorkSessionFinished": "Sessão de trabalho encerrada",
       "AgentRead": "Leitura de um agente",
-      "AgentSearch": "Busca de um agente"
-    }
+      "AgentSearch": "Busca de um agente",
+      "ConnectorDisconnected": "Assistente desconectado",
+      "ConnectorRefused_one": "{{count}} tentativa recusada",
+      "ConnectorRefused_other": "{{count}} tentativas recusadas",
+      "ConnectorRefused": "Tentativas recusadas"
+    },
+    "account": "Sua conta"
+  },
+  "connections": {
+    "open": "Assistentes conectados",
+    "title": "Assistentes conectados",
+    "intro": "Os assistentes de IA que você conectou ao MemorySmith. Desconecte um e ele não alcança mais nada; as tentativas dele depois disso aparecem aqui, na Auditoria.",
+    "loading": "Carregando…",
+    "none": "Nenhum assistente está conectado à sua conta.",
+    "failed": "Não foi possível ler ou alterar os assistentes. Tente de novo.",
+    "connectedAt": "Conectado em {{date}}",
+    "lastUsedAt": "usado por último em {{date}}",
+    "disconnect": "Desconectar",
+    "keep": "Manter",
+    "confirmTitle": "Desconectar {{name}}?",
+    "confirm": "{{name}} deixa de alcançar seus cadernos na hora, inclusive para ler. Para usar de novo, conecte-o outra vez pelo assistente."
   }
 }

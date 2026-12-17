@@ -90,8 +90,44 @@ describe('the variables of an installation', () => {
     expect(installed().repositoryHost).toBe('none');
   });
 
-  it('asks production for who the budgets notify', () => {
+  it('asks production for who the budget of its account notifies', () => {
     expect(() => installed(VARIABLES, { environment: 'production' })).toThrow('ALARM_EMAIL');
+  });
+
+  it('takes SIGN_IN=password as no provider on purpose, and only with none declared', () => {
+    expect(installed({ ...VARIABLES, SIGN_IN: 'password' }).identityProvider).toBeUndefined();
+    expect(() =>
+      installed({
+        ...VARIABLES,
+        SIGN_IN: 'password',
+        IDP_NAME: 'Acme',
+        IDP_ISSUER: 'https://sso.acme.example/realms/acme',
+        IDP_CLIENT_ID: 'memorysmith',
+      }),
+    ).toThrow('SIGN_IN');
+    expect(() => installed({ ...VARIABLES, SIGN_IN: 'idp' })).toThrow('no identity provider');
+  });
+
+  it('keeps no community unless COMMUNITY says on', () => {
+    expect(installed().community).toBe(false);
+    expect(installed({ ...VARIABLES, COMMUNITY: 'off' }).community).toBe(false);
+    expect(installed({ ...VARIABLES, COMMUNITY: 'on' }).community).toBe(true);
+    expect(() => installed({ ...VARIABLES, COMMUNITY: 'yes' })).toThrow('COMMUNITY');
+  });
+
+  it('holds the budget of the account wherever ALARM_EMAIL names somebody, at BUDGET or the default (#682)', () => {
+    const address = { ALARM_EMAIL: 'ops@acme.example' };
+    expect(installed({ ...VARIABLES, ...address }, { environment: 'production' }).budget).toEqual({
+      limit: 3,
+      address: 'ops@acme.example',
+    });
+    expect(installed({ ...VARIABLES, ...address, BUDGET: '40' }).budget).toEqual({
+      limit: 40,
+      address: 'ops@acme.example',
+    });
+    expect(installed({ ...VARIABLES, ...address, BUDGET: '0' }).budget).toBeUndefined();
+    expect(installed().budget).toBeUndefined();
+    expect(() => installed({ ...VARIABLES, ...address, BUDGET: 'forty' })).toThrow('BUDGET');
   });
 
   it('reads a delegation written flat, and refuses one that is not', () => {
@@ -167,6 +203,25 @@ describe('the variables of an installation', () => {
     const named = [...source.matchAll(/(?:value|required)\('([A-Z_]+)'\)/g)].map((m) => m[1]);
     expect(named.length).toBeGreaterThan(5);
     for (const name of named) expect(example).toContain(`${name}`);
+  });
+
+  it('has every variable it reads handed to deliver by both workflows of a fork, and the two secrets (#690)', () => {
+    const source = readFileSync(new URL('../installation/index.ts', import.meta.url), 'utf8');
+    const named = [...source.matchAll(/(?:value|required)\('([A-Z_]+)'\)/g)].map((m) => m[1] ?? '');
+    // Where GitLab signs its tokens is the fork's own pipeline on GitLab, never these workflows.
+    const handed = [...new Set(named)].filter((name) => name !== 'GITLAB_ISSUER');
+    expect(handed.length).toBeGreaterThan(20);
+    for (const workflow of ['staging', 'production']) {
+      const text = readFileSync(
+        new URL(`../../.github/workflows/${workflow}.yml`, import.meta.url),
+        'utf8',
+      );
+      const missing = handed.filter((name) => !text.includes(`${name}: \${{ vars.${name}`));
+      expect(missing, `${workflow}.yml`).toEqual([]);
+      for (const secret of ['IDP_CLIENT_SECRET', 'SMTP_PASSWORD']) {
+        expect(text, `${workflow}.yml`).toContain(`${secret}: \${{ secrets.${secret} }}`);
+      }
+    }
   });
 });
 
@@ -398,6 +453,28 @@ describe("the organization's identity provider (#395)", () => {
       expect(client.Properties.SupportedIdentityProviders).toEqual(['Acme']);
     }
     expect(only.identity.directProvider).toBe('Acme');
+  });
+
+  it('keeps no password flow in the clients when the provider is the only way in', () => {
+    const flows = (template: Template) =>
+      (
+        Object.values(template.findResources('AWS::Cognito::UserPoolClient')) as Array<{
+          Properties: { ClientName: string; ExplicitAuthFlows: string[] };
+        }>
+      ).map((client) => [client.Properties.ClientName, client.Properties.ExplicitAuthFlows]);
+
+    expect(flows(identityOf(PROVIDER).template)).toEqual([
+      ['cimd-proxy', ['ALLOW_USER_SRP_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH']],
+      [
+        'memorysmith-web',
+        ['ALLOW_ADMIN_USER_PASSWORD_AUTH', 'ALLOW_USER_SRP_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH'],
+      ],
+    ]);
+    // The administrator still signs in through the admin API, which needs IAM.
+    expect(flows(identityOf({ ...PROVIDER, SIGN_IN: 'idp' }).template)).toEqual([
+      ['cimd-proxy', ['ALLOW_REFRESH_TOKEN_AUTH']],
+      ['memorysmith-web', ['ALLOW_ADMIN_USER_PASSWORD_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH']],
+    ]);
   });
 
   it('links each first sign-in through a trigger told what the installation chose', () => {
@@ -686,6 +763,33 @@ describe('what install-account decides', () => {
     expect(steps).toContain('IDP_ISSUER');
     expect(steps).toContain('SMTP_HOST');
     expect(steps).toContain('the secrets IDP_CLIENT_SECRET, SMTP_PASSWORD');
+  });
+
+  it('names the choices of an installation beyond the defaults, so its pipeline delivers them (#690)', () => {
+    const named = (variables: Record<string, string>): string =>
+      humanSteps(
+        installed({
+          ...VARIABLES,
+          REPOSITORY_HOST: 'github',
+          REPOSITORY: 'acme/memorysmith',
+          ...variables,
+        }),
+        null,
+      ).join('\n');
+    const plain = named({});
+    for (const name of ['COMMUNITY', 'IDP_QUOTA', 'IDP_TRUST_EMAIL', 'MAIL_SUBNET_IDS']) {
+      expect(plain).not.toContain(name);
+    }
+    expect(named({ COMMUNITY: 'on' })).toContain('COMMUNITY');
+    const provider = named({
+      IDP_NAME: 'Acme',
+      IDP_ISSUER: 'https://sso.acme.example/realms/acme',
+      IDP_CLIENT_ID: 'memorysmith',
+      IDP_EMAIL_CLAIM: 'preferred_username',
+      IDP_TRUST_EMAIL: 'true',
+    });
+    expect(provider).toContain('IDP_EMAIL_CLAIM');
+    expect(provider).toContain('IDP_TRUST_EMAIL');
   });
 
   it('says SENDER_ADDRESS is ignored only where nothing reads it (#559)', () => {

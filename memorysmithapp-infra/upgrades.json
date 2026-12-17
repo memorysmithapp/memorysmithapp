@@ -8,6 +8,27 @@
           "reason": "the delivery role of a fork may now follow the rebuild of the link graph it starts, so the Production maintenance workflow runs on an installation."
         }
       ]
+    },
+    "0.30.0": {
+      "steps": [
+        {
+          "kind": "variable",
+          "when": "before",
+          "name": "COMMUNITY",
+          "reason": "an installation now keeps no community catalog unless COMMUNITY is on. Before delivering, an installation sets COMMUNITY=on if its people publish notebook models there or create notebooks from them, or COMMUNITY=off to close the catalog; a delivery that would close the catalog with COMMUNITY unset is refused. What was published stays stored, and comes back once it is on."
+        },
+        {
+          "kind": "variable",
+          "when": "after",
+          "name": "BUDGET",
+          "reason": "the account of each environment now holds one budget of its own, at US$ 3 a month in production and 10 in staging unless BUDGET names another limit, in place of the two budgets production declared; set it to what the account costs, or 0 in a staging that shares the account of its production. Staging holds its budget only when it is delivered with an ALARM_EMAIL."
+        },
+        {
+          "kind": "action",
+          "when": "after",
+          "reason": "an installation whose provider is Microsoft Entra ID now asks Microsoft Graph, on every renewal of a session, whether the person is still enabled there. For a person disabled or removed in Entra ID to lose MemorySmith within an hour, the organization grants its app the application permission User.Read.All with admin consent; install-account --check says whether it is granted. Until then nothing changes, and nobody is refused."
+        }
+      ]
     }
   }
 }

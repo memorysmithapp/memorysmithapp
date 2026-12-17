@@ -1,3 +1,4 @@
+/// <reference types="node" />
 /**
  * The order control of a folder (#273): what it does is said behind an (i),
  * whose text is in the page while closed so the control can name it as its

@@ -43,6 +43,7 @@ function accountOf(username: string, attributes: AttributeType[] | undefined): P
     username,
     name: attribute(attributes, 'name')?.trim() || null,
     linkedProviders: linkedProvidersOf(attribute(attributes, 'identities')),
+    emailVerified: attribute(attributes, 'email_verified') === 'true',
   };
 }
 

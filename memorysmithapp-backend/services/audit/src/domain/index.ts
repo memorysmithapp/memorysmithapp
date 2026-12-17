@@ -40,6 +40,12 @@ export class AuditEvent {
      * trail can always answer where a line came from.
      */
     readonly importedBy: string | null = null,
+    /**
+     * The id the entry had in the archive it came from. An imported entry gets
+     * an id of its own, so a notebook exported and imported again never shares
+     * an id with the one it came from (#698).
+     */
+    readonly importedEventId: string | null = null,
   ) {}
 
   static create(input: {
@@ -53,6 +59,7 @@ export class AuditEvent {
     contentRef: ContentRef | null;
     payload: Record<string, unknown>;
     importedBy?: string | null;
+    importedEventId?: string | null;
   }): Result<AuditEvent, DomainError> {
     if (!input.subjectId) {
       return err(DomainError.validation('An audit event needs a subject'));
@@ -69,6 +76,7 @@ export class AuditEvent {
         input.contentRef,
         input.payload,
         input.importedBy ?? null,
+        input.importedEventId ?? null,
       ),
     );
   }

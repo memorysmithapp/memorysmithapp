@@ -20,6 +20,7 @@ import {
   type HealthDto,
   WORK_PROFILE_HEADER,
   WORK_SESSION_HEADER,
+  CONNECTION_REVOKED,
 } from '@memorysmithapp/contracts';
 import { authenticate, type TokenVerifier } from '@memorysmithapp/svc-access/adapters/auth';
 import {
@@ -59,6 +60,7 @@ import {
 import { annotate, type Channel, webClientOf } from '@memorysmithapp/observability';
 import { operationErrorHandler, operationLog } from '@memorysmithapp/observability/hono';
 import { connectorRouteOf, targetsOf, WRITE_METHODS } from './work-gate.js';
+import { isCommunityPath } from './catalog.js';
 
 export interface AppDependencies {
   /** The environment, the version and the commit this function was deployed as (23.3). */
@@ -75,6 +77,12 @@ export interface AppDependencies {
    * production by a handler of its own.
    */
   readonly publicCatalog: PublicCatalogUseCases;
+  /**
+   * Whether this installation keeps a community catalog. Off, every path of the
+   * community answers 404 before it reaches a route, whoever asks; absent, it
+   * is on.
+   */
+  readonly community?: boolean;
   /** The display name of an account, which the catalog shows of an author (#357). */
   readonly nameOf: (email: string) => Promise<string | null>;
   /** Stage 1 of authorization, for the routes that need a notebook decision. */
@@ -133,6 +141,14 @@ export interface AppDependencies {
    * Absent, every request is logged as the interface's.
    */
   readonly connectorClientId?: string;
+  /**
+   * Why a request made with a connector's token may not run because the person
+   * disconnected its connection, recording the attempt, or null (#695).
+   */
+  readonly refuseDisconnected?: (
+    session: AccessRequest,
+    path: string,
+  ) => Promise<DomainError | null>;
 }
 
 /** The notebook a Knowledge, Discovery or Audit path addresses, when it addresses one. */
@@ -179,6 +195,22 @@ function annotateCaller(deps: AppDependencies, session: AccessRequest): void {
     channel,
     ...(session.context ? { subscriptionId: session.context.subscriptionId.value } : {}),
   });
+}
+
+/**
+ * A request through a connection the person disconnected, answered 401 so the
+ * assistant asks the person to connect again (#695), or null when it may run.
+ */
+async function disconnectedAnswer(
+  c: Context,
+  deps: AppDependencies,
+  session: AccessRequest,
+): Promise<Response | null> {
+  if (!deps.refuseDisconnected || !isConnectorToken(deps, session)) return null;
+  const refused = await deps.refuseDisconnected(session, c.req.path);
+  if (!refused) return null;
+  c.header('WWW-Authenticate', 'Bearer error="invalid_token", error_description="disconnected"');
+  return c.json({ code: CONNECTION_REVOKED, message: refused.message }, 401);
 }
 
 /** The methods that only read; every other one may change something. */
@@ -322,12 +354,21 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
    * permissions limited to the catalog; here they answer the same, for the
    * suite and a workstation.
    */
-  app.route('/public/catalog', createPublicCatalogRoutes(deps.publicCatalog));
+  if (deps.community === false) {
+    app.use('*', async (c, next) => {
+      if (isCommunityPath(c.req.path)) return fail(c, DomainError.notFound('Not found'));
+      await next();
+    });
+  } else {
+    app.route('/public/catalog', createPublicCatalogRoutes(deps.publicCatalog));
+  }
 
   app.use('/access/*', async (c: Context<{ Variables: Variables }>, next: Next) => {
     const session = await authenticate(deps.verifier, c.req.header('authorization'));
     if (!session.ok) return fail(c, session.error);
     annotateCaller(deps, session.value);
+    const disconnected = await disconnectedAnswer(c, deps, session.value);
+    if (disconnected) return disconnected;
     // A connector's token acts on no account (#646): a write here is refused
     // whatever its session, and the platform is not there for it even when
     // its person administers it. The binding of the proxy never reaches this
@@ -358,6 +399,8 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
       const session = await authenticate(deps.verifier, c.req.header('authorization'));
       if (!session.ok) return fail(c, session.error);
       annotateCaller(deps, session.value);
+      const disconnected = await disconnectedAnswer(c, deps, session.value);
+      if (disconnected) return disconnected;
       c.set('access', session.value);
 
       const found = await deps.resolveContext(session.value);

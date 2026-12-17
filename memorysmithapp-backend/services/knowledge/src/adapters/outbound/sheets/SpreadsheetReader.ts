@@ -15,7 +15,8 @@
  */
 
 import { DomainError, err, ok, type Result } from '@memorysmithapp/kernel';
-import readXlsxFile, { readSheetNames } from 'read-excel-file/node';
+import { unzipSync, zipSync, type Unzipped } from 'fflate';
+import readXlsxFile from 'read-excel-file/node';
 import type { Sheet, SheetCell, SheetReader } from '../../../domain/ports/index.js';
 import { readJson, readXml, type RawSheet } from './structured-sheets.js';
 
@@ -132,18 +133,75 @@ export function readCsv(bytes: Uint8Array, given?: '\t'): Result<Sheet[], Domain
   return sheet.ok ? ok([sheet.value]) : sheet;
 }
 
-async function readWorkbook(bytes: Uint8Array): Promise<Result<Sheet[], DomainError>> {
-  const buffer = Buffer.from(bytes);
-  let names: string[];
+/**
+ * The most a workbook may hold: a sheet per table a notebook may keep, and
+ * what its parts weigh once unzipped. A workbook is a zip, and a zip of a few
+ * hundred kilobytes may hold gigabytes (#366).
+ */
+export const WORKBOOK_LIMITS = {
+  sheets: 50,
+  inflatedBytes: 128 * 1024 * 1024,
+} as const;
+
+const SHEET_PART = /^xl\/worksheets\/[^/]+\.xml$/;
+
+/**
+ * The parts of a workbook, unzipped once and within the limits, or why not.
+ *
+ * Each part is inflated into a buffer of the size the zip declares for it,
+ * and never past it, so what the declared sizes add up to bounds what is
+ * read, whatever the compressed bytes would inflate to.
+ */
+function workbookParts(bytes: Uint8Array): Result<Unzipped, DomainError> {
+  let declared = 0;
+  let sheets = 0;
   try {
-    names = await readSheetNames(buffer);
+    unzipSync(bytes, {
+      filter: (entry) => {
+        declared += entry.originalSize;
+        if (SHEET_PART.test(entry.name)) sheets++;
+        return false;
+      },
+    });
+  } catch {
+    return err(DomainError.validation('These bytes are not an Excel workbook that can be read'));
+  }
+  if (sheets > WORKBOOK_LIMITS.sheets) {
+    return err(
+      DomainError.validation(
+        `The workbook holds ${sheets} sheets, and one is read with up to ${WORKBOOK_LIMITS.sheets}`,
+      ),
+    );
+  }
+  if (declared > WORKBOOK_LIMITS.inflatedBytes) {
+    return err(
+      DomainError.validation(
+        `The workbook unzips to ${Math.ceil(declared / (1024 * 1024))} MB, and one is read up to ${WORKBOOK_LIMITS.inflatedBytes / (1024 * 1024)} MB`,
+      ),
+    );
+  }
+  try {
+    return ok(unzipSync(bytes));
+  } catch {
+    return err(DomainError.validation('These bytes are not an Excel workbook that can be read'));
+  }
+}
+
+async function readWorkbook(bytes: Uint8Array): Promise<Result<Sheet[], DomainError>> {
+  const parts = workbookParts(bytes);
+  if (!parts.ok) return parts;
+  let read: Array<{ sheet: string; data: unknown[][] }>;
+  try {
+    // The parts as they were read, stored and not compressed again: the
+    // reader unzips the whole workbook once, and finds nothing larger than
+    // what the limits let through.
+    read = await readXlsxFile(Buffer.from(zipSync(parts.value, { level: 0 })));
   } catch {
     return err(DomainError.validation('These bytes are not an Excel workbook that can be read'));
   }
   const sheets: Sheet[] = [];
-  for (const name of names) {
-    const rows = await readXlsxFile(buffer, { sheet: name });
-    const cells = rows.map((row) => row.map(cellOf));
+  for (const { sheet: name, data } of read) {
+    const cells = data.map((row) => row.map(cellOf));
     const sheet = headerAndRows(name, cells);
     if (sheet.ok) sheets.push(sheet.value);
   }

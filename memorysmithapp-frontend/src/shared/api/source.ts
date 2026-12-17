@@ -17,6 +17,7 @@ import type {
   PersonalTagsDto,
   CommunityPersonalTagsDto,
   TimelinePageDto,
+  ConnectionDto,
   SubscriptionUsageDto,
   TransferSelection,
   BeginUploadRequest,
@@ -181,6 +182,14 @@ export function setNotebookTags(notebookId: string, tags: string[]): Promise<str
 
 export function getAuditTimeline(query: string): Promise<TimelinePageDto> {
   return backend.getAuditTimeline(query);
+}
+
+export function listConnections(): Promise<ConnectionDto[]> {
+  return backend.listConnections();
+}
+
+export function disconnectConnection(connectionId: string): Promise<void> {
+  return backend.disconnectConnection(connectionId);
 }
 
 export function listPersonalTags(): Promise<PersonalTagsDto[]> {

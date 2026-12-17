@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { NotebookModelDto } from '@memorysmithapp/contracts';
 import { messageKeyOf } from '../../shared/api/error-mapper';
 import { declareModel } from '../../shared/api/source';
+import { communityOn } from '../../shared/config/runtime-config';
 import { Modal } from '../../shared/components/Modal';
 import { Tabs } from '../../shared/components/Tabs';
 import {
@@ -40,6 +41,14 @@ export type ModelTab = (typeof MODEL_TABS)[number];
 export const OWN_MODEL_TABS: readonly ModelTab[] = MODEL_TABS.filter(
   (tab) => tab !== 'contents' && tab !== 'history',
 );
+
+/**
+ * The tabs a page offers of `tabs`: an installation with its community off
+ * has no Community tab, so neither a click nor `?tab=community` opens it.
+ */
+export function shownModelTabs(tabs: readonly ModelTab[]): readonly ModelTab[] {
+  return communityOn() ? tabs : tabs.filter((tab) => tab !== 'community');
+}
 
 export function isModelTab(
   value: string | null,
@@ -83,7 +92,9 @@ export function ModelTabs({
               { key: 'history' as const, label: t('model.tabs.history') },
             ]
           : []),
-        { key: 'community', label: t('model.tabs.community'), disabled: !owner },
+        ...(communityOn()
+          ? [{ key: 'community' as const, label: t('model.tabs.community'), disabled: !owner }]
+          : []),
       ]}
     />
   );

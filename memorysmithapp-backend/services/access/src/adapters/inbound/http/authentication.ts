@@ -95,22 +95,31 @@ export async function authenticate(
  * Verifies a Cognito access token against the JWKS of the user pool. The
  * subscription_id and subscription_status claims are injected by the
  * pre-token-generation trigger (INV-02), so they arrive already signed.
+ *
+ * Only an access token of one of the pool's own app clients opens a session.
+ * An ID token is signed by the same pool and carries the same subscription,
+ * but names no app client, so it would act as the person in the interface
+ * whoever holds it: the connector hands one to every assistant it connects.
  */
 export class CognitoTokenVerifier implements TokenVerifier {
   private readonly jwks: ReturnType<typeof createRemoteJWKSet>;
+  private readonly clients: ReadonlySet<string>;
 
   constructor(
     private readonly issuer: string,
-    private readonly audience?: string,
+    clients: readonly string[],
   ) {
     this.jwks = createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`));
+    this.clients = new Set(clients);
   }
 
   async verify(token: string): Promise<VerifiedToken | null> {
     try {
       const { payload } = await jwtVerify(token, this.jwks, { issuer: this.issuer });
       if (typeof payload.sub !== 'string') return null;
-      if (this.audience && payload['client_id'] !== this.audience) return null;
+      if (payload['token_use'] !== 'access') return null;
+      const client = payload['client_id'];
+      if (typeof client !== 'string' || !this.clients.has(client)) return null;
       return fromPayload(payload);
     } catch {
       return null;

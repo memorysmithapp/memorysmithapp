@@ -52,7 +52,7 @@ One line each; the reason lives where the link points.
 - Each repository stands on its own: a problem found in another repository is registered there, as one issue, with no sub-issues elsewhere; comparing with the template is this repository's own work, in its own cycle ([SDLC §2](docs/SDLC.md#2-issues-and-milestones)).
 - Anything deployed lands on the `release/vX.Y.Z` of its issue's milestone, never on `main` from a `feat/` or `fix/` branch ([SDLC §3](docs/SDLC.md#3-branches)).
 - Nobody tags by hand, and nobody delivers production from a workstation ([SDLC §10](docs/SDLC.md#10-release)).
-- A security finding is a draft private Security Advisory, never an issue, a pull request, a commit message or a document; its fix goes under `Security` in `CHANGELOG.md`, citing neither, and the advisory is closed, not published, once production carries it ([SDLC §2.1](docs/SDLC.md#21-security-findings)).
+- A security finding, a vulnerability `pnpm audit` reports included, is a draft private Security Advisory, never an issue, a pull request, a commit message or a document; its fix goes under `Security` in `CHANGELOG.md`, citing neither, and the advisory is closed, not published, once staging delivers the fix and the functional suite passes on it ([SDLC §2.1](docs/SDLC.md#21-security-findings)).
 - A document never describes the future: if it is in a document, it is true now ([SDLC §2](docs/SDLC.md#2-issues-and-milestones)).
 - No version notes, revision dates or "internal document" footers inside documents ([SDLC §4](docs/SDLC.md#4-commits)).
 - Code cites a rule, an invariant or a decision by its identifier (`RN-KNW-035`, `INV-04`, `ADR-003`), never by a section number ([SDLC §4.1](docs/SDLC.md#41-when-a-commit-touches-each-document)).

@@ -9,7 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { App, type Stack, type AppProps } from 'aws-cdk-lib';
 import { afterAll } from 'vitest';
-import { environmentOf, stackId, type EnvironmentName } from '../config/environments.js';
+import {
+  environmentOf,
+  stackId,
+  type EnvironmentConfig,
+  type EnvironmentName,
+} from '../config/environments.js';
 import { guardAlarms } from '../constructs/alarms.js';
 import { AgentStack } from '../stacks/agent.stack.js';
 import { ApiStack } from '../stacks/api.stack.js';
@@ -72,8 +77,8 @@ export function appFor(name: EnvironmentName, context: Record<string, unknown> =
 }
 
 /** The stacks of an environment that hold an alarm, or the topic they notify. */
-export function stacksOf(app: App) {
-  const environment = environmentOf(app.node);
+export function stacksOf(app: App, overrides: Partial<EnvironmentConfig> = {}) {
+  const environment = { ...environmentOf(app.node), ...overrides };
   const env = { account: environment.account, region: environment.region };
   const id = (name: string): string => stackId(environment, name);
 
@@ -124,6 +129,7 @@ export function stacksOf(app: App) {
     uploadsOrigin: api.uploadsOrigin,
     coreApi: api.httpApi,
     siteOrigin: `https://${network.siteDomainName}`,
+    community: environment.community,
   });
   const observability = new ObservabilityStack(app, id('Observability'), {
     env,

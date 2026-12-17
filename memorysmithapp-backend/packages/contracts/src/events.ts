@@ -128,6 +128,9 @@ export const domainEventTypeSchema = z.enum([
   'NoteLinksResolved',
   'NoteIndexed',
   'LinkBroken',
+  // Portability: a model notebook published to the community and withdrawn.
+  'ModelPublished',
+  'ModelWithdrawn',
 ]);
 
 /** The envelope every event travels in, on the outbox and on the bus. */
@@ -371,6 +374,19 @@ export const notebookStyledPayload = z.object({
 export const notebookTaggedPayload = z.object({
   notebookId: ulidSchema,
   tags: z.array(z.string()),
+});
+
+/** A model notebook published to the community catalog, or published again. */
+export const modelPublishedPayload = z.object({
+  notebookId: ulidSchema,
+  publicId: ulidSchema,
+  language: z.string().min(1),
+});
+
+/** A model notebook withdrawn from the community catalog by its owner. */
+export const modelWithdrawnPayload = z.object({
+  notebookId: ulidSchema,
+  publicId: ulidSchema,
 });
 
 export const folderMovedPayload = z.object({
@@ -686,6 +702,8 @@ export const eventPayloadSchemas = {
   NoteLinksResolved: noteLinksResolvedPayload,
   NoteIndexed: noteIndexedPayload,
   LinkBroken: linkBrokenPayload,
+  ModelPublished: modelPublishedPayload,
+  ModelWithdrawn: modelWithdrawnPayload,
 } as const;
 
 export type DomainEventTypeName = z.infer<typeof domainEventTypeSchema>;

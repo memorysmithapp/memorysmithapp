@@ -46,6 +46,9 @@ import {
   BindConnector,
   ConnectorOfSession,
   RebindConnector,
+  ListConnections,
+  DisconnectConnection,
+  RefuseDisconnected,
   ResolveAuthorship,
 } from '@memorysmithapp/svc-access/application/connectors';
 import {
@@ -80,6 +83,7 @@ import {
   SetPersonalTags,
 } from '@memorysmithapp/svc-knowledge/application/personal-tags';
 import { DynamoPersonalTagStore } from '@memorysmithapp/svc-knowledge/adapters/personal-tags';
+import { DynamoNotebookOutbox } from '@memorysmithapp/svc-knowledge/adapters/notebook-outbox';
 import {
   CreateFolder,
   DeleteTemplate,
@@ -246,6 +250,8 @@ import {
   DynamoSubscriptionAccess,
   forgetPublication,
   NO_EDGE_CACHE,
+  closedCatalog,
+  communityOf,
   publicCatalogUseCasesOf,
 } from './catalog.js';
 import {
@@ -321,10 +327,14 @@ const transferQueueUrl = required('TRANSFER_QUEUE_URL');
 // Where a print is handed to the renderer, a function of its own (RN-PRT-031).
 const printQueueUrl = required('PRINT_QUEUE_URL');
 
-const verifier = new CognitoTokenVerifier(required('COGNITO_ISSUER'));
-
 /** The app client of the connector proxy, whose tokens write as a connector. */
 const connectorClientId = required('CONNECTOR_CLIENT_ID');
+
+/** Only access tokens of the interface and of the connector open a session. */
+const verifier = new CognitoTokenVerifier(required('COGNITO_ISSUER'), [
+  required('WEB_CLIENT_ID'),
+  connectorClientId,
+]);
 
 /**
  * Whether API Gateway authorized this request with IAM. Only a route behind the
@@ -350,7 +360,9 @@ const sharing = buildShares(infra);
  * The community catalog (#360): its entries and reports, at the level of the
  * platform, and the edge in front of its public route, emptied on a withdrawal.
  */
-const catalog = new DynamoCatalogStore(infra.db, infra.portabilityTable);
+const community = communityOf(process.env);
+const catalogStore = new DynamoCatalogStore(infra.db, infra.portabilityTable);
+const catalog = community ? catalogStore : closedCatalog(catalogStore);
 const catalogCache = process.env['CATALOG_DISTRIBUTION_ID']
   ? new CloudFrontCatalogCache(process.env['CATALOG_DISTRIBUTION_ID'])
   : NO_EDGE_CACHE;
@@ -437,6 +449,10 @@ const accessUseCases: AccessUseCases = {
       buildAccess(infra, request.context).scoped?.connectors ?? null,
       connectorClientId,
     ),
+  listConnections: (request) =>
+    new ListConnections(buildAccess(infra, request.context).scoped?.connectors ?? null),
+  disconnectConnection: (request) =>
+    new DisconnectConnection(buildAccess(infra, request.context).scoped?.connectors ?? null),
   // Knowledge, Portability and Access joined where the budget is (#197).
   subscriptionUsage: (request) => buildSubscriptionUsage(infra, request.context),
   ...shareUseCasesOf({
@@ -611,6 +627,7 @@ const timelineDependencies = timelineDependenciesOf({
     new DynamoAuditTrail(infra.db, infra.auditTable, subscription.subscriptionId),
   readsOf: (subscription, notebookId, from, to) =>
     buildDiscovery(infra, subscription).activity.readsOf(notebookId, from, to),
+  connectionsOf: (subscription) => buildConnectorBindings(infra, subscription),
 });
 
 const discoveryUseCases: DiscoveryUseCases = {
@@ -855,7 +872,17 @@ const portabilityUseCases: PortabilityUseCases = {
 
 /** What publishing a model is built from, for one request (#360). */
 function publicationDependencies(request: PortabilityRequest) {
-  return { ...modelDependencies(request), catalog, cache: catalogCache };
+  return {
+    ...modelDependencies(request),
+    catalog,
+    cache: catalogCache,
+    // Told in the outbox of the model notebook, so the trail says who (INV-07).
+    events: new DynamoNotebookOutbox(
+      infra.db,
+      infra.knowledgeTable,
+      request.subscription.subscriptionId,
+    ),
+  };
 }
 
 /**
@@ -965,6 +992,14 @@ const app = createApp({
   verifier,
   // A token of the proxy's app client is an agent's, and its line says so.
   connectorClientId,
+  // A connection the person disconnected reaches nothing (#695).
+  refuseDisconnected: async (session, path) =>
+    session.context
+      ? new RefuseDisconnected(
+          buildConnectorBindings(infra, session.context),
+          connectorClientId,
+        ).execute({ user: session.context.userId, credential: session.credential, path })
+      : null,
   connectorBindings: {
     verifier,
     connectorClientId,
@@ -983,6 +1018,7 @@ const app = createApp({
   discoveryUseCases,
   portabilityUseCases,
   publicCatalog: publicCatalogUseCasesOf(catalogReading, buildModelReadingOf(infra)),
+  community,
   nameOf: async (email) => {
     const parsed = Email.create(email);
     return parsed.ok ? accountDirectory.nameOf(parsed.value) : null;

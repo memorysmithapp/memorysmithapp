@@ -104,6 +104,21 @@ test.describe('notebook models through the connector', () => {
       expect(own.status).toBe('ready');
       if (own.notebook) created.push(own.notebook);
 
+      // An installation with no community serves none of its tools, and a
+      // call to one is a call to a tool that is not there (RN-PRT-097).
+      if (!state.community) {
+        const { tools } = await agent.listTools();
+        expect(tools.map((tool) => tool.name)).not.toContain('publish_model');
+        const refused = await callTool(agent, 'publish_model', {
+          notebook: notebookId,
+          language: 'en',
+          acceptLicence: true,
+        });
+        expect(refused.isError).toBe(true);
+        expect(refused.text).toContain('UNKNOWN_TOOL');
+        return;
+      }
+
       // The catalog shows the name of the account, never the e-mail.
       const owner = new Api(state.surfaces.api, await apiToken(state, state.accounts.owner));
       const profile = await owner.ok<{ name: string; email: string }>('GET', '/access/profile');

@@ -267,21 +267,23 @@ describe('removing an entry of the trail', () => {
   const TRANSFER = TRANSFER_WORKER;
 
   /**
-   * Whether a principal can actually remove one. Holding `BatchWriteItem` is
-   * not enough to say it can: that action puts as well as deletes, and every
-   * principal that appends in batches holds it. What settles it is the
-   * explicit `Deny`, which no `Allow` can override — which is the whole reason
-   * the trail is guaranteed by IAM and not by a promise.
+   * Whether a principal can actually remove one: by `DeleteItem`, or by the
+   * delete a `BatchWriteItem` carries as readily as a put. An `Allow` of either
+   * removes unless an explicit `Deny` of that same action stands, which no
+   * `Allow` can override — the whole reason the trail is guaranteed by IAM
+   * and not by a promise.
    */
   function canRemove(template: Template, role: string): boolean {
-    const allowed = allowedOf(template, role).some(
+    const denied = deniedOf(template, role);
+    return allowedOf(template, role).some(
       (each) =>
         each.resource.includes('AuditTable') &&
         each.actions.some(
-          (action) => action === 'dynamodb:DeleteItem' || action === 'dynamodb:BatchWriteItem',
+          (action) =>
+            (action === 'dynamodb:DeleteItem' || action === 'dynamodb:BatchWriteItem') &&
+            !denied.includes(action),
         ),
     );
-    return allowed && !deniedOf(template, role).includes('dynamodb:DeleteItem');
   }
 
   function removersOfTheTrail(): string[] {
@@ -299,9 +301,9 @@ describe('removing an entry of the trail', () => {
   });
 
   it('is denied to everything that writes the trail without destroying it', () => {
-    // Both append, and both hold `BatchWriteItem` to do it in batches: the
-    // consumer of every event of the bus, and the worker that brings the
-    // history of an archive back (RN-PRT-023).
+    // Both append, entry by entry: the consumer of every event of the bus, and
+    // the worker that brings the history of an archive back (RN-PRT-023).
+    // Neither holds the delete a batch carries.
     for (const [description, template] of [
       [AUDIT_CONSUMER, SYNTHESISED.projections],
       [TRANSFER, SYNTHESISED.api],
@@ -309,6 +311,7 @@ describe('removing an entry of the trail', () => {
       const role = rolesByDescription(template).get(description);
       expect(role, `no function is described as "${description}"`).toBeDefined();
       expect(deniedOf(template, role ?? '')).toContain('dynamodb:DeleteItem');
+      expect(deniedOf(template, role ?? '')).toContain('dynamodb:BatchWriteItem');
     }
   });
 

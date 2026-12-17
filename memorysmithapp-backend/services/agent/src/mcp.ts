@@ -8,7 +8,7 @@
  */
 
 import type { VerifiedAgentToken } from './auth.js';
-import { TOOL_CATALOG } from './mcp/catalog.js';
+import { catalogueOf, TOOL_CATALOG } from './mcp/catalog.js';
 import type { McpToolAdapter, ToolResult } from './mcp/tools.js';
 import type { AgentCaller } from './mcp/gateway.js';
 import type { Deployment } from '@memorysmithapp/contracts';
@@ -55,6 +55,30 @@ function negotiatedVersion(requested: unknown): string {
     (PROTOCOL_VERSIONS as readonly string[]).includes(requested)
     ? requested
     : PROTOCOL_VERSIONS[0];
+}
+
+/**
+ * What the line of an `initialize` says about who connected: the name and
+ * version the client gave itself, and the revision it asked for. The client
+ * that gives up after this call shows nowhere else, since no Authorship exists
+ * before a tool is called (#685).
+ */
+function clientAnnotations(params: Record<string, unknown> | undefined): {
+  mcpClient?: string;
+  protocolVersion?: string;
+} {
+  const info = params?.['clientInfo'];
+  const name =
+    typeof info === 'object' && info !== null ? (info as Record<string, unknown>)['name'] : null;
+  const version =
+    typeof info === 'object' && info !== null ? (info as Record<string, unknown>)['version'] : null;
+  const requested = params?.['protocolVersion'];
+  return {
+    ...(typeof name === 'string'
+      ? { mcpClient: typeof version === 'string' ? `${name} ${version}` : name }
+      : {}),
+    ...(typeof requested === 'string' ? { protocolVersion: requested } : {}),
+  };
 }
 
 interface JsonRpcRequest {
@@ -117,6 +141,8 @@ export async function handleMcpRequest(
   bearerToken = '',
   deployment: Deployment = PRODUCTION_DEFAULT,
   siteOrigin?: string,
+  /** Whether this installation keeps a community catalog, whose tools it lists only then. */
+  community = true,
 ): Promise<JsonRpcResponse | null> {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     return rpcError(null, -32600, 'Invalid request');
@@ -134,6 +160,7 @@ export async function handleMcpRequest(
       // they are read before the first tool is chosen (RN-AGT-028). The whole
       // Implementation goes in any revision: a field a client's revision does
       // not name is one it ignores.
+      annotate(clientAnnotations(request.params));
       return result(id, {
         protocolVersion: negotiatedVersion(request.params?.['protocolVersion']),
         capabilities: { tools: {} },
@@ -149,7 +176,7 @@ export async function handleMcpRequest(
       return result(id, {});
 
     case 'tools/list':
-      return result(id, { tools: TOOL_CATALOG });
+      return result(id, { tools: catalogueOf(community).tools });
 
     case 'tools/call': {
       const name = request.params?.['name'];

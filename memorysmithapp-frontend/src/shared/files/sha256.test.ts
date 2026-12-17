@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { HASH_SLICE_BYTES, Sha256, hashFile } from './sha256';

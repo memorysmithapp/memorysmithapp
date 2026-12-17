@@ -77,6 +77,7 @@ describe('who a write is by', () => {
     const repository = bindings(new InMemoryAccessDatabase());
     unwrap(
       await new BindConnector(repository).execute({
+        user,
         tokenId: 'jti-1',
         tokenExpiresAt: IN_AN_HOUR,
         agent: claude,
@@ -125,6 +126,7 @@ describe('a binding', () => {
     const bind = new BindConnector(repository);
     unwrap(
       await bind.execute({
+        user,
         tokenId: 'jti-1',
         tokenExpiresAt: IN_AN_HOUR,
         agent: claude,
@@ -134,6 +136,7 @@ describe('a binding', () => {
     );
 
     const second = await bind.execute({
+      user,
       tokenId: 'jti-1',
       tokenExpiresAt: IN_AN_HOUR,
       agent: other,
@@ -149,6 +152,7 @@ describe('a binding', () => {
     const repository = bindings(new InMemoryAccessDatabase());
     unwrap(
       await new BindConnector(repository).execute({
+        user,
         tokenId: 'jti-1',
         tokenExpiresAt: IN_AN_HOUR,
         agent: claude,
@@ -159,6 +163,7 @@ describe('a binding', () => {
 
     unwrap(
       await new RebindConnector(repository).execute({
+        user,
         tokenId: 'jti-2',
         tokenExpiresAt: IN_AN_HOUR,
         refreshTokenHash: REFRESH_1,
@@ -175,6 +180,7 @@ describe('a binding', () => {
     const rebind = new RebindConnector(repository);
     unwrap(
       await new BindConnector(repository).execute({
+        user,
         tokenId: 'jti-1',
         tokenExpiresAt: IN_AN_HOUR,
         agent: claude,
@@ -184,6 +190,7 @@ describe('a binding', () => {
     );
     unwrap(
       await rebind.execute({
+        user,
         tokenId: 'jti-2',
         tokenExpiresAt: IN_AN_HOUR,
         refreshTokenHash: REFRESH_1,
@@ -194,6 +201,7 @@ describe('a binding', () => {
 
     unwrap(
       await rebind.execute({
+        user,
         tokenId: 'jti-3',
         tokenExpiresAt: IN_AN_HOUR,
         refreshTokenHash: REFRESH_2,
@@ -208,6 +216,7 @@ describe('a binding', () => {
   it('is never made up for a refresh token nothing was bound to', async () => {
     const repository = bindings(new InMemoryAccessDatabase());
     const renewed = await new RebindConnector(repository).execute({
+      user,
       tokenId: 'jti-2',
       tokenExpiresAt: IN_AN_HOUR,
       refreshTokenHash: REFRESH_1,
@@ -224,6 +233,7 @@ describe('a binding', () => {
     const repository = bindings(new InMemoryAccessDatabase());
     unwrap(
       await new BindConnector(repository).execute({
+        user,
         tokenId: 'jti-1',
         tokenExpiresAt: IN_AN_HOUR,
         agent: claude,
@@ -244,6 +254,7 @@ describe('a binding', () => {
     const db = new InMemoryAccessDatabase();
     unwrap(
       await new BindConnector(bindings(db, contextOf())).execute({
+        user,
         tokenId: 'jti-1',
         tokenExpiresAt: IN_AN_HOUR,
         agent: claude,
@@ -254,7 +265,7 @@ describe('a binding', () => {
 
     const elsewhere = bindings(db, contextOf());
     expect(await elsewhere.agentOfAccessToken('jti-1', NOW)).toBeNull();
-    expect(await elsewhere.agentOfRefreshToken(REFRESH_1, NOW)).toBeNull();
+    expect(await elsewhere.bindingOfRefreshToken(REFRESH_1, NOW)).toBeNull();
   });
 });
 
@@ -263,6 +274,7 @@ describe('the connector of a session', () => {
     const repository = bindings(new InMemoryAccessDatabase());
     unwrap(
       await new BindConnector(repository).execute({
+        user,
         tokenId: 'jti-1',
         tokenExpiresAt: IN_AN_HOUR,
         agent: claude,

@@ -1,6 +1,6 @@
 {
   "name": "@memorysmithapp/svc-portability",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "private": true,
   "type": "module",
   "description": "Portability bounded context: export of a notebook as a readable folder of Markdown files. Zero lock-in is a requirement, not a courtesy.",
@@ -42,8 +42,8 @@
     "@memorysmithapp/contracts": "workspace:*",
     "@memorysmithapp/kernel": "workspace:*",
     "@memorysmithapp/observability": "workspace:*",
-    "@sparticuz/chromium": "153.0.0",
-    "hono": "^4.13.3",
-    "puppeteer-core": "25.11.0"
+    "@sparticuz/chromium": "158.0.1",
+    "hono": "^4.13.27",
+    "puppeteer-core": "25.19.0"
   }
 }

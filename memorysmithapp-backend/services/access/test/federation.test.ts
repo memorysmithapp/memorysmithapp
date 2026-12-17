@@ -27,7 +27,12 @@ class Pool implements FederatedAccounts {
   readonly links: Array<{ username: string; provider: string; id: string }> = [];
   private next = 0;
 
-  add(email: string, name: string | null = null, linkedProviders: string[] = []): PoolAccount {
+  add(
+    email: string,
+    name: string | null = null,
+    linkedProviders: string[] = [],
+    emailVerified = true,
+  ): PoolAccount {
     const userId = UserId.create(`user-${++this.next}`);
     if (!userId.ok) throw new Error('A user id of the test was refused');
     const account: PoolAccount = {
@@ -35,6 +40,7 @@ class Pool implements FederatedAccounts {
       username: email,
       name,
       linkedProviders,
+      emailVerified,
     };
     this.accounts.set(email, account);
     return account;
@@ -92,6 +98,17 @@ describe('one account per e-mail, whichever way the person signs in (RN-ACC-039)
       { username: 'ana@acme.example', provider: 'Acme', id: first.providerUserId },
     ]);
     expect(pool.accounts.get('ana@acme.example')?.name).toBe('Ana Typed');
+  });
+
+  it('refuses to link an account whose address was never verified, as one its holder rewrote', async () => {
+    const { pool, signIn } = setUp('request');
+    pool.add('ana@acme.example', 'Not Ana', [], false);
+
+    const linked = await signIn.execute(first);
+
+    expect(!linked.ok && linked.error.code).toBe('CONFLICT');
+    expect(!linked.ok && linked.error.message).toContain('never verified');
+    expect(pool.links).toEqual([]);
   });
 
   it("fills the name of an account that has none with the provider's, once (RN-ACC-021)", async () => {

@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  communityOn,
   connectorEndpoint,
   loadRuntimeConfig,
   parseRuntimeConfig,
@@ -32,7 +33,16 @@ describe('the runtime configuration', () => {
       uploadsOrigin: 'https://uploads.stg.memorysmith.app',
       catalogOrigin: 'https://d111111abcdef8.cloudfront.net',
       identityProvider: null,
+      community: true,
     });
+  });
+
+  it('turns the community off only when the installation says false', () => {
+    expect(parseRuntimeConfig({ ...STAGING, community: false }).community).toBe(false);
+    expect(parseRuntimeConfig({ ...STAGING, community: true }).community).toBe(true);
+    // A configuration published before the field existed keeps it on.
+    expect(parseRuntimeConfig(STAGING).community).toBe(true);
+    expect(parseRuntimeConfig({ ...STAGING, community: 'false' }).community).toBe(true);
   });
 
   it("names the organization's provider only where the installation signs in through it alone (#395)", () => {
@@ -79,6 +89,15 @@ describe('the runtime configuration', () => {
     expect(asked).toEqual([{ url: '/config.json', init: { cache: 'no-store' } }]);
     expect(config.environment).toBe('staging');
     expect(runtimeConfig()).toBe(config);
+  });
+
+  it('answers whether the community is on from the configuration loaded', async () => {
+    const serve = (body: unknown) =>
+      (async () => new Response(JSON.stringify(body), { status: 200 })) as typeof fetch;
+    await loadRuntimeConfig(serve({ ...STAGING, community: false }));
+    expect(communityOn()).toBe(false);
+    await loadRuntimeConfig(serve(STAGING));
+    expect(communityOn()).toBe(true);
   });
 
   it('says so when the environment publishes no configuration', async () => {

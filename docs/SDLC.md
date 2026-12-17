@@ -89,7 +89,7 @@ Each is created with `gh label create <label> --color <color> --description "<de
 
 ### 2.1 Security findings
 
-**A security finding is a draft private Security Advisory**, in the repository whose code holds the flaw, one per finding, and never an issue, a pull request, a commit message or a document: the repository is public, and any of those would disclose the flaw before production is rid of it. The team `contributors` holds the organization role *Security manager*, so whoever works a fix reads every draft. A finding that spans repositories is registered in each of them, for its own part ([§2](#2-issues-and-milestones)).
+**A security finding is a draft private Security Advisory**, in the repository whose code holds the flaw, one per finding, and never an issue, a pull request, a commit message or a document: the repository is public, and any of those would disclose the flaw before production is rid of it. A vulnerability of a dependency that `pnpm audit` reports is a finding too, one advisory per dependency to bring up, whether it reaches what is deployed or only the repository's tooling. The team `contributors` holds the organization role *Security manager*, so whoever works a fix reads every draft. A finding that spans repositories is registered in each of them, for its own part ([§2](#2-issues-and-milestones)).
 
 **A report from outside arrives through the repository's private vulnerability reporting**, which opens such a draft. The repository keeps no `SECURITY.md` (#319): the reporting is the channel.
 
@@ -97,7 +97,7 @@ Each is created with `gh label create <label> --color <color> --description "<de
 
 **The fix is committed on the `release/vX.Y.Z` of that milestone**, like any change ([§3](#3-branches)). Its commit message and its `CHANGELOG.md` entry describe the behavior a person or an agent now meets, never how the flaw was exploited, and reference neither an issue nor the advisory. The entry goes under `Security`, not `Fixed`: an advisory that is never published answers 404 to everybody outside, an identifier would point at the diff that closed the flaw, and the category is the only signal an installation of somebody else gets that the version is worth taking soon.
 
-**An advisory closes once production carries the fix, and is closed, not published.** Its description then names the commit of the fix and the version that delivered it.
+**An advisory closes once staging delivers the fix and the functional suite passes on it, and is closed, not published.** Its description then names the commit of the fix, the staging run that validated it and the version that carries it to production. Its GHSA identifier stays in the description of that version's milestone, so the release still says it carries a security fix.
 
 ## 3. Branches
 
@@ -152,7 +152,7 @@ On `main`, documents and code never diverge. Inside a branch they move in step: 
 
 ## 5. When an issue closes
 
-The issue of a delivery closes **when its commit lands on the branch of the cycle**, the `release/vX.Y.Z` of its milestone, not when that branch reaches `main`: committed there, or merged there from a `feat/` or `fix/` branch, when the comment names the merge commit on the release branch, where the change landed. A commit on a `feat/` or `fix/` branch closes nothing. The issue of a change that reaches `main` by a single-purpose branch ([§3](#3-branches)) closes instead when its pull request is merged to `main`, and its comment names the merge commit: until then the owner has not accepted the change, and it may never reach `main`. The issue stays in its milestone and closes as `completed`, with a comment naming the commit. A refused issue closes as *not planned*, with the reason. A security advisory has no issue, and closes only once production carries its fix ([§2.1](#21-security-findings)).
+The issue of a delivery closes **when its commit lands on the branch of the cycle**, the `release/vX.Y.Z` of its milestone, not when that branch reaches `main`: committed there, or merged there from a `feat/` or `fix/` branch, when the comment names the merge commit on the release branch, where the change landed. A commit on a `feat/` or `fix/` branch closes nothing. The issue of a change that reaches `main` by a single-purpose branch ([§3](#3-branches)) closes instead when its pull request is merged to `main`, and its comment names the merge commit: until then the owner has not accepted the change, and it may never reach `main`. The issue stays in its milestone and closes as `completed`, with a comment naming the commit. A refused issue closes as *not planned*, with the reason. A security advisory has no issue, and closes as [§2.1](#21-security-findings) says.
 
 The consequence is counterintuitive and accepted: during the cycle there are closed issues whose work is not in production yet. What declares the scope of the version is the **milestone**; what takes everything to `main` is the single pull request of the cycle.
 

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { consentLocaleOf, escapeHtml, formActionOf, shownAddress } from '../src/consent.js';
+import {
+  ARMING_DELAY_MS,
+  consentLocaleOf,
+  escapeHtml,
+  renderConsentPage,
+  shownAddress,
+} from '../src/consent.js';
 
 describe('the language of the page asking for consent', () => {
   it('follows the language the browser prefers of the two the interface speaks', () => {
@@ -37,14 +43,35 @@ describe('what the page shows of a client', () => {
   });
 });
 
-describe('where the answer to the page may land', () => {
-  it('names this host and the redirect URI the 303 sends the browser to, and nothing more', () => {
-    expect(formActionOf('https://claude.ai/api/mcp/auth_callback?x=1')).toBe(
-      "'self' https://claude.ai",
+describe('Allow, while it waits for the person (#687)', () => {
+  const page = (locale: 'en_US' | 'pt_BR') =>
+    renderConsentPage({
+      locale,
+      clientId: 'https://client.example/meta.json',
+      clientName: 'Client',
+      redirectUri: 'https://client.example/callback',
+      state: 'state',
+      consent: 'consent',
+      nonce: 'n0nce',
+    });
+
+  it('starts disabled, with a line saying what turns it on', () => {
+    expect(page('en_US')).toContain('value="allow" class="allow" disabled');
+    expect(page('en_US')).toContain(
+      '<p class="hint" data-consent="hint" aria-live="polite">Allow turns on a moment after you move the pointer over this page.</p>',
     );
-    expect(formActionOf('http://127.0.0.1:53682/callback')).toBe("'self' http://127.0.0.1:53682");
-    expect(formActionOf('cursor://anysphere.cursor-mcp/oauth/callback')).toBe("'self' cursor:");
-    expect(formActionOf('not a url')).toBe("'self'");
-    expect(formActionOf('http://[::1]:53682/callback')).toBe("'self' http:");
+    expect(page('pt_BR')).toContain('O Permitir é liberado um instante depois');
+  });
+
+  it('answers a click that fell on it too early, in the language of the page', () => {
+    expect(page('en_US')).toContain('click it again');
+    expect(page('pt_BR')).toContain('clique de novo');
+  });
+
+  it('keeps the wait, started only by a gesture on the page while it has the focus', () => {
+    const script = page('en_US').split('<script nonce="n0nce">')[1] ?? '';
+    expect(script).toContain(`},${ARMING_DELAY_MS})`);
+    expect(script).toContain('document.hasFocus()');
+    expect(script).not.toMatch(/addEventListener\('(focus|pageshow)'/);
   });
 });

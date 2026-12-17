@@ -83,6 +83,9 @@ import {
   ConnectorOfSession,
   RebindConnector,
   ResolveAuthorship,
+  ListConnections,
+  DisconnectConnection,
+  RefuseDisconnected,
 } from '@memorysmithapp/svc-access/application/connectors';
 import {
   InMemoryContentSlotRepository,
@@ -235,7 +238,12 @@ import {
   refreshPublication,
   type CatalogReading,
 } from '@memorysmithapp/svc-portability/application/catalog';
-import { forgetPublication, NO_EDGE_CACHE, publicCatalogUseCasesOf } from '../src/catalog.js';
+import {
+  closedCatalog,
+  forgetPublication,
+  NO_EDGE_CACHE,
+  publicCatalogUseCasesOf,
+} from '../src/catalog.js';
 import {
   archiveInMemory,
   InMemoryPartStore,
@@ -364,7 +372,12 @@ async function gathered(archive: AsyncIterable<Uint8Array>): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
-export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
+export function buildTestApp(
+  deployment: Deployment = TEST_DEPLOYMENT,
+  /** An installation that turned its community off (`COMMUNITY=off`). */
+  options: { readonly community?: boolean } = {},
+) {
+  const community = options.community ?? true;
   const accessDb = new InMemoryAccessDatabase();
   const knowledgeDb = new InMemoryDatabase();
   const events = new RecordingEventPublisher();
@@ -572,6 +585,9 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
     },
     connectorOfSession: (request) =>
       new ConnectorOfSession(scopedAccess(request)?.connectors ?? null, CONNECTOR_CLIENT_ID),
+    listConnections: (request) => new ListConnections(scopedAccess(request)?.connectors ?? null),
+    disconnectConnection: (request) =>
+      new DisconnectConnection(scopedAccess(request)?.connectors ?? null),
     /**
      * What fills the space (#197). The counters are what the relay would have
      * made of every event this subscription recorded — the same arithmetic,
@@ -975,7 +991,8 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
       parse: notebookIdOf,
     });
   /** The community catalog (#360), at the level of the platform, in memory. */
-  const catalog = new InMemoryCatalogStore();
+  const catalogStore = new InMemoryCatalogStore();
+  const catalog = community ? catalogStore : closedCatalog(catalogStore);
   const catalogReading: CatalogReading = {
     catalog,
     access: {
@@ -1196,9 +1213,15 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
       new CreateFromModel(sourcesOf(request), portabilityUseCases.startImport(request)),
     // The community catalog (#360), over the same use cases production builds.
     publishModel: (request) =>
-      new PublishModel({ ...modelsOf(request), catalog, cache: NO_EDGE_CACHE }, callerOf(request)),
+      new PublishModel(
+        { ...modelsOf(request), catalog, cache: NO_EDGE_CACHE, events },
+        callerOf(request),
+      ),
     withdrawModel: (request) =>
-      new WithdrawModel({ ...modelsOf(request), catalog, cache: NO_EDGE_CACHE }, callerOf(request)),
+      new WithdrawModel(
+        { ...modelsOf(request), catalog, cache: NO_EDGE_CACHE, events },
+        callerOf(request),
+      ),
     publicationOf: (request) =>
       new PublicationOf({ models: modelStoreOf(request.subscription), catalog }),
     createFromCatalog: (request) =>
@@ -1209,6 +1232,13 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
     deployment,
     verifier,
     connectorClientId: CONNECTOR_CLIENT_ID,
+    refuseDisconnected: async (session, path) =>
+      session.context
+        ? new RefuseDisconnected(
+            new InMemoryConnectorBindingRepository(session.context, accessDb),
+            CONNECTOR_CLIENT_ID,
+          ).execute({ user: session.context.userId, credential: session.credential, path })
+        : null,
     connectorBindings: {
       verifier,
       connectorClientId: CONNECTOR_CLIENT_ID,
@@ -1279,6 +1309,8 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
           trailOf: () => auditTrail,
           readsOf: (_subscription, notebookId, from, to) =>
             discovery.activity.readsOf(notebookId, from, to),
+          connectionsOf: (subscription) =>
+            new InMemoryConnectorBindingRepository(subscription, accessDb),
         }),
       ),
     accessUseCases,
@@ -1287,6 +1319,7 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
     discoveryUseCases,
     portabilityUseCases,
     publicCatalog: publicCatalogUseCasesOf(catalogReading, (entry) => readingOf(holderOf(entry))),
+    community,
     nameOf: async (email) => {
       const parsed = Email.create(email);
       return parsed.ok ? accountDirectory.nameOf(parsed.value) : null;
@@ -1375,8 +1408,8 @@ export function buildTestApp(deployment: Deployment = TEST_DEPLOYMENT) {
     relayed,
     /** The names of the accounts, which the catalog shows of an author (#357). */
     accountDirectory,
-    /** The catalog of the community (#360). */
-    catalog,
+    /** The catalog of the community (#360), as stored, whether the community is on or not. */
+    catalog: catalogStore,
     /** Makes the discard of an upload fail, or stop failing when given null. */
     refuseDiscard: (error: Error | null): void => {
       refusals.discard = error;

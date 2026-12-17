@@ -15,7 +15,7 @@
  * connecting is rare. It cannot name the account being connected, since the
  * proxy never holds the PKCE verifier and sees nobody before /token.
  *
- * The page loads nothing, runs no script, cannot be framed, is never cached,
+ * The page loads nothing, runs only its own script, cannot be framed, is never cached,
  * and posts only to /callback, with the state of its flow. The decision travels
  * in the signed consent of `state.ts`, bound to that state, which is also what
  * makes the form impossible to forge from another page.
@@ -24,40 +24,24 @@
 export type ConsentLocale = 'en_US' | 'pt_BR';
 
 /**
- * Where the answer to the form may land, as a source of `form-action`: this
- * host, and the redirect URI the 303 of the answer sends the browser to, since
- * a browser holds a form's redirects to `form-action` too, and `'self'` alone
- * would block the person's own *Allow*. An `http(s)` redirect URI is named by
- * its origin, any other by its scheme; what cannot be named safely is left
- * out, and that redirect is blocked rather than the policy widened.
- */
-export function formActionOf(redirectUri: string): string {
-  let url: URL;
-  try {
-    url = new URL(redirectUri);
-  } catch {
-    return "'self'";
-  }
-  if (url.protocol === 'https:' || url.protocol === 'http:') {
-    // A host source names a host by letters, digits, dots and hyphens; an IPv6
-    // literal, or anything else, is named by its scheme alone.
-    return /^[a-z0-9.-]+$/.test(url.hostname) ? `'self' ${url.origin}` : `'self' ${url.protocol}`;
-  }
-  return /^[a-z][a-z0-9+.-]*:$/.test(url.protocol) ? `'self' ${url.protocol}` : "'self'";
-}
-
-/**
  * The headers of the page. Its one script runs only under the nonce of the
  * response that served it. The referrer is kept to this host, `same-origin`
  * rather than `no-referrer`: under `no-referrer` a browser sends the POST of
  * the form with `Origin: null`, and the check of the origin of the answer would
  * then refuse the person's own answer. Across hosts it sends nothing, so the
  * code in the address of the page never reaches the client's.
+ *
+ * It declares no `form-action` (#686). A browser holds every redirect that
+ * follows a form to that directive, not only the first, so naming the host of
+ * the redirect URI let the 303 through and stranded a client whose callback
+ * goes on to another host of its own, as Google's account linking does for
+ * Gemini. The page's one form posts to this host by its markup, and nothing on
+ * the page is the client's but escaped text, so no other form can appear.
  */
-export function consentPageHeaders(redirectUri: string, nonce: string): Record<string, string> {
+export function consentPageHeaders(nonce: string): Record<string, string> {
   return {
     'content-type': 'text/html; charset=utf-8',
-    'content-security-policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; form-action ${formActionOf(redirectUri)}; frame-ancestors 'none'; base-uri 'none'`,
+    'content-security-policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'`,
     'x-frame-options': 'DENY',
     'x-content-type-options': 'nosniff',
     'cache-control': 'no-store',
@@ -99,6 +83,8 @@ const TEXTS = {
       'If you allow it, this application will be able to read and write your notebooks on your behalf: read, create, change and delete their content. Allow only if you started this connection yourself, from an application you know at these addresses.',
     allow: 'Allow',
     deny: 'Deny',
+    waiting: 'Allow turns on a moment after you move the pointer over this page.',
+    again: 'Allow was not on yet when you clicked it: click it again.',
   },
   pt_BR: {
     lang: 'pt-BR',
@@ -114,6 +100,8 @@ const TEXTS = {
       'Se você permitir, este aplicativo poderá ler e escrever nos seus cadernos em seu nome: ler, criar, alterar e excluir o conteúdo deles. Permita apenas se foi você quem iniciou esta conexão, a partir de um aplicativo que você conhece nesses endereços.',
     allow: 'Permitir',
     deny: 'Negar',
+    waiting: 'O Permitir é liberado um instante depois que você move o ponteiro sobre esta página.',
+    again: 'O Permitir ainda não estava liberado quando você clicou: clique de novo.',
   },
 } as const satisfies Record<ConsentLocale, Record<string, string>>;
 
@@ -186,13 +174,28 @@ export interface ConsentPage {
  * page, and some time after: a click meant for another page, the second of a
  * double click that opened this one under the pointer, never lands on it. It
  * is disabled again whenever the page loses the focus.
+ *
+ * The page says so (#687): a line under the buttons tells that *Allow* is
+ * waiting for the pointer, and a click that falls on it while it is still off,
+ * which also starts the wait, is answered with "click it again" rather than
+ * lost without a word. The wait itself is not shortened, nor started by the
+ * focus alone, which a page opened under the pointer would get with no gesture.
  */
-const ARMING_DELAY_MS = 600;
-const armingScript = `(function(){var b=document.querySelector('button.allow');var t=0;
-function off(){clearTimeout(t);t=0;b.disabled=true}
-function arm(){if(t||!document.hasFocus())return;t=setTimeout(function(){b.disabled=false},${ARMING_DELAY_MS})}
+export const ARMING_DELAY_MS = 600;
+
+/** A string as a literal of the page's script, unable to close its element. */
+const scriptString = (text: string): string => JSON.stringify(text).replace(/</g, '\\u003c');
+
+function armingScript(waiting: string, again: string): string {
+  return `(function(){var b=document.querySelector('button.allow');var h=document.querySelector('[data-consent="hint"]');var t=0;var m=false;
+function say(x){h.textContent=x}
+function off(){clearTimeout(t);t=0;b.disabled=true;say(m?${scriptString(again)}:${scriptString(waiting)})}
+function arm(){if(t||!document.hasFocus())return;t=setTimeout(function(){b.disabled=false;if(!m)say('')},${ARMING_DELAY_MS})}
+function missed(e){if(!b.disabled)return;var r=b.getBoundingClientRect();if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom){m=true;say(${scriptString(again)})}}
+document.addEventListener('pointerdown',missed,true);
 ['pointermove','pointerdown','keydown','touchstart'].forEach(function(e){document.addEventListener(e,arm,true)});
 window.addEventListener('blur',off);document.addEventListener('visibilitychange',function(){if(document.hidden)off()});})();`;
+}
 
 /** The page itself, every value from the client escaped. */
 export function renderConsentPage(page: ConsentPage): string {
@@ -224,6 +227,7 @@ button{font:inherit;padding:.6rem 1.4rem;border-radius:8px;cursor:pointer;border
 .deny{background:#fff;color:#1d1d1f}
 .allow{background:#1d1d1f;color:#fff}
 .allow:disabled{opacity:.45;cursor:default}
+.hint{margin:.75rem 0 0;min-height:1.5em;text-align:right;color:#555;font-size:.9rem}
 </style>
 </head>
 <body>
@@ -244,7 +248,8 @@ button{font:inherit;padding:.6rem 1.4rem;border-radius:8px;cursor:pointer;border
 <button type="submit" name="decision" value="deny" class="deny">${escapeHtml(t.deny)}</button>
 <button type="submit" name="decision" value="allow" class="allow" disabled>${escapeHtml(t.allow)}</button>
 </form>
-<script nonce="${escapeHtml(page.nonce)}">${armingScript}</script>
+<p class="hint" data-consent="hint" aria-live="polite">${escapeHtml(t.waiting)}</p>
+<script nonce="${escapeHtml(page.nonce)}">${armingScript(t.waiting, t.again)}</script>
 </main>
 </body>
 </html>

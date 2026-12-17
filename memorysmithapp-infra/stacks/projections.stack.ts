@@ -53,11 +53,29 @@ export class ProjectionsStack extends Stack {
     // bug or by operator, that rewrites the past.
     props.data.auditTable.grantAppendOnly(audit.function);
 
+    // An event the consumer could not record after its retries is kept here,
+    // for 14 days, instead of being dropped: an entry of the trail is never lost
+    // in silence (#699).
+    const auditDlq = new Queue(this, 'AuditDeadLetter', {
+      queueName: physicalName(props.environment, 'mv-audit-dlq'),
+      retentionPeriod: Duration.days(14),
+    });
+
     new Rule(this, 'AllEventsToAudit', {
       eventBus: props.data.eventBus,
       description: 'Every event of every service reaches the audit trail.',
       eventPattern: { source: [{ prefix: 'memorysmith.' }] as never },
-      targets: [new LambdaFunction(audit.function, { retryAttempts: 3 })],
+      targets: [
+        new LambdaFunction(audit.function, { retryAttempts: 3, deadLetterQueue: auditDlq }),
+      ],
+    });
+    mandatoryAlarm(this, 'AuditDeadLetterDepth', {
+      alarmDescription: 'Audit consumer: events in the dead-letter queue, not yet in the trail',
+      metric: auditDlq.metricApproximateNumberOfMessagesVisible({ period: Duration.minutes(5) }),
+      threshold: 1,
+      evaluationPeriods: 1,
+      comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      treatMissingData: TreatMissingData.NOT_BREACHING,
     });
 
     // ---- svc-discovery ------------------------------------------------------

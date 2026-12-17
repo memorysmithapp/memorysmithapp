@@ -1,6 +1,6 @@
 {
   "name": "@memorysmithapp/svc-discovery",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "private": true,
   "type": "module",
   "description": "Discovery bounded context: link graph, vector index and curation facets, three projections over the same events.",
@@ -30,6 +30,6 @@
     "@memorysmithapp/contracts": "workspace:*",
     "@memorysmithapp/kernel": "workspace:*",
     "@memorysmithapp/observability": "workspace:*",
-    "hono": "^4.9.0"
+    "hono": "^4.13.27"
   }
 }

@@ -41,6 +41,11 @@ async function modelOf(publisher: Api, name: string): Promise<string> {
 }
 
 test.describe('the community catalog', () => {
+  // Where the environment keeps one; the case below checks where it keeps none.
+  test.beforeEach(({ state }) => {
+    test.skip(!state.community, 'This environment keeps no community (RN-PRT-097).');
+  });
+
   test('[route:PUT /portability/models/:v/publication] [route:GET /public/catalog] [route:GET /public/catalog/:p] [route:GET /public/catalog/:p/contents] [route:GET /public/catalog/:p/history] [route:POST /portability/catalog/:p/notebooks] [route:DELETE /portability/models/:v/publication] publishes a model, which anybody finds and reads as it stands and a person signed in creates from, and withdraws it', async ({
     other,
     owner,
@@ -225,6 +230,53 @@ test.describe('the community catalog', () => {
     } finally {
       if (publicId) await owner.call('PUT', `/knowledge/community-tags/${publicId}`, { tags: [] });
       await other.call('DELETE', `/portability/models/${notebookId}/publication`);
+      await other.call('DELETE', `/knowledge/notebooks/${notebookId}`);
+    }
+  });
+});
+
+test.describe('an environment that keeps no community (RN-PRT-097)', () => {
+  test.beforeEach(({ state }) => {
+    test.skip(state.community, 'This environment keeps a community.');
+  });
+
+  test('answers every path of the community as one that is not there, and keeps the models of its own', async ({
+    other,
+    owner,
+    anonymous,
+  }) => {
+    const marker = `nocommunity${randomBytes(4).toString('hex')}`;
+    await other.ok('PUT', '/access/profile', { name: 'Functional Author', avatar: 'initials' });
+    const notebookId = await modelOf(other, `Findings ${marker}`);
+    try {
+      // Its own model stands, and nothing of it is published.
+      expect((await other.call('GET', `/portability/models/${notebookId}`)).status).toBe(200);
+      const paths: Array<[Api, string, string, unknown?]> = [
+        [
+          other,
+          'PUT',
+          `/portability/models/${notebookId}/publication`,
+          { language: 'en', acceptLicence: true },
+        ],
+        [other, 'DELETE', `/portability/models/${notebookId}/publication`],
+        [anonymous, 'GET', `/public/catalog?q=${marker}`],
+        [anonymous, 'GET', '/public/catalog/01J0000000000000000000000Z'],
+        [owner, 'GET', '/portability/catalog/01J0000000000000000000000Z'],
+        [
+          owner,
+          'POST',
+          '/portability/catalog/01J0000000000000000000000Z/notebooks',
+          { name: marker, values: {} },
+        ],
+        [owner, 'GET', '/knowledge/community-tags'],
+        [owner, 'PUT', '/knowledge/community-tags/01J0000000000000000000000Z', { tags: [] }],
+      ];
+      for (const [api, method, path, body] of paths) {
+        expect(`${method} ${path} ${(await api.call(method, path, body)).status}`).toBe(
+          `${method} ${path} 404`,
+        );
+      }
+    } finally {
       await other.call('DELETE', `/knowledge/notebooks/${notebookId}`);
     }
   });

@@ -441,18 +441,23 @@ export function createPortabilityRoutes(
     if (!body.success) {
       return fail(c, DomainError.validation('A publication takes the language of the model'));
     }
+    if (!request.authorship.ok) return fail(c, request.authorship.error);
     const published = await useCases.publishModel(request).execute({
       notebookId: c.req.param('v') ?? '',
       language: body.data.language,
       acceptLicence: body.data.acceptLicence,
       author: await request.author(),
+      by: request.authorship.value,
     });
     return present(c, published, (model) => model);
   });
 
   app.delete('/models/:v/publication', async (c) => {
     const request = c.get('portability');
-    const withdrawn = await useCases.withdrawModel(request).execute(c.req.param('v') ?? '');
+    if (!request.authorship.ok) return fail(c, request.authorship.error);
+    const withdrawn = await useCases
+      .withdrawModel(request)
+      .execute(c.req.param('v') ?? '', request.authorship.value);
     return withdrawn.ok ? c.body(null, 204) : fail(c, withdrawn.error);
   });
 

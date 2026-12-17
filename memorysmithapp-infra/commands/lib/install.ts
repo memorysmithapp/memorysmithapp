@@ -194,6 +194,7 @@ export function sesSandboxLine(productionAccess: boolean | null, region: string)
 /** What is left for a person, in the order to do it. */
 export function humanSteps(environment: EnvironmentConfig, roleArn: string | null): string[] {
   const steps: string[] = [];
+  const provider = environment.identityProvider;
   const variables = [
     'INSTALLATION',
     'AWS_ACCOUNT_ID',
@@ -202,10 +203,21 @@ export function humanSteps(environment: EnvironmentConfig, roleArn: string | nul
     'REPOSITORY',
     'REPOSITORY_HOST',
     'ALARM_EMAIL',
-    ...(environment.identityProvider
+    // What this installation chose beyond the defaults, so the pipeline delivers
+    // the same installation the check read (#690).
+    ...(environment.community ? ['COMMUNITY'] : []),
+    ...(environment.delegations.length > 0 ? ['DNS_DELEGATIONS'] : []),
+    ...(provider
       ? ['IDP_NAME', 'IDP_ISSUER', 'IDP_CLIENT_ID', 'SIGN_IN', 'IDP_FIRST_SIGN_IN']
       : []),
+    ...(provider && provider.emailClaim !== 'email' ? ['IDP_EMAIL_CLAIM'] : []),
+    ...(provider?.trustEmail ? ['IDP_TRUST_EMAIL'] : []),
+    ...(provider?.quota ? ['IDP_QUOTA'] : []),
     ...(environment.relay ? ['MAIL', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SENDER_ADDRESS'] : []),
+    ...(environment.relay && environment.relay.subnetIds.length > 0
+      ? ['MAIL_SUBNET_IDS', 'MAIL_SECURITY_GROUP_IDS']
+      : []),
+    ...(!environment.relay && environment.senderAddress ? ['SENDER_ADDRESS'] : []),
   ];
   /** What the pipeline holds as secrets, never as variables (#395, #396). */
   const secrets = [

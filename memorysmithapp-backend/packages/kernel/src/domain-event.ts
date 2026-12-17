@@ -136,10 +136,17 @@ export const KNOWLEDGE_EVENT_TYPES = [
 
 export const DISCOVERY_EVENT_TYPES = ['NoteLinksResolved', 'NoteIndexed', 'LinkBroken'] as const;
 
+/**
+ * A model notebook published to the community catalog, and withdrawn from it:
+ * what anybody on the internet reads, so the trail says who decided it.
+ */
+export const PORTABILITY_EVENT_TYPES = ['ModelPublished', 'ModelWithdrawn'] as const;
+
 export const DOMAIN_EVENT_TYPES = [
   ...ACCESS_EVENT_TYPES,
   ...KNOWLEDGE_EVENT_TYPES,
   ...DISCOVERY_EVENT_TYPES,
+  ...PORTABILITY_EVENT_TYPES,
 ] as const;
 
 export type DomainEventType = (typeof DOMAIN_EVENT_TYPES)[number];

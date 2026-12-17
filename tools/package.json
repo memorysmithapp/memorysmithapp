@@ -1,6 +1,6 @@
 {
   "name": "@memorysmithapp/tools",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "private": true,
   "type": "module",
   "description": "The tools that operate and evaluate MemorySmith from outside: onboarding, product-data maintenance, reports of cost and use, the functional suite and the agent evaluation.",
@@ -22,7 +22,7 @@
     "@memorysmithapp/contracts": "workspace:*"
   },
   "devDependencies": {
-    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@playwright/test": "^1.63.0",
     "@types/node": "^24.3.0",
     "tsx": "^4.20.4",

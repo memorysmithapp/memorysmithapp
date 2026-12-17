@@ -22,7 +22,13 @@
  * be the first thing on the line after it — which is what keeps a code span
  * showing three backticks in the middle of a sentence from opening anything.
  */
-const CONTAINER = String.raw`(?:[ \t]*(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]+))*[ \t]*`;
+/*
+ * Each marker takes no whitespace after it but the one a list item needs, and
+ * the whitespace before the next marker is read by that marker alone: a
+ * pattern that let `>[ \t]?` and the `[ \t]*` after it share a space read
+ * `> > > … x` in a number of ways that grew fourfold with every `> `.
+ */
+const CONTAINER = String.raw`(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])[ \t]))*[ \t]*`;
 /** An opening fence: three or more of one character, then the info string. */
 const OPENING_FENCE = new RegExp(`^(${CONTAINER})(\`{3,}|~{3,})(.*?)\r?$`);
 /** A closing fence: a run and nothing after it but whitespace. */

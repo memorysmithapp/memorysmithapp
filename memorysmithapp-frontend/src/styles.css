@@ -9632,6 +9632,26 @@ button.attachment-thumb:focus-visible {
   }
 }
 /* The Audit page (#602): its filters, and one line per thing that happened. */
+/* The assistants connected to the account, from the Audit page (#695). */
+.connections-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.connections-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.connections-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
 .audit-filters {
   display: grid;
   gap: 12px;

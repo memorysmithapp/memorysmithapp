@@ -36,6 +36,7 @@ import {
 } from '@aws-sdk/client-iam';
 import { DescribeKeyCommand, KMSClient, paginateListAliases } from '@aws-sdk/client-kms';
 import { GetHostedZoneCommand, Route53Client } from '@aws-sdk/client-route-53';
+import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { GetAccountCommand, SESv2Client } from '@aws-sdk/client-sesv2';
 import { GetParameterCommand, GetParametersByPathCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
@@ -46,6 +47,8 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
+  entraTenantOf,
+  identityProviderSecretName,
   installationEnvironmentOf,
   loadInstallationFile,
   physicalName,
@@ -67,6 +70,7 @@ import {
   sesSandboxLine,
   tablesLeftBehind,
 } from './lib/install.js';
+import { graphPermissionLines, rolesOf } from './lib/graph-permissions.js';
 import { servedVersion, type ServingEnvironment } from './lib/release.js';
 import { git, readText, REPOSITORY_ROOT } from './lib/repository.js';
 import { readUpgrades, servedVersionOf } from './lib/served.js';
@@ -266,6 +270,48 @@ if (leftBehind.length > 0) {
 if (!environment.relay) {
   const ses = await new SESv2Client({ region }).send(new GetAccountCommand({})).catch(() => null);
   say(sesSandboxLine(ses?.ProductionAccessEnabled ?? null, region));
+}
+
+// What the organization granted the app of its Entra ID in Microsoft Graph,
+// asked as the app itself: said, never refused (RN-ACC-046, RN-ACC-047).
+const tenant = environment.identityProvider
+  ? entraTenantOf(environment.identityProvider.issuer)
+  : null;
+if (environment.identityProvider && tenant) {
+  const secret =
+    process.env['IDP_CLIENT_SECRET'] ||
+    (await new SecretsManagerClient({ region })
+      .send(new GetSecretValueCommand({ SecretId: identityProviderSecretName(environment) }))
+      .then((found) => found.SecretString ?? '')
+      .catch(() => ''));
+  const answer = secret
+    ? await fetch(
+        `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/token`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            grant_type: 'client_credentials',
+            client_id: environment.identityProvider.clientId,
+            client_secret: secret,
+            scope: 'https://graph.microsoft.com/.default',
+          }),
+        },
+      )
+        .then(async (response) =>
+          response.ok ? ((await response.json()) as { access_token?: string }) : null,
+        )
+        .catch(() => null)
+    : null;
+  const roles = answer?.access_token ? rolesOf(answer.access_token) : null;
+  if (roles) graphPermissionLines(roles).forEach((line) => say(line));
+  else {
+    say(
+      secret
+        ? '  Entra ID gave the app no token for Microsoft Graph, so what it grants is unknown.'
+        : '  the secret of the provider is not set yet, so what Entra ID grants in Microsoft Graph is unknown.',
+    );
+  }
 }
 
 // What a delivery of this checkout would cross, which `deliver` enforces (#668).

@@ -14,7 +14,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import type { ConnectorBindingRequest } from '@memorysmithapp/contracts';
+import { CONNECTION_REVOKED, type ConnectorBindingRequest } from '@memorysmithapp/contracts';
 
 export interface ConnectorBinder {
   /** A token was issued, through the authorization code grant, to this connector. */
@@ -41,6 +41,18 @@ export interface OutgoingRequest {
 
 /** Signs a request, answering the headers to send it with. */
 export type RequestSigner = (request: OutgoingRequest) => Promise<Record<string, string>>;
+
+/**
+ * Access refused to renew a token because the person disconnected its
+ * connection (#695): the proxy hands out nothing, and the assistant has to be
+ * connected again.
+ */
+export class ConnectionRevoked extends Error {
+  constructor() {
+    super('The person disconnected this connection');
+    this.name = 'ConnectionRevoked';
+  }
+}
 
 /** The route of Access the binding is written through. */
 export const CONNECTOR_BINDING_PATH = '/access/connector-bindings';
@@ -87,6 +99,12 @@ export class HttpConnectorBinder implements ConnectorBinder {
       body,
     });
     const response = await this.fetchImpl(url, { method: 'POST', headers, body });
+    if (response.status === 412) {
+      const answer = (await response.json().catch(() => null)) as {
+        details?: { reason?: string };
+      } | null;
+      if (answer?.details?.reason === CONNECTION_REVOKED) throw new ConnectionRevoked();
+    }
     if (!response.ok) {
       throw new Error(`The connector binding was refused with ${response.status}`);
     }

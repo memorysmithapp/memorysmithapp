@@ -32,6 +32,8 @@ export const OPERATION_FIELDS = [
   'channel',
   'agentClient',
   'webClient',
+  'mcpClient',
+  'protocolVersion',
   'status',
   'eventId',
   'errorName',
@@ -79,6 +81,13 @@ export interface OperationLine {
    * itself, on the line of the call each load of the app makes (#526).
    */
   readonly webClient?: string;
+  /**
+   * The name and version an MCP client gave itself in `initialize`, on the
+   * line of that call: which assistant connected, before any Authorship exists.
+   */
+  readonly mcpClient?: string;
+  /** The revision of MCP a client asked for in `initialize`, on the line of that call. */
+  readonly protocolVersion?: string;
   /** The HTTP status answered, on a line of an HTTP API. */
   readonly status?: number;
   /** The event a worker handled. */
@@ -143,6 +152,14 @@ export function sanitize(input: Readonly<Record<string, unknown>>): OperationLin
   const webClient = input['webClient'];
   if (typeof webClient === 'string' && /^[a-z]+-[a-z]+$/.test(webClient)) {
     line['webClient'] = webClient;
+  }
+  const mcpClient = input['mcpClient'];
+  if (typeof mcpClient === 'string' && mcpClient.trim().length > 0) {
+    line['mcpClient'] = mcpClient.replace(CONTROL, ' ').slice(0, 200);
+  }
+  const protocolVersion = input['protocolVersion'];
+  if (typeof protocolVersion === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(protocolVersion)) {
+    line['protocolVersion'] = protocolVersion;
   }
   const status = input['status'];
   if (typeof status === 'number' && Number.isInteger(status) && status >= 100 && status < 600) {

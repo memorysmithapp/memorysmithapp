@@ -55,15 +55,15 @@ describe('DynamoConnectorBindingRepository', () => {
   it('binds an access token once, by the condition of the write', async () => {
     const repository = new DynamoConnectorBindingRepository(contextOf(), db, TABLE_NAME);
 
-    expect(await repository.bindAccessToken('jti-1', claude, IN_AN_HOUR)).toBe(true);
-    expect(await repository.bindAccessToken('jti-1', other, IN_AN_HOUR)).toBe(false);
+    expect(await repository.bindAccessToken('jti-1', claude, IN_AN_HOUR, null)).toBe(true);
+    expect(await repository.bindAccessToken('jti-1', other, IN_AN_HOUR, null)).toBe(false);
     expect((await repository.agentOfAccessToken('jti-1', NOW))?.clientName).toBe('Claude');
   });
 
   it('keys the binding under the subscription of the token, with the TTL of its expiry', async () => {
     const context = contextOf();
     const repository = new DynamoConnectorBindingRepository(context, db, TABLE_NAME);
-    await repository.bindAccessToken('jti-keyed', claude, IN_AN_HOUR);
+    await repository.bindAccessToken('jti-keyed', claude, IN_AN_HOUR, null);
 
     const stored = await db.send(
       new GetCommand({
@@ -77,7 +77,7 @@ describe('DynamoConnectorBindingRepository', () => {
 
   it('answers nothing for a binding past its expiry that the TTL has not removed yet', async () => {
     const repository = new DynamoConnectorBindingRepository(contextOf(), db, TABLE_NAME);
-    await repository.bindAccessToken('jti-expired', claude, IN_AN_HOUR);
+    await repository.bindAccessToken('jti-expired', claude, IN_AN_HOUR, null);
 
     expect(await repository.agentOfAccessToken('jti-expired', IN_AN_HOUR)).toBeNull();
   });
@@ -85,20 +85,20 @@ describe('DynamoConnectorBindingRepository', () => {
   it('replaces the connector a refresh token renews', async () => {
     const repository = new DynamoConnectorBindingRepository(contextOf(), db, TABLE_NAME);
     const hash = 'c'.repeat(64);
-    await repository.bindRefreshToken(hash, other, IN_AN_HOUR);
-    await repository.bindRefreshToken(hash, claude, IN_AN_HOUR);
+    await repository.bindRefreshToken(hash, other, IN_AN_HOUR, null);
+    await repository.bindRefreshToken(hash, claude, IN_AN_HOUR, null);
 
-    expect((await repository.agentOfRefreshToken(hash, NOW))?.clientName).toBe('Claude');
+    expect((await repository.bindingOfRefreshToken(hash, NOW))?.agent.clientName).toBe('Claude');
   });
 
   it('finds no binding under another subscription', async () => {
     const hash = 'd'.repeat(64);
     const bound = new DynamoConnectorBindingRepository(contextOf(), db, TABLE_NAME);
-    await bound.bindAccessToken('jti-isolated', claude, IN_AN_HOUR);
-    await bound.bindRefreshToken(hash, claude, IN_AN_HOUR);
+    await bound.bindAccessToken('jti-isolated', claude, IN_AN_HOUR, null);
+    await bound.bindRefreshToken(hash, claude, IN_AN_HOUR, null);
 
     const elsewhere = new DynamoConnectorBindingRepository(contextOf(), db, TABLE_NAME);
     expect(await elsewhere.agentOfAccessToken('jti-isolated', NOW)).toBeNull();
-    expect(await elsewhere.agentOfRefreshToken(hash, NOW)).toBeNull();
+    expect(await elsewhere.bindingOfRefreshToken(hash, NOW)).toBeNull();
   });
 });

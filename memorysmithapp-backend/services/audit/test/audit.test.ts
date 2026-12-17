@@ -113,27 +113,34 @@ async function seedTrail() {
   return { trail, content };
 }
 
-describe('The trail writes every entry the table hands back', () => {
-  /** A table that leaves the first entries of each answer unwritten, as DynamoDB does under load. */
-  function tableHandingBack(unwrittenPerAnswer: number[]) {
-    const offered: number[] = [];
+describe('The trail writes each entry once, over none', () => {
+  /** A table that keeps what it is given and refuses to write over a key it holds. */
+  function table(failing: string | null = null) {
+    const kept = new Map<string, Record<string, unknown>>();
+    const commands: string[] = [];
     const db = {
       send: async (command: {
-        input: { RequestItems?: Record<string, unknown[]>; Key?: unknown };
+        constructor: { name: string };
+        input: { Item?: Record<string, unknown>; ConditionExpression?: string };
       }) => {
+        commands.push(command.constructor.name);
         // The consumer asks whether the trail of that notebook was closed
         // before it appends anything (RN-AUD-011). No notebook here was.
-        if (!command.input.RequestItems) return {};
-        const requests = command.input.RequestItems['mv-audit'] ?? [];
-        offered.push(requests.length);
-        const unwritten = unwrittenPerAnswer.shift() ?? 0;
-        return unwritten > 0
-          ? { UnprocessedItems: { 'mv-audit': requests.slice(0, unwritten) } }
-          : { UnprocessedItems: {} };
+        const item = command.input.Item;
+        if (!item) return {};
+        if (failing) throw Object.assign(new Error(failing), { name: failing });
+        const key = `${String(item['PK'])}|${String(item['SK'])}`;
+        if (command.input.ConditionExpression && kept.has(key)) {
+          throw Object.assign(new Error('The conditional request failed'), {
+            name: 'ConditionalCheckFailedException',
+          });
+        }
+        kept.set(key, item);
+        return {};
       },
     };
-    const trail = new DynamoAuditTrail(db as never, 'mv-audit', null, async () => undefined);
-    return { trail, offered };
+    const trail = new DynamoAuditTrail(db as never, 'mv-audit');
+    return { trail, kept, commands };
   }
 
   const three = [
@@ -157,17 +164,27 @@ describe('The trail writes every entry the table hands back', () => {
     }),
   ];
 
-  it('offers again only what the table did not write, until it is all written', async () => {
-    const { trail, offered } = tableHandingBack([2, 1, 0]);
+  it('writes each entry with a put that refuses to write over one, and no batch', async () => {
+    const { trail, kept, commands } = table();
     await new AuditEventConsumer(new RecordEvents(trail, trail)).consume(three);
-    expect(offered).toEqual([3, 2, 1]);
+    expect([...kept.values()].filter((item) => item['entity'] === 'AUDIT')).toHaveLength(3);
+    expect(commands).not.toContain('BatchWriteCommand');
   });
 
-  it('fails when entries stay unwritten, so the events are delivered again', async () => {
-    const { trail } = tableHandingBack([3, 3, 3, 3, 3, 3]);
+  it('finds an event delivered again already written, and leaves its entry as it was', async () => {
+    const { trail, kept } = table();
+    const consumer = new AuditEventConsumer(new RecordEvents(trail, trail));
+    await consumer.consume(three);
+    const before = [...kept.values()];
+    await consumer.consume(three);
+    expect([...kept.values()]).toEqual(before);
+  });
+
+  it('fails when the table refuses for any other reason, so the events are delivered again', async () => {
+    const { trail } = table('ProvisionedThroughputExceededException');
     await expect(
       new AuditEventConsumer(new RecordEvents(trail, trail)).consume(three),
-    ).rejects.toThrow('not written');
+    ).rejects.toThrow('ProvisionedThroughputExceededException');
   });
 });
 

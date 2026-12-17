@@ -2,7 +2,7 @@
  * Value objects of the Access context.
  */
 
-import { DomainError, err, ok, type Result } from '@memorysmithapp/kernel';
+import { DomainError, err, Instant, ok, type Result } from '@memorysmithapp/kernel';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -297,6 +297,12 @@ export const ACCESS_LIMITS = {
    */
   connectorRefreshTokenDays: 30,
   /**
+   * How long a disconnected connection, and each hour of the attempts refused
+   * after it, is kept for the Audit page, as the reads of an agent are
+   * (RN-AUD-018, #695).
+   */
+  connectionTrailDays: 90,
+  /**
    * The ceiling of a picture somebody uploads, in bytes (RN-ACC-022).
    *
    * An avatar is not content of a notebook: it rides on no notebook, counts
@@ -310,3 +316,9 @@ export const ACCESS_LIMITS = {
   /** The side, in pixels, the interface draws a picture down to before sending it. */
   avatarSide: 256,
 } as const;
+
+/** The start of the hour an instant falls in: the refused attempts of a connection are counted by it (#695). */
+export function hourOf(at: Instant): Instant {
+  const start = Instant.fromEpochMillis(Math.floor(at.toEpochSeconds() / 3600) * 3600 * 1000);
+  return start.ok ? start.value : at;
+}

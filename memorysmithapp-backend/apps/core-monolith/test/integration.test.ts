@@ -949,6 +949,19 @@ describe('Portability answers over the API', () => {
     ).json()) as { content: string };
     expect(past.content).toContain('Art. 75.');
     expect(past.content).not.toContain('redacao nova');
+
+    /**
+     * The Audit page lists the edit of both notebooks: an imported entry has
+     * an id of its own, so it is never taken for the one it came from (#698).
+     */
+    const timeline = (await (
+      await call(`/audit/timeline?from=${encodeURIComponent('2000-01-01T00:00:00.000Z')}&limit=100`)
+    ).json()) as { lines: Array<{ id: string; kind: string; notebookId: string }> };
+    const edits = timeline.lines.filter((line) => line.kind === 'NoteUpdated');
+    expect(edits.map((line) => line.notebookId).sort()).toEqual(
+      [notebookId, job.notebookId].sort(),
+    );
+    expect(new Set(edits.map((line) => line.id)).size).toBe(2);
   });
 
   /**

@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { tagKey, tagMatches, tagsMatchAll } from '@memorysmithapp/contracts';
 import { listCommunityTags, listPersonalTags } from '../../shared/api/source';
 import { queryKeys } from '../../shared/api/query-keys';
+import { communityOn } from '../../shared/config/runtime-config';
 
 /** The person's own tags, by notebook. */
 export function usePersonalTags(): ReadonlyMap<string, string[]> {
@@ -14,9 +15,16 @@ export function usePersonalTags(): ReadonlyMap<string, string[]> {
   return new Map((query.data ?? []).map((entry) => [entry.notebookId, entry.tags]));
 }
 
-/** The person's own tags, by community model (#653). */
+/**
+ * The person's own tags, by community model (#653); none, and never asked, on
+ * an installation with its community off.
+ */
 export function useCommunityTags(): ReadonlyMap<string, string[]> {
-  const query = useQuery({ queryKey: queryKeys.communityTags(), queryFn: listCommunityTags });
+  const query = useQuery({
+    queryKey: queryKeys.communityTags(),
+    queryFn: listCommunityTags,
+    enabled: communityOn(),
+  });
   return new Map((query.data ?? []).map((entry) => [entry.publicId, entry.tags]));
 }
 

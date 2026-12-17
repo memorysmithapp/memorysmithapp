@@ -36,12 +36,14 @@ import {
 import type { DashboardCross } from './gateway.js';
 import {
   argumentsOf,
-  CATALOG_VERSION,
+  catalogueOf,
   SESSION_WRITES,
   TOOL_CATALOG,
   toolSignature,
   WORK_SESSION_TOOLS,
+  type Catalogue,
 } from './catalog.js';
+import { withoutCommunityTools } from './community.js';
 import {
   createdNotebookOf,
   finishAnswer,
@@ -58,7 +60,7 @@ import { refreshSteps } from './refresh.js';
 import { PRODUCTION_DEFAULT } from './environment.js';
 import { whoAmI } from './whoami.js';
 import { namesATable, noticesOf, type NoteNotice } from './notices.js';
-import { DESIGN_NOTEBOOK_SKILL, SKILLS, skillNamed } from './skills.js';
+import { DESIGN_NOTEBOOK_SKILL, SKILLS, skillBodyOf, skillNamed } from './skills.js';
 import {
   GatewayError,
   type AccessGateway,
@@ -1003,7 +1005,19 @@ export class McpToolAdapter {
     private readonly deployment: Deployment = PRODUCTION_DEFAULT,
     /** The upload host of this environment, whose probe whoami names (#467). */
     private readonly uploadsOrigin: string | null = null,
-  ) {}
+    /** Whether this installation keeps a community catalog, whose tools it serves only then. */
+    private readonly community = true,
+  ) {
+    this.catalogue = catalogueOf(community);
+  }
+
+  /** The tools this installation serves, and the version whoami and every refusal name. */
+  private readonly catalogue: Catalogue;
+
+  /** A text of the connector's own, without the community's tools where it is off. */
+  private said(text: string): string {
+    return this.community ? text : withoutCommunityTools(text);
+  }
 
   async call(
     name: string,
@@ -1297,11 +1311,11 @@ export class McpToolAdapter {
    * this server serves rather than refusing bare. Null when the call fits.
    */
   private outOfCatalogue(name: string, args: Record<string, unknown>): string | null {
-    const tool = TOOL_CATALOG.find((each) => each.name === name);
+    const tool = this.catalogue.tools.find((each) => each.name === name);
     if (!tool) {
       return (
         `UNKNOWN_TOOL: there is no tool named "${name}" in the catalogue this server serves, ` +
-        `\`${CATALOG_VERSION}\`. whoami lists every tool it has, with its arguments.`
+        `\`${this.catalogue.version}\`. whoami lists every tool it has, with its arguments.`
       );
     }
     const { names, required } = argumentsOf(tool);
@@ -1312,7 +1326,7 @@ export class McpToolAdapter {
       `VALIDATION: ${name} was called with arguments that do not fit it as this server serves it.`,
       ...missing.map((key) => `${name} requires the argument "${key}".`),
       ...unknown.map((key) => `${name} takes no argument "${key}".`),
-      `Nothing was done. The tool is \`${toolSignature(tool)}\`, in the catalogue \`${CATALOG_VERSION}\`.`,
+      `Nothing was done. The tool is \`${toolSignature(tool)}\`, in the catalogue \`${this.catalogue.version}\`.`,
     ].join(' ');
   }
 
@@ -1350,13 +1364,15 @@ export class McpToolAdapter {
           access.connector(caller),
           knowledge.listNotebooks(caller),
         ]);
-        return text(whoAmI(caller, connector, notebooks, this.deployment, this.uploadsOrigin));
+        return text(
+          whoAmI(caller, connector, notebooks, this.deployment, this.uploadsOrigin, this.catalogue),
+        );
       }
 
       // The Work session every write runs in (#577, RN-AGT-075).
       case 'begin_work': {
         const session = await this.gateways.work.begin(caller, intentOf(args));
-        return text(await this.plan(session, 0, caller));
+        return text(this.said(await this.plan(session, 0, caller)));
       }
 
       case 'add_intent': {
@@ -1365,7 +1381,7 @@ export class McpToolAdapter {
           String(args['session']),
           intentOf(args),
         );
-        return text(await this.plan(session, session.intents.length - 1, caller));
+        return text(this.said(await this.plan(session, session.intents.length - 1, caller)));
       }
 
       case 'finish_work': {
@@ -1397,7 +1413,7 @@ export class McpToolAdapter {
             available: SKILLS.map((each) => ({ name: each.name, task: each.task })),
           });
         }
-        return text(skill.body);
+        return text(skillBodyOf(skill, this.community));
       }
 
       case 'list_notebooks': {

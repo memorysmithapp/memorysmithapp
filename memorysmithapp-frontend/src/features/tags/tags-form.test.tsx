@@ -8,37 +8,49 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TagsForm as TagsFormType } from './TagsDialog';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import type { TagsDialog as TagsDialogType, TagsForm as TagsFormType } from './TagsDialog';
+import type { useCommunityTags as UseCommunityTags } from './tags';
+import { loadTestConfig } from '../../shared/config/runtime-config.fixture';
 
 const NOTEBOOK = { id: '01J8X2K9QZ3M4N5P6R7S8T9V0A', name: 'Cálculo I', tags: ['semester:1'] };
 
-const api = vi.hoisted(() => ({ own: vi.fn(), personal: vi.fn(), community: vi.fn() }));
+const api = vi.hoisted(() => ({
+  own: vi.fn(),
+  personal: vi.fn(),
+  community: vi.fn(),
+  listCommunity: vi.fn(async () => []),
+}));
 
 vi.mock('../../shared/api/source', () => ({
   setNotebookTags: api.own,
   setPersonalTags: api.personal,
   setCommunityTags: api.community,
   listPersonalTags: vi.fn(async () => []),
+  listCommunityTags: api.listCommunity,
 }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let TagsForm: typeof TagsFormType;
+let TagsDialog: typeof TagsDialogType;
+let useCommunityTags: typeof UseCommunityTags;
 let host: HTMLDivElement;
 let root: Root;
 let client: QueryClient;
-let done: ReturnType<typeof vi.fn>;
+let done: Mock<() => void>;
 
 beforeAll(async () => {
   await (await import('../../i18n')).default.changeLanguage('en_US');
-  ({ TagsForm } = await import('./TagsDialog'));
+  ({ TagsForm, TagsDialog } = await import('./TagsDialog'));
+  ({ useCommunityTags } = await import('./tags'));
 }, 30_000);
 
 beforeEach(() => {
   api.own.mockReset().mockImplementation(async (_id: string, tags: string[]) => tags);
   api.personal.mockReset().mockImplementation(async (_id: string, tags: string[]) => tags);
   api.community.mockReset().mockImplementation(async (_id: string, tags: string[]) => tags);
+  api.listCommunity.mockClear();
   done = vi.fn();
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   host = document.createElement('div');
@@ -124,5 +136,48 @@ describe('the tags of a notebook', () => {
     expect(client.getQueryData(['community-tags'])).toEqual([
       { publicId: NOTEBOOK.id, tags: ['to-read'] },
     ]);
+  });
+});
+
+describe("the person's tags on community models, on an installation", () => {
+  afterEach(async () => {
+    await loadTestConfig(true);
+  });
+
+  function Reader() {
+    const tags = useCommunityTags();
+    return <p>{tags.size}</p>;
+  }
+
+  async function mountCommunity(): Promise<void> {
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <Reader />
+          <TagsDialog
+            open
+            onClose={done}
+            notebook={NOTEBOOK}
+            administers={false}
+            returnFocus={{ current: null }}
+            community
+          />
+        </QueryClientProvider>,
+      );
+    });
+  }
+
+  it('that serves the community, are read and written', async () => {
+    await loadTestConfig(true);
+    await mountCommunity();
+    expect(api.listCommunity).toHaveBeenCalled();
+    expect(document.querySelector(`#personal-tags-${NOTEBOOK.id}`)).not.toBeNull();
+  });
+
+  it('with its community off, are neither read nor offered to write', async () => {
+    await loadTestConfig(false);
+    await mountCommunity();
+    expect(api.listCommunity).not.toHaveBeenCalled();
+    expect(document.querySelector(`#personal-tags-${NOTEBOOK.id}`)).toBeNull();
   });
 });

@@ -1,20 +1,15 @@
 /**
- * The cost budgets of the account (#279).
+ * The cost budget of the account an environment runs in (#279, #682).
  *
- * A budget belongs to the account, not to an environment, and production owns
- * the account, so only production declares them, beside the topic of its
- * alarms, and a delivery of production creates them. Two of them:
- *
- * - the whole account, above the floor it costs standing still, so an alert
- *   says something happened rather than that a month went by; it counts every
- *   product the account runs, `memorysmith-chat` and what carries no tag
- *   included, and is their ceiling (#664);
- * - MemorySmith's staging alone, read through the tags `app:project` and
- *   `app:environment` (#280, #664), so a runaway staging is told apart from the
- *   use of production and from the staging of another product.
- *
- * Both notify the address the alarms notify, which arrives as context from the
- * variable `ALARM_EMAIL` of the delivery and is never in the repository.
+ * Each environment runs in an account of its own (#679), so the budget of an
+ * account is the budget of the environment, declared by its own *Network*
+ * stack and created by its own delivery. It counts the whole account, what
+ * carries no tag included, the hosted zone, the keys and the tax, because that
+ * is what the account is billed. An environment declares one wherever it has an
+ * address for the alerts: production always, staging when its delivery carries
+ * `ALARM_EMAIL`. The limit is `BUDGET_LIMITS`, or the `BUDGET` of an
+ * installation. The budget of the organization over every account lives in its
+ * management account, kept by hand, outside this repository (#675).
  */
 
 import { CfnBudget } from 'aws-cdk-lib/aws-budgets';
@@ -27,93 +22,55 @@ export interface BudgetAlert {
   readonly percent: number;
 }
 
-/** A budget as this account declares it. */
-export interface BudgetSpec {
-  readonly name: string;
-  /** US dollars a month. */
-  readonly limit: number;
-  /**
-   * Only the cost of the resources carrying every one of these tags, by key;
-   * none, the whole account.
-   */
-  readonly tags?: Readonly<Record<string, string>>;
-  readonly alerts: readonly BudgetAlert[];
-}
-
 /**
- * The fixed base of the account after 0.11.0 is about US$ 6–7 a month, and
- * October 2026 was forecast just above the 12 it was held at before the
- * dashboards and the daily count of active people were added (#270), so the
- * whole account was held at 20 and staging, which costs cents on a normal day,
- * at 3. Since December 2026 the account also runs `memorysmith-chat`, which
- * holds its own budgets at 20 and, for its staging, 5, so the account is held
- * at 40, MemorySmith's 20 and the chat's (#664). The names differ from the two
- * budgets made by hand before these, which are deleted once these exist,
- * because a budget name is unique in an account.
+ * Close to the limit, at it, and when the month is forecast past it. The limits
+ * sit just above what the account costs, so an earlier alert would arrive every
+ * month and say nothing.
  */
-export const BUDGETS: readonly BudgetSpec[] = [
-  {
-    name: 'memorysmith-account-monthly',
-    limit: 40,
-    alerts: [
-      { kind: 'ACTUAL', percent: 80 },
-      { kind: 'ACTUAL', percent: 100 },
-      { kind: 'FORECASTED', percent: 100 },
-    ],
-  },
-  {
-    name: 'memorysmith-staging-monthly',
-    limit: 3,
-    tags: { 'app:project': 'memorysmith', 'app:environment': 'staging' },
-    alerts: [
-      { kind: 'ACTUAL', percent: 100 },
-      { kind: 'FORECASTED', percent: 100 },
-    ],
-  },
+export const BUDGET_ALERTS: readonly BudgetAlert[] = [
+  { kind: 'ACTUAL', percent: 95 },
+  { kind: 'ACTUAL', percent: 100 },
+  { kind: 'FORECASTED', percent: 100 },
 ];
 
 /**
- * The cost of what carries every one of `tags`. A filter expression, and not
- * the cost filters, because the cost filters join two values of the same key,
- * `TagKeyValue`, with an OR.
+ * The name of the budget, unique in its account, with the environment in it,
+ * because an installation may run both environments in one account. The names
+ * of the budgets before #682, `memorysmith-account-monthly` and
+ * `memorysmith-staging-monthly` declared by production, are not reused: a
+ * delivery of production deletes both and creates this one.
  */
-function everyTag(tags: Readonly<Record<string, string>>): CfnBudget.ExpressionProperty {
-  const each = Object.entries(tags).map(([key, value]): CfnBudget.ExpressionProperty => ({
-    tags: { key, values: [value], matchOptions: ['EQUALS'] },
-  }));
-  return each.length === 1 ? each[0]! : { and: each };
+export function budgetName(environment: EnvironmentConfig): string {
+  return environment.installation
+    ? `memorysmith-${environment.installation}-${environment.name}-monthly`
+    : `memorysmith-${environment.name}-monthly`;
 }
 
-export class CostBudgets extends Construct {
+export class CostBudget extends Construct {
   constructor(scope: Construct, id: string, props: { readonly environment: EnvironmentConfig }) {
     super(scope, id);
-    const address = props.environment.alarmEmail;
-    if (props.environment.name !== 'production' || !address) {
+    const budget = props.environment.budget;
+    if (!budget) {
       throw new Error(
-        `The budgets belong to the account, which production owns, and need its address: ${props.environment.name} declares none.`,
+        `The ${props.environment.name} environment declares no budget: it has no address for its alerts, or a limit of 0.`,
       );
     }
-    for (const spec of BUDGETS) {
-      new CfnBudget(this, spec.name, {
-        budget: {
-          budgetName: props.environment.installation
-            ? spec.name.replace('memorysmith-', `memorysmith-${props.environment.installation}-`)
-            : spec.name,
-          budgetType: 'COST',
-          timeUnit: 'MONTHLY',
-          budgetLimit: { amount: spec.limit, unit: 'USD' },
-          ...(spec.tags ? { filterExpression: everyTag(spec.tags) } : {}),
+    new CfnBudget(this, 'Budget', {
+      budget: {
+        budgetName: budgetName(props.environment),
+        budgetType: 'COST',
+        timeUnit: 'MONTHLY',
+        budgetLimit: { amount: budget.limit, unit: 'USD' },
+      },
+      notificationsWithSubscribers: BUDGET_ALERTS.map((alert) => ({
+        notification: {
+          notificationType: alert.kind,
+          comparisonOperator: 'GREATER_THAN',
+          threshold: alert.percent,
+          thresholdType: 'PERCENTAGE',
         },
-        notificationsWithSubscribers: spec.alerts.map((alert) => ({
-          notification: {
-            notificationType: alert.kind,
-            comparisonOperator: 'GREATER_THAN',
-            threshold: alert.percent,
-            thresholdType: 'PERCENTAGE',
-          },
-          subscribers: [{ subscriptionType: 'EMAIL', address }],
-        })),
-      });
-    }
+        subscribers: [{ subscriptionType: 'EMAIL', address: budget.address }],
+      })),
+    });
   }
 }

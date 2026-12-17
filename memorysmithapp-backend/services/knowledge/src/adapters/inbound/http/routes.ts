@@ -188,6 +188,16 @@ function declaredContext(raw: unknown): Result<NoteContext | null, DomainError> 
   return ok(parsed.data);
 }
 
+/**
+ * An identifier of the body as the route reads it: a string, or nothing. The
+ * Work gate reads the same field only when it is a string, so a value of any
+ * other shape that `String()` would turn into an id (`["01J…"]`) is refused
+ * here instead of written past the gate (#696).
+ */
+function idOf(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
 function parseNotebookId(raw: string | undefined): Result<NotebookId, DomainError> {
   return NotebookId.create(raw ?? '');
 }
@@ -738,11 +748,11 @@ export function createKnowledgeRoutes(useCases: KnowledgeUseCases): Hono<{ Varia
       afterNoteId?: string | null;
       context?: unknown;
     };
-    const folderId = FolderId.create(String(body.folderId ?? ''));
+    const folderId = FolderId.create(idOf(body.folderId));
     if (!folderId.ok) return fail(c, folderId.error);
     const context = declaredContext(body.context);
     if (!context.ok) return fail(c, context.error);
-    const after = body.afterNoteId ? NoteId.create(body.afterNoteId) : null;
+    const after = body.afterNoteId ? NoteId.create(idOf(body.afterNoteId)) : null;
     if (after && !after.ok) return fail(c, after.error);
 
     const created = await useCases.createNote(request).execute({
@@ -835,7 +845,7 @@ export function createKnowledgeRoutes(useCases: KnowledgeUseCases): Hono<{ Varia
     if (!noteId.ok) return fail(c, noteId.error);
 
     const body = (await c.req.json().catch(() => ({}))) as { afterNoteId?: string | null };
-    const after = body.afterNoteId ? NoteId.create(body.afterNoteId) : null;
+    const after = body.afterNoteId ? NoteId.create(idOf(body.afterNoteId)) : null;
     if (after && !after.ok) return fail(c, after.error);
 
     const reordered = await useCases.reorderNote(request).execute({
@@ -867,11 +877,14 @@ export function createKnowledgeRoutes(useCases: KnowledgeUseCases): Hono<{ Varia
     };
     const context = declaredContext(body.context);
     if (!context.ok) return fail(c, context.error);
-    const toFolderId = FolderId.create(String(body.toFolderId ?? ''));
+    const toFolderId = FolderId.create(idOf(body.toFolderId));
     if (!toFolderId.ok) return fail(c, toFolderId.error);
-    const toNotebookId = body.toNotebookId ? NotebookId.create(body.toNotebookId) : null;
+    const toNotebookId =
+      body.toNotebookId !== undefined && body.toNotebookId !== null && body.toNotebookId !== ''
+        ? NotebookId.create(idOf(body.toNotebookId))
+        : null;
     if (toNotebookId && !toNotebookId.ok) return fail(c, toNotebookId.error);
-    const after = body.afterNoteId ? NoteId.create(body.afterNoteId) : null;
+    const after = body.afterNoteId ? NoteId.create(idOf(body.afterNoteId)) : null;
     if (after && !after.ok) return fail(c, after.error);
 
     const moved = await useCases.moveNote(request).execute({

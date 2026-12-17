@@ -32,6 +32,7 @@ import {
   type RecognisedNotation,
   type WorkKind,
 } from '@memorysmithapp/contracts';
+import { withoutCommunityTools } from './community.js';
 
 export interface Skill {
   /** Stable identifier, and the argument `get_skill` takes. */
@@ -1606,6 +1607,44 @@ export const SKILLS: readonly Skill[] = [
     body: CONVERT_INLINE_TAGS,
   },
 ];
+
+/**
+ * What a skill says of the community catalog, which an installation with its
+ * community off leaves out, since none of its tools is served there: the
+ * paragraph that finds models others published, and the step that publishes
+ * one, said without it.
+ */
+const COMMUNITY_PASSAGES: ReadonlyArray<readonly [string, string]> = [
+  [
+    `When none of the subscription fits, \`search_community_models\` finds the models
+others published to the community. Read the one that fits with the person with
+\`read_community_model\`, which answers it whole as it stands and the history of
+its changes, and create from it with \`create_notebook_from_community_model\` the
+same way: the notebook is written in this subscription and depends on nothing of
+the model.
+
+`,
+    '',
+  ],
+  [
+    `5. Sharing or publishing it is the author's decision, never a step of this
+   method. When they ask to publish it to the community with \`publish_model\`,
+   say first that every distribution of a model is under CC0 1.0 — anybody may
+   reuse and republish it freely — and pass \`acceptLicence\` only once they
+   agree. Giving credit to a model it was based on is optional.`,
+    `5. Sharing it is the author's decision, never a step of this method. Say first
+   that every distribution of a model is under CC0 1.0 — anybody may reuse and
+   republish it freely. Giving credit to a model it was based on is optional.`,
+  ],
+];
+
+/** The body of a skill as this installation serves it, without the community where it is off. */
+export function skillBodyOf(skill: Skill, community: boolean): string {
+  if (community) return skill.body;
+  return withoutCommunityTools(
+    COMMUNITY_PASSAGES.reduce((body, [said, unsaid]) => body.replace(said, unsaid), skill.body),
+  );
+}
 
 export function skillNamed(name: string): Skill | undefined {
   return SKILLS.find((skill) => skill.name === name);

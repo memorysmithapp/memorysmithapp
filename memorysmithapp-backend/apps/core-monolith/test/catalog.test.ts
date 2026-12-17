@@ -116,6 +116,44 @@ beforeEach(async () => {
 });
 
 describe('publishing a model to the community (#360)', () => {
+  it('leaves in the trail of the notebook who published and who withdrew it (INV-07)', async () => {
+    const { publicId } = await json<{ publicId: string }>(await publish(OWNER.token, notebookId));
+    const withdrawn = await call(OWNER.token, `/portability/models/${notebookId}/publication`, {
+      method: 'DELETE',
+    });
+    expect(withdrawn.status).toBe(204);
+
+    const told = harness.events.published.filter((event) => event.type.startsWith('Model'));
+    expect(told.map((event) => [event.type, event.subject, event.subjectId])).toEqual([
+      ['ModelPublished', 'NOTEBOOK', notebookId],
+      ['ModelWithdrawn', 'NOTEBOOK', notebookId],
+    ]);
+    expect(told.map((event) => event.authorship.user.value)).toEqual([OWNER.sub, OWNER.sub]);
+    expect(told.map((event) => event.payload)).toEqual([
+      { notebookId, publicId, language: 'pt-BR' },
+      { notebookId, publicId },
+    ]);
+
+    // The trail takes them as it takes any event of the bus.
+    await harness.auditConsumer.consume(
+      told.map((event) => ({
+        eventId: event.eventId,
+        type: event.type,
+        occurredAt: event.occurredAt.toISOString(),
+        subscriptionId: event.subscriptionId.value,
+        subject: event.subject,
+        subjectId: event.subjectId,
+        authorship: event.authorship.toJSON(),
+        contentRef: null,
+        payload: event.payload,
+      })),
+    );
+    const trail = await harness.auditTrail.timelineOf('NOTEBOOK', notebookId);
+    expect(trail.map((entry) => entry.type)).toEqual(
+      expect.arrayContaining(['ModelPublished', 'ModelWithdrawn']),
+    );
+  });
+
   it('asks for a name to show, never the e-mail, and for CC0 1.0', async () => {
     // A name that is the e-mail is no name: the catalog never shows an e-mail.
     await named(OWNER.email, OWNER.email);
@@ -435,5 +473,58 @@ describe("a person's own tags on a model of the community (#653, RN-KNW-112)", (
       body: {},
     });
     expect((await tagOn(STRANGER.token, publicId, ['college'])).status).toBe(404);
+  });
+});
+
+describe('an installation with its community off', () => {
+  beforeEach(async () => {
+    harness = buildTestApp(undefined, { community: false });
+    harness.verifier.issue(OPERATOR, {
+      sub: 'platform-admin',
+      email: 'admin@memorysmith.app',
+      groups: ['platform-admin'],
+    });
+    ownerSubscription = await onboard(OWNER);
+    await onboard(STRANGER);
+    await named(OWNER.email, 'Ana Pereira');
+    notebookId = await modelOf(OWNER.token, 'Licitações {{orgao}}');
+  });
+
+  it('answers every path of the community as if it were not there, whoever asks', async () => {
+    expect((await publish(OWNER.token, notebookId)).status).toBe(404);
+    expect(
+      (
+        await call(OWNER.token, `/portability/models/${notebookId}/publication`, {
+          method: 'DELETE',
+        })
+      ).status,
+    ).toBe(404);
+    expect((await call(null, '/public/catalog')).status).toBe(404);
+    expect((await call(null, '/public/catalog?q=procurement')).status).toBe(404);
+    expect((await call(null, '/public/catalog/01JBQ2X0000000000000000000')).status).toBe(404);
+    expect(
+      (
+        await call(STRANGER.token, '/portability/catalog/01JBQ2X0000000000000000000/notebooks', {
+          method: 'POST',
+          body: { name: 'Mine', values: { orgao: 'Prefeitura' } },
+        })
+      ).status,
+    ).toBe(404);
+    expect((await call(STRANGER.token, '/knowledge/community-tags')).status).toBe(404);
+    expect(
+      (
+        await call(STRANGER.token, '/knowledge/community-tags/01JBQ2X0000000000000000000', {
+          method: 'PUT',
+          body: { tags: ['saude'] },
+        })
+      ).status,
+    ).toBe(404);
+    expect(await harness.catalog.list()).toEqual([]);
+  });
+
+  it('keeps the model itself, which is no part of the community', async () => {
+    const model = await call(OWNER.token, `/portability/models/${notebookId}`);
+    expect(model.status).toBe(200);
+    expect(await json<Record<string, unknown>>(model)).toMatchObject({ notebookId });
   });
 });

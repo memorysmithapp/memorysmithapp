@@ -9,7 +9,7 @@
  * which notes show it. Several blocks naming one table are one reference.
  */
 
-const CONTAINER = String.raw`(?:[ \t]*(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]+))*[ \t]*`;
+const CONTAINER = String.raw`(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])[ \t]))*[ \t]*`;
 const OPENING = new RegExp(`^(${CONTAINER})(\`{3,}|~{3,})(.*?)\\s*$`);
 const CLOSING = new RegExp(`^${CONTAINER}(\`{3,}|~{3,})[ \\t]*$`);
 /** What a line inside a block may carry in front of its text, in a quote or a list. */

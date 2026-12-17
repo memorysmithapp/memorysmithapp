@@ -31,7 +31,11 @@ import { ServiceLambda } from '../constructs/service-lambda.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { readFileSync } from 'node:fs';
-import { physicalName, type EnvironmentConfig } from '../config/environments.js';
+import {
+  developmentOrigins,
+  physicalName,
+  type EnvironmentConfig,
+} from '../config/environments.js';
 import {
   entraTenantOf,
   identityProviderSecretName,
@@ -297,10 +301,19 @@ export class IdentityStack extends Stack {
       });
     }
 
+    /**
+     * The interface and the connector sign in through managed login only, the
+     * authorization code flow, which needs no auth flow of the client. The
+     * password flow by SRP stays only while the password is a way in: with
+     * `SIGN_IN=idp` a local password would sign in past the organization's
+     * provider and its second factor, and an account disabled there.
+     */
+    const passwordFlow = props.environment.identityProvider?.signIn !== 'idp';
+
     this.proxyClient = this.userPool.addClient('CimdProxyClient', {
       userPoolClientName: 'cimd-proxy',
       generateSecret: false,
-      authFlows: { userSrp: true },
+      authFlows: { userSrp: passwordFlow },
       ...(federation ? { supportedIdentityProviders: federation.admitted } : {}),
       oAuth: {
         flows: { authorizationCodeGrant: true },
@@ -321,7 +334,7 @@ export class IdentityStack extends Stack {
       userPoolClientName: 'memorysmith-web',
       generateSecret: false,
       authFlows: {
-        userSrp: true,
+        userSrp: passwordFlow,
         // Lets an account administrator obtain a token without the hosted UI,
         // which is how the deployment is verified end to end. It is reachable
         // only through the admin API, and that needs IAM permission on the
@@ -334,9 +347,12 @@ export class IdentityStack extends Stack {
         scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, cognito.OAuthScope.PROFILE],
         callbackUrls: [
           `https://${props.siteDomainName}/auth/callback`,
-          'http://localhost:5173/auth/callback',
+          ...developmentOrigins(props.environment).map((origin) => `${origin}/auth/callback`),
         ],
-        logoutUrls: [`https://${props.siteDomainName}/`, 'http://localhost:5173/'],
+        logoutUrls: [
+          `https://${props.siteDomainName}/`,
+          ...developmentOrigins(props.environment).map((origin) => `${origin}/`),
+        ],
       },
       preventUserExistenceErrors: true,
       accessTokenValidity: Duration.hours(1),

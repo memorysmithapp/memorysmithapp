@@ -40,6 +40,12 @@ export interface RunState {
   /** The version the deploy under test serves, when the pipeline says which. */
   readonly version: string | null;
   readonly surfaces: Surfaces;
+  /**
+   * Whether the environment keeps a community catalog, as its `/config.json`
+   * says: the cases of the community run only where it does, and the case of
+   * an installation with none only where it does not.
+   */
+  readonly community: boolean;
   readonly userPoolId: string;
   readonly webClientId: string;
   readonly accounts: {

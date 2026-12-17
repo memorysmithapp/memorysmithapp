@@ -4,8 +4,9 @@
  * subscription claim, even when a link to one exists.
  */
 
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 
 type Handler = (event: {
   triggerSource?: string;
@@ -166,5 +167,88 @@ describe('the face of a federated person, on every sign-in (RN-ACC-046, #561)', 
     );
 
     expect(claims['subscription_status']).toBe('active');
+  });
+});
+
+describe('a person the directory of the organization dropped, on a refresh (RN-ACC-047)', () => {
+  const federated = {
+    ...attributes,
+    identities: JSON.stringify([{ providerName: 'Acme', userId: 'f3b1c2d4' }]),
+  };
+
+  /** Entra ID answering the token of the app, then the users of that address. */
+  function directoryAnswering(users: number | Array<{ accountEnabled?: boolean }>) {
+    vi.spyOn(SecretsManagerClient.prototype, 'send').mockImplementation(async () => ({
+      SecretString: 'the-secret',
+    }));
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).includes('/oauth2/v2.0/token')) {
+        return new Response(JSON.stringify({ access_token: 'app-token', expires_in: 3599 }));
+      }
+      return typeof users === 'number'
+        ? new Response('{}', { status: users })
+        : new Response(JSON.stringify({ value: users }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  const refresh = (userAttributes: Record<string, string>) =>
+    handler({ triggerSource: 'TokenGeneration_RefreshTokens', request: { userAttributes } });
+
+  beforeAll(() => {
+    process.env['PICTURES_TENANT'] = 'acme-tenant';
+    process.env['PICTURES_CLIENT_ID'] = 'acme-client';
+    process.env['PICTURES_SECRET_ID'] = 'acme-secret';
+  });
+  afterAll(() => {
+    delete process.env['PICTURES_TENANT'];
+    delete process.env['PICTURES_CLIENT_ID'];
+    delete process.env['PICTURES_SECRET_ID'];
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('refuses the refresh of a person the directory disabled, asked by the address', async () => {
+    linkedToOne();
+    const fetchMock = directoryAnswering([{ accountEnabled: false }]);
+    await expect(refresh(federated)).rejects.toThrow('disabled');
+    const asked = new URL(String(fetchMock.mock.calls[1]?.[0]));
+    expect(asked.searchParams.get('$filter')).toBe(
+      "userPrincipalName eq 'ana@example.com' or mail eq 'ana@example.com'",
+    );
+  });
+
+  it('refuses the refresh of a person the directory no longer holds', async () => {
+    linkedToOne();
+    directoryAnswering([]);
+    await expect(refresh(federated)).rejects.toThrow('no longer holds');
+  });
+
+  it('issues the token when the person is enabled, or the directory cannot say', async () => {
+    for (const answer of [[{ accountEnabled: true }], [{}], 403, 500]) {
+      linkedToOne();
+      directoryAnswering(answer);
+      expect(claimsOf(await refresh(federated))['subscription_id']).toBe(
+        '01ARZ3NDEKTSV4RRFFQ69G5FAV',
+      );
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('never asks on a sign-in, for an account with a password, or without a directory', async () => {
+    linkedToOne();
+    const fetchMock = directoryAnswering([]);
+    await handler({
+      triggerSource: 'TokenGeneration_HostedAuth',
+      request: { userAttributes: federated },
+    });
+    await refresh(attributes);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    delete process.env['PICTURES_TENANT'];
+    await refresh(federated);
+    expect(fetchMock).not.toHaveBeenCalled();
+    process.env['PICTURES_TENANT'] = 'acme-tenant';
   });
 });

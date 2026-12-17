@@ -15,7 +15,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readConnectorToken, type ConnectorToken } from '../support/connector-state.js';
-import { coverageGap, declaredCases, describeGap } from '../support/coverage.js';
+import { COMMUNITY_TOOLS, coverageGap, declaredCases, describeGap } from '../support/coverage.js';
 import { eventually } from '../support/eventually.js';
 import {
   beginWork,
@@ -145,8 +145,12 @@ test.describe('the connector before a tool is called', () => {
 
   test('has a case for every tool it lists, and none for a tool that is gone', async ({
     agent,
+    state,
   }) => {
     const { tools } = await agent.listTools();
+    // Where there is no community its tools are not listed, and their cases
+    // check that instead (RN-PRT-097).
+    const absent = state.community ? [] : COMMUNITY_TOOLS;
     const here = dirname(fileURLToPath(import.meta.url));
     const sources = readdirSync(here)
       .filter((file) => file.endsWith('.spec.ts'))
@@ -157,7 +161,7 @@ test.describe('the connector before a tool is called', () => {
         'tool',
         coverageGap(
           tools.map((tool) => tool.name),
-          declaredCases(sources).tool,
+          new Set([...declaredCases(sources).tool].filter((tool) => !absent.includes(tool))),
         ),
       ),
     ).toBeNull();

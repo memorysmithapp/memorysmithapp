@@ -13,6 +13,7 @@ import type { SearchHit } from '../types/api';
 import { ApiError } from '../api/error-mapper';
 import { highlightOf, type SearchHighlightState } from '../../features/note/search-highlight';
 import { queryKeys } from '../api/query-keys';
+import { communityOn } from '../config/runtime-config';
 import {
   communityModelAddress,
   identifierOf,
@@ -55,7 +56,8 @@ interface Hit {
  * already read, narrowed here; the community is asked, since it is larger than
  * any list a page holds. Inside a notebook it also searches what its notes
  * say and the properties they declare, first, in the query language of the
- * backend. Ctrl K takes the focus to the field from anywhere.
+ * backend. Ctrl K takes the focus to the field from anywhere. An installation
+ * with its community off neither asks the catalog nor names it.
  */
 export function GlobalSearch() {
   const { t, i18n } = useTranslation();
@@ -161,10 +163,11 @@ export function GlobalSearch() {
     retry: false,
     staleTime: 30_000,
   });
+  const withCommunity = communityOn();
   const community = useQuery({
     queryKey: queryKeys.catalog(debounced, null),
     queryFn: () => searchCatalog({ text: debounced, language: null }),
-    enabled: asking && debounced !== '',
+    enabled: withCommunity && asking && debounced !== '',
   });
 
   const groups = useMemo((): Array<{
@@ -220,7 +223,7 @@ export function GlobalSearch() {
             ? notebookAddress(model.notebookId)
             : sharedModelAddress(model.notebookId),
       }));
-    const published = (debounced === typed.trim() ? (community.data ?? []) : [])
+    const published = (withCommunity && debounced === typed.trim() ? (community.data ?? []) : [])
       .slice(0, PER_GROUP)
       .map((model) => ({
         key: model.publicId,
@@ -258,6 +261,7 @@ export function GlobalSearch() {
     wanted,
     notebooks.data,
     models.data,
+    withCommunity,
     community.data,
     notes.data,
     structure.data,
@@ -287,9 +291,15 @@ export function GlobalSearch() {
           ref={field}
           type="search"
           value={typed}
-          placeholder={t(
-            notebookId ? 'globalSearch.placeholderNotebook' : 'globalSearch.placeholder',
-          )}
+          placeholder={
+            withCommunity
+              ? notebookId
+                ? t('globalSearch.placeholderNotebook')
+                : t('globalSearch.placeholder')
+              : notebookId
+                ? t('globalSearch.placeholderNotebookOwn')
+                : t('globalSearch.placeholderOwn')
+          }
           aria-label={t('nav.search')}
           aria-expanded={asking}
           aria-controls="global-search-results"

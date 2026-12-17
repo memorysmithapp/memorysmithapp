@@ -15,13 +15,15 @@
  */
 
 import {
-  CATALOG_VERSION,
+  catalogueOf,
   READING_PATH,
   TOOL_CATALOG,
   toolSignature,
+  type Catalogue,
   type ToolDefinition,
 } from './catalog.js';
 import { refreshSteps } from './refresh.js';
+import { COMMUNITY_TOOLS, withoutCommunityTools } from './community.js';
 import { DESIGN_NOTEBOOK_SKILL, KEEP_FILES_SKILL, SKILLS, skillIndex } from './skills.js';
 import {
   UPLOAD_PROBE,
@@ -85,11 +87,11 @@ function identity(caller: AgentCaller, connector: ConnectorIdentity | null): str
  * is said by the server, chosen by the connector, because everything this text
  * says is current even when the list is not.
  */
-function list(connector: ConnectorIdentity | null): string {
+function list(connector: ConnectorIdentity | null, catalogue: Catalogue): string {
   return [
     '## Your list of tools',
     '',
-    `This server serves the catalogue \`${CATALOG_VERSION}\`: every tool, with its arguments,`,
+    `This server serves the catalogue \`${catalogue.version}\`: every tool, with its arguments,`,
     'is under **Every tool** below. Compare it with the tools your client gave you. A tool',
     'listed there that you do not have, one you have that is not listed, or arguments that',
     'differ mean your client kept an older list. Tell the person, and ask them to refresh it:',
@@ -263,15 +265,15 @@ function skills(): string {
     ...skillIndex(),
   ].join('\n');
 }
-function surface(): string {
-  const reading = TOOL_CATALOG.filter((tool) => !writes(tool));
-  const writing = TOOL_CATALOG.filter(writes);
+function surface(catalogue: Catalogue): string {
+  const reading = catalogue.tools.filter((tool) => !writes(tool));
+  const writing = catalogue.tools.filter(writes);
   const line = (tool: ToolDefinition): string => `- \`${toolSignature(tool)}\` — ${tool.title}`;
 
   return [
     '## Every tool',
     '',
-    `Catalogue \`${CATALOG_VERSION}\`. An argument marked \`?\` may be left out.`,
+    `Catalogue \`${catalogue.version}\`. An argument marked \`?\` may be left out.`,
     '',
     '**Reading**',
     ...reading.map(line),
@@ -290,18 +292,22 @@ export function whoAmI(
   notebooks: readonly NotebookListing[],
   deployment: Deployment = PRODUCTION_DEFAULT,
   uploadsOrigin: string | null = null,
+  /** The tools this installation serves: without the community's where it is off. */
+  catalogue: Catalogue = catalogueOf(true),
 ): string {
-  return [
+  const community = catalogue.tools.some((tool) => COMMUNITY_TOOLS.has(tool.name));
+  const said = [
     where(deployment),
     identity(caller, connector),
-    list(connector),
+    list(connector, catalogue),
     reach(notebooks),
     path(),
     work(),
     files(uploadsOrigin),
     skills(),
-    surface(),
+    surface(catalogue),
   ]
     .filter((block) => block.length > 0)
     .join('\n\n');
+  return community ? said : withoutCommunityTools(said);
 }

@@ -325,6 +325,8 @@ export interface TrailWriter {
   append(
     entries: ReadonlyArray<{
       eventId: string;
+      /** The id the entry had in the archive (#698). */
+      importedEventId: string;
       type: string;
       subject: string;
       subjectId: string;
@@ -1066,7 +1068,10 @@ export class ImportNotebook {
         : null;
 
       reproduced.push({
-        eventId: entry.eventId,
+        // An id of its own, the archive's kept beside it: a notebook exported
+        // and imported again shares no id with the one it came from (#698).
+        eventId: ulid(),
+        importedEventId: entry.eventId,
         type: entry.type,
         subject: entry.subject,
         subjectId,

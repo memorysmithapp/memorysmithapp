@@ -126,6 +126,7 @@ const agent = new AgentStack(app, id('Agent'), {
   uploadsOrigin: api.uploadsOrigin,
   coreApi: api.httpApi,
   siteOrigin: `https://${network.siteDomainName}`,
+  community: environment.community,
 });
 
 const hosting = new FrontendHostingStack(app, id('Frontend'), {
@@ -145,7 +146,8 @@ const release = new FrontendReleaseStack(app, id('FrontendRelease'), {
     apiOrigin: api.apiOrigin,
     connectorOrigin: `https://${network.mcpDomainName}`,
     uploadsOrigin: api.uploadsOrigin,
-    catalogOrigin: api.catalogOrigin,
+    // An environment with no community names no catalog, and says so (#360).
+    ...(api.catalogOrigin ? { catalogOrigin: api.catalogOrigin } : { community: false as const }),
     cognitoDomain: identity.hostedUiOrigin,
     cognitoClientId: identity.webClient.userPoolClientId,
     ...(identity.directProvider ? { identityProvider: identity.directProvider } : {}),

@@ -3,6 +3,7 @@
  *
  *   pnpm -C memorysmithapp-infra deliver [--environment staging] [--skip-build]
  *                                        [--alarms] [--dashboards] [--tracing]
+ *                                        [--without-community]
  *                                        [--acknowledge X.Y.Z]
  *
  * It is what the Deliver and Smoke stages ran, in one command and in the same
@@ -23,10 +24,11 @@
  * and a delivery that asks for none removes what an earlier one turned on.
  *
  * It refuses any account but the one cdk.json names for the environment, and a
- * delivery of production, which owns the budgets, or one with alarms, when
- * `ALARM_EMAIL` names nobody for them to notify: the address is a variable of
- * the GitHub environment, handed to the synthesis as context, and never
- * written into cdk.json, because the repository is public.
+ * delivery of production, which always holds the budget of its account, or one
+ * with alarms, when `ALARM_EMAIL` names nobody for them to notify: the address
+ * is a variable of the GitHub environment, handed to the synthesis as context,
+ * and never written into cdk.json, because the repository is public. Staging
+ * holds the budget of its account whenever it has the address (#682).
  *
  * An installation of somebody else (#342) names all of this in variables, from
  * `.env.<environment>` here or from the environment of its pipeline, and
@@ -59,8 +61,11 @@ import {
   loadInstallationFile,
   senderIgnored,
   type DefaultHosts,
+  type EnvironmentConfig,
 } from '../installation/index.js';
 import { ensureSecret } from './lib/delivery-secrets.js';
+import { deliverOptionsOf } from './lib/deliver-options.js';
+import { readDeployed, removalsOf } from './lib/deployed.js';
 import { readUpgrades, servedVersionOf } from './lib/served.js';
 import {
   coreOf,
@@ -74,16 +79,20 @@ import { servedVersion, type ServingEnvironment } from './lib/release.js';
 import { commitsAheadOfMain, git, readText, REPOSITORY_ROOT } from './lib/repository.js';
 import { DELIVERY_ORDER, stackIdOf } from './lib/teardown.js';
 
-const { values } = parseArgs({
+// The flags carry no default: what is not given is read from its variable once
+// the installation file is loaded, below (#692).
+const { values: flags } = parseArgs({
   options: {
     environment: { type: 'string', default: process.env['ENVIRONMENT'] ?? 'staging' },
     'skip-build': { type: 'boolean', default: false },
     'skip-smoke': { type: 'boolean', default: false },
-    alarms: { type: 'boolean', default: process.env['ALARMS'] === 'true' },
-    dashboards: { type: 'boolean', default: process.env['DASHBOARDS'] === 'true' },
-    tracing: { type: 'boolean', default: process.env['TRACING'] === 'true' },
+    alarms: { type: 'boolean' },
+    dashboards: { type: 'boolean' },
+    tracing: { type: 'boolean' },
+    // Staging of the project with no community, as an installation keeps none.
+    'without-community': { type: 'boolean' },
     // The version whose steps due before the deploy were done (#668).
-    acknowledge: { type: 'string', default: process.env['ACKNOWLEDGE']?.trim() || undefined },
+    acknowledge: { type: 'string' },
   },
 });
 
@@ -96,20 +105,30 @@ function refuse(message: string): never {
 
 // ---- Which environment, and whose credentials -------------------------------
 
-const environment = values.environment;
+const environment = flags.environment;
 if (environment !== 'production' && environment !== 'staging') {
   refuse(`There is no environment called "${environment}".`);
 }
 
 loadInstallationFile(environment);
+const values = { ...flags, ...deliverOptionsOf(flags, process.env) };
 
 const alarmEmail = process.env['ALARM_EMAIL']?.trim() ?? '';
 if ((values.alarms || environment === 'production') && alarmEmail === '') {
   refuse(
-    `${environment} ${values.alarms ? 'carries alarms' : 'carries the budgets'}, and ALARM_EMAIL names nobody for them to notify. Nothing was deployed.`,
+    `${environment} ${values.alarms ? 'carries alarms' : 'carries the budget of its account'}, and ALARM_EMAIL names nobody for them to notify. Nothing was deployed.`,
   );
 }
 const choices = (['alarms', 'dashboards', 'tracing'] as const).filter((choice) => values[choice]);
+
+// An installation says whether it keeps a community with COMMUNITY; the
+// project leaves its own out only in staging, to see what such a one serves.
+const withoutCommunity = values['without-community'] === true;
+if (withoutCommunity && (environment === 'production' || process.env['INSTALLATION']?.trim())) {
+  refuse(
+    'Only the staging of the project is delivered without its community; an installation says so with COMMUNITY. Nothing was deployed.',
+  );
+}
 
 /** What this delivery goes to: the variables of an installation, or what cdk.json declares. */
 const destination = (): {
@@ -117,6 +136,7 @@ const destination = (): {
   region: string;
   zone: string | null;
   relayed: boolean;
+  installed: EnvironmentConfig | null;
 } => {
   if (process.env['INSTALLATION']?.trim()) {
     const context: Record<string, unknown> = { alarms: values.alarms, alarmEmail };
@@ -135,6 +155,7 @@ const destination = (): {
       region: named.region,
       zone: named.hostedZoneName,
       relayed: named.relay !== undefined,
+      installed: named,
     };
   }
   const declared = (
@@ -152,11 +173,12 @@ const destination = (): {
     region: declared?.region ?? 'us-east-1',
     zone: declared?.hostedZoneName ?? refuse(`cdk.json names no zone for ${environment}.`),
     relayed: false,
+    installed: null,
   };
 };
 
 const installation = process.env['INSTALLATION']?.trim() || null;
-const { account, region, zone, relayed } = (() => {
+const { account, region, zone, relayed, installed } = (() => {
   try {
     return destination();
   } catch (error) {
@@ -242,6 +264,7 @@ say(
   `Delivering ${version} to ${installation ? `${installation} ` : ''}${environment}, account ${account}, ${region}.`,
 );
 say(`  with ${choices.length > 0 ? choices.join(', ') : 'no alarms, dashboards or tracing'}.`);
+if (withoutCommunity) say('  without its community.');
 if (git('status', '--porcelain').length > 0) {
   say(`  the working tree has changes that ${sha.slice(0, 7)} does not hold.`);
 }
@@ -293,6 +316,25 @@ const stop = crossingRefusal({
 });
 if (stop) refuse(`\n${stop}`);
 if (crossed.before.length > 0) say(`  acknowledged as done for ${coreOf(version)}.`);
+
+// What the installation has that its variables alone decide, and whether this
+// delivery takes it away without saying so: a provider, a relay, a catalog.
+if (installed && served) {
+  const deployed = await readDeployed({
+    account,
+    region,
+    stackId: (name) => stackIdOf(environment, name, installation),
+  }).catch((error: unknown) =>
+    refuse(
+      `What ${environment} has deployed could not be read through the lookup role of cdk bootstrap: ${(error as Error).message} Nothing was deployed.`,
+    ),
+  );
+  if (deployed) {
+    const { refusals, warnings } = removalsOf(deployed, installed, process.env);
+    for (const warning of warnings) say(`  ${warning}`);
+    if (refusals.length > 0) refuse(`\n${refusals.join('\n')}\nNothing was deployed.`);
+  }
+}
 
 // ---- Running the steps ------------------------------------------------------
 
@@ -382,6 +424,7 @@ const synthesise = (hosts: DefaultHosts | null): void =>
     ...(alarmEmail === '' ? [] : ['-c', `alarmEmail=${alarmEmail}`]),
     ...(hosts ? ['-c', `defaultHosts=${JSON.stringify(hosts)}`] : []),
     ...choices.flatMap((choice) => ['-c', `${choice}=true`]),
+    ...(withoutCommunity ? ['-c', 'community=false'] : []),
     ...secretContext,
   ]);
 
