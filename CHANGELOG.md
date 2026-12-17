@@ -24,6 +24,7 @@ issues each entry cites.
 
 ### Security
 
+- **Only one old copy of KaTeX is left.** The copy remark-math brings is now KaTeX 0.18.5, the one that draws a note's math. The copy Mermaid 11 brings, for the math inside a diagram's labels, stays until the markdown renderer upgrades Mermaid.
 - **The tests that use MemorySmith as an assistant take a fixed MCP client.** The functional suite and the agent evaluation connect through the MCP SDK 1.32.2. With it come proxy-addr 2.0.8, body-parser 2.4.0, fast-uri 3.1.9, ip-address 10.7.7, @hono/node-server 2.1.13 and qs 6.17.2. MemorySmith's own MCP server does not use this SDK.
 - **The check of the code's style takes fixed dependencies.** eslint 10.17.0 and typescript-eslint 8.76.0, with cross-spawn 7.1.2, brace-expansion 5.1.4 and minimatch 11.0.13. Those fix a command injection on Windows and slow-downs a crafted pattern could cause. Nothing of this is in what is deployed.
 - **The check of the code's dependencies takes the fixed semver.** dependency-cruiser 18.9.1, and semver 7.8.6 and 6.3.2 wherever the tools use it, past a slow-down a crafted version range could cause. Nothing of this is in what is deployed.

@@ -18,3 +18,10 @@ allowBuilds:
 # these are released by this organisation.
 minimumReleaseAgeExclude:
   - '@memorysmithapp/*'
+
+overrides:
+  # micromark-extension-math (by remark-math, under the markdown renderer) declares katex ^0.16 for
+  # its HTML output, which the renderer never calls: it typesets with the host's KaTeX, its peer.
+  # That copy resolves to the peer's version, as memorysmithapp-markdown resolves it. The copy
+  # under Mermaid stays until the renderer upgrades Mermaid.
+  'micromark-extension-math>katex': 0.18.5
