@@ -29,6 +29,7 @@ issues each entry cites.
 
 ### Fixed
 
+- **An audit entry the trail failed to record is kept, not lost.** The event that feeds the audit trail was dropped after three failed attempts, with nothing to show it was gone. It now goes to a dead-letter queue, where it waits 14 days to be replayed, in every environment. Where a delivery turns the alarms on, a message in that queue raises an alarm, as the other dead-letter queues do (#699).
 - **The Audit page shows the history of an imported notebook beside the one it came from.** An import kept the id each entry had in the archive. After a notebook was exported and imported again, both notebooks held entries with the same ids, and the Audit page showed only one entry of each pair. Each imported entry now gets an id of its own and keeps the archive's id beside it (#698).
 - **The connector refuses `.` and `..` as the name of a table, a dashboard, an agent profile, a model, a file or a Work session.** Such a name used to send the call to a different address than the one the tool named, where it found nothing. The assistant now gets an error that says the name is only dots, and no call is made (#697).
 - **A note always lands in a folder given as text.** Creating or moving a note with the folder sent as a list, `["01J…"]`, used to write it to that folder without the agent having read the folder's Template, because the Work session's check read only a folder given as text. The note routes now refuse a folder, a notebook or a position that is not text (#696).

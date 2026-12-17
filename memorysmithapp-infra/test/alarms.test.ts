@@ -43,7 +43,7 @@ describe('the alarms of production, turned on', () => {
   it('exist: the mandatory ones of every function and of every dead-letter queue', () => {
     expect(alarms.length).toBeGreaterThan(20);
     const names = alarms.map(([name]) => name).join(' ');
-    for (const queue of ['Relay', 'Purge', 'Transfer', 'Print', 'Projection']) {
+    for (const queue of ['Relay', 'Purge', 'Transfer', 'Print', 'Projection', 'Audit']) {
       expect(names).toContain(`${queue}DeadLetterDepth`);
     }
   });
