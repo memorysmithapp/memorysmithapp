@@ -11,6 +11,8 @@ issues each entry cites.
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-17
+
 ### Added
 
 - **You can see and disconnect the AI assistants connected to your account.** The Audit page has a *Connected assistants* button. It lists each assistant you connected, when you connected it and when it was last used, and lets you disconnect it after a question. A disconnected assistant reaches nothing from then on, reads included, and has to be connected again to come back. The Audit page shows the disconnection, and how many times per hour the assistant tried to reach your notebooks after it (#695).
@@ -1410,7 +1412,8 @@ Search by meaning left the version, with the whole vector index: the explanation
 
 - The HMAC key signing the `state` of the CIMD proxy moved from a Lambda environment variable to Secrets Manager, read at runtime. As an environment variable the value sat in clear text.
 
-[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.26.1...v0.27.0
