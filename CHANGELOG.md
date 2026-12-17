@@ -24,6 +24,7 @@ issues each entry cites.
 
 ### Security
 
+- **A person disabled or removed in the organization's Microsoft Entra ID loses MemorySmith within an hour.** This holds in the interface and through every assistant they connected. Before, they kept it for up to 30 days unless they were also removed in MemorySmith. It takes the permission `User.Read.All` in Entra ID; until it is granted, nothing changes, and an outage of Microsoft signs nobody out.
 - **A first sign-in through the organization's provider is never linked to an account whose address was never verified.** Somebody who wrote a colleague's address on their own account no longer receives the colleague's first sign-in. Such an account is refused, with a message telling the person to ask whoever operates the installation.
 - **With `SIGN_IN=idp`, a local password no longer signs in past the organization's provider.** The organization's second factor and its disabling of a person now hold for every account. The administrator still runs the installation's tools through the admin API and reaches the interface through the provider.
 - **The API accepts only the access token of the interface or of the connector.** A token that names no app client of MemorySmith no longer opens a session. An ID token is one example: it would let an assistant act as the person, outside a Work session and unrecorded as the assistant.

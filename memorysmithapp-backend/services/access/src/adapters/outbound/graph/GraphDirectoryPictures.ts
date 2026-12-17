@@ -17,16 +17,12 @@
 
 import type { DirectoryAnswer, DirectoryPictures } from '../../../application/federated-face.js';
 import type { Email } from '../../../domain/values.js';
+import { graphTokenOf, type GraphApp } from './graph-app.js';
+
+export type { GraphApp } from './graph-app.js';
 
 /** The side Graph is asked for first: the closest it keeps to `avatarSide`. */
 const SIDE = '240x240';
-
-export interface GraphApp {
-  readonly tenant: string;
-  readonly clientId: string;
-  /** The client secret, read when first needed. */
-  readonly secret: () => Promise<string>;
-}
 
 export class GraphDirectoryPictures implements DirectoryPictures {
   constructor(
@@ -38,7 +34,7 @@ export class GraphDirectoryPictures implements DirectoryPictures {
   async pictureOf(email: Email): Promise<DirectoryAnswer> {
     try {
       const signal = AbortSignal.timeout(this.budgetMs);
-      const token = await this.token(signal);
+      const token = await graphTokenOf(this.app, signal, this.fetchFn);
       if (!token) return { kind: 'unknown' };
       const user = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(email.value)}`;
       // The size closest to what the interface draws, and the photo as it was
@@ -49,26 +45,6 @@ export class GraphDirectoryPictures implements DirectoryPictures {
     } catch {
       return { kind: 'unknown' };
     }
-  }
-
-  private async token(signal: AbortSignal): Promise<string | null> {
-    const response = await this.fetchFn(
-      `https://login.microsoftonline.com/${encodeURIComponent(this.app.tenant)}/oauth2/v2.0/token`,
-      {
-        method: 'POST',
-        signal,
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          grant_type: 'client_credentials',
-          client_id: this.app.clientId,
-          client_secret: await this.app.secret(),
-          scope: 'https://graph.microsoft.com/.default',
-        }),
-      },
-    );
-    if (!response.ok) return null;
-    const body = (await response.json()) as { access_token?: unknown };
-    return typeof body.access_token === 'string' ? body.access_token : null;
   }
 
   private async photo(url: string, token: string, signal: AbortSignal): Promise<DirectoryAnswer> {

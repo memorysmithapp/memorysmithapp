@@ -24,6 +24,12 @@
  * the face of a federated person again on every sign-in, never on a refresh
  * of the token (RN-ACC-046, #561), and nothing of that ever changes the
  * claims or fails the token.
+ *
+ * A refresh never reaches the provider, so on an installation of Microsoft
+ * Entra ID it asks the directory, on every refresh of a federated account,
+ * whether the person is still there and enabled, and refuses the token when
+ * the directory says they are not (RN-ACC-047). A directory it cannot ask
+ * refuses nothing.
  */
 
 import { observe } from '@memorysmithapp/observability';
@@ -32,10 +38,12 @@ import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-sec
 import { DynamoDBDocumentClient, GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { bytesSupport, PICTURE_MIME_TYPES } from '@memorysmithapp/contracts';
 import { SubscriptionContext } from '@memorysmithapp/kernel';
+import { refusesRefresh } from '../../application/directory-status.js';
 import { RefreshFederatedFace } from '../../application/federated-face.js';
 import { Email } from '../../domain/values.js';
 import { DynamoAvatarRepository } from '../outbound/dynamodb/DynamoAccess.js';
-import { GraphDirectoryPictures } from '../outbound/graph/GraphDirectoryPictures.js';
+import { GraphDirectoryPictures, type GraphApp } from '../outbound/graph/GraphDirectoryPictures.js';
+import { GraphDirectoryStatus } from '../outbound/graph/GraphDirectoryStatus.js';
 
 interface TriggerEvent {
   triggerSource?: string;
@@ -77,6 +85,10 @@ async function claimsOf(event: TriggerEvent): Promise<TriggerEvent> {
   const name = event.request.userAttributes['name'];
   if (email) identity['email'] = email;
   if (name) identity['name'] = name;
+
+  if (event.triggerSource === 'TokenGeneration_RefreshTokens') {
+    await refuseWhoLeftTheDirectory(event.request.userAttributes);
+  }
 
   if (!userId || !tableName) return withClaims(event, identity);
   if (event.request.groupConfiguration?.groupsToOverride?.includes(PLATFORM_ADMIN)) {
@@ -129,15 +141,15 @@ export function isFederated(attributes: Record<string, string | undefined>): boo
 let secret: Promise<string> | null = null;
 
 /**
- * Microsoft Graph, when the provider is Entra ID and the installation named
- * its tenant, or none. The secret is the provider's own, read once per
- * container and read again after a failure.
+ * The app of the provider in Microsoft Graph, when the provider is Entra ID
+ * and the installation named its tenant, or none. The secret is the
+ * provider's own, read once per container and read again after a failure.
  */
-function directory(): GraphDirectoryPictures | null {
+function graphApp(): GraphApp | null {
   const tenant = process.env['PICTURES_TENANT'];
   const secretId = process.env['PICTURES_SECRET_ID'];
   if (!tenant || !secretId) return null;
-  return new GraphDirectoryPictures({
+  return {
     tenant,
     clientId: process.env['PICTURES_CLIENT_ID'] ?? '',
     secret: () =>
@@ -148,7 +160,33 @@ function directory(): GraphDirectoryPictures | null {
           secret = null;
           throw error;
         })),
-  });
+  };
+}
+
+function directory(): GraphDirectoryPictures | null {
+  const app = graphApp();
+  return app ? new GraphDirectoryPictures(app) : null;
+}
+
+/**
+ * Refuses the refresh of a federated account whose person the directory no
+ * longer holds or has disabled (RN-ACC-047). The pool answers the refresh
+ * with the error, the interface signs the person out, and the connector's
+ * client has to connect again, through a provider that refuses them.
+ */
+async function refuseWhoLeftTheDirectory(attributes: Record<string, string>): Promise<void> {
+  if (!isFederated(attributes)) return;
+  const app = graphApp();
+  const email = Email.create(attributes['email'] ?? '');
+  if (!app || !email.ok) return;
+  const standing = await new GraphDirectoryStatus(app).standingOf(email.value);
+  if (refusesRefresh(standing)) {
+    throw new Error(
+      standing === 'gone'
+        ? 'The directory of the organization no longer holds this person'
+        : 'The directory of the organization has disabled this person',
+    );
+  }
 }
 
 /**
