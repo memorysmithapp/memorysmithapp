@@ -214,14 +214,30 @@ async function callApi<T>(
   return payload as T;
 }
 
+/**
+ * A name a tool was given, as one segment of a path. Encoding keeps `.` and
+ * `..`, and every URL parser resolves them away, so the call would reach
+ * another path than the one the tool names: such a name is refused before any
+ * call. The core holds no table, dashboard or profile named so (#697).
+ */
+export function segmentOf(value: string, what: string): string {
+  if (/^\.{1,2}$/.test(value.trim())) {
+    throw new GatewayError(
+      'VALIDATION',
+      `${what} "${value}" names nothing: a name is more than dots.`,
+    );
+  }
+  return encodeURIComponent(value);
+}
+
 /** A dashboard is named in the path by its name or its identifier, encoded (#368). */
 function dashboardPath(notebookId: string, dashboard: string): string {
-  return `/knowledge/notebooks/${notebookId}/dashboards/${encodeURIComponent(dashboard)}`;
+  return `/knowledge/notebooks/${notebookId}/dashboards/${segmentOf(dashboard, 'The dashboard')}`;
 }
 
 /** A table is named in the path by its name or its identifier, encoded (#366). */
 function tablePath(notebookId: string, table: string): string {
-  return `/knowledge/notebooks/${notebookId}/tables/${encodeURIComponent(table)}`;
+  return `/knowledge/notebooks/${notebookId}/tables/${segmentOf(table, 'The table')}`;
 }
 
 export class HttpAccessGateway implements AccessGateway {
@@ -405,7 +421,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     return callApi(
       this.origin,
       caller,
-      `/knowledge/notebooks/${notebookId}/agent-profiles/${encodeURIComponent(name)}`,
+      `/knowledge/notebooks/${notebookId}/agent-profiles/${segmentOf(name, 'The agent profile')}`,
     );
   }
 
@@ -418,7 +434,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     return callApi(
       this.origin,
       caller,
-      `/knowledge/notebooks/${notebookId}/agent-profiles/${encodeURIComponent(name)}`,
+      `/knowledge/notebooks/${notebookId}/agent-profiles/${segmentOf(name, 'The agent profile')}`,
       { method: 'PUT', body: input },
     );
   }
@@ -427,7 +443,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     await callApi(
       this.origin,
       caller,
-      `/knowledge/notebooks/${notebookId}/agent-profiles/${encodeURIComponent(name)}`,
+      `/knowledge/notebooks/${notebookId}/agent-profiles/${segmentOf(name, 'The agent profile')}`,
       { method: 'DELETE' },
     );
   }
@@ -709,7 +725,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     return callApi<PublicModelContentsDto>(
       this.origin,
       caller,
-      `/public/catalog/${encodeURIComponent(publicId)}/contents`,
+      `/public/catalog/${segmentOf(publicId, 'The model')}/contents`,
     );
   }
 
@@ -718,7 +734,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     return callApi<PublicModelHistoryDto>(
       this.origin,
       caller,
-      `/public/catalog/${encodeURIComponent(publicId)}/history`,
+      `/public/catalog/${segmentOf(publicId, 'The model')}/history`,
     );
   }
 
@@ -729,7 +745,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     return callApi<TransferDto>(
       this.origin,
       caller,
-      `/portability/catalog/${encodeURIComponent(input.publicId)}/notebooks`,
+      `/portability/catalog/${segmentOf(input.publicId, 'The model')}/notebooks`,
       { method: 'POST', body: { name: input.name, values: input.values } },
     );
   }
@@ -818,7 +834,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     return callApi<FileLinkDto>(
       this.origin,
       caller,
-      `/knowledge/notebooks/${notebookId}/files/${encodeURIComponent(fileId)}/link`,
+      `/knowledge/notebooks/${notebookId}/files/${segmentOf(fileId, 'The file')}/link`,
     );
   }
 
@@ -1638,7 +1654,7 @@ export class HttpWorkGateway implements WorkGateway {
 }
 
 function sessionPath(sessionId: string): string {
-  return `/knowledge/work-sessions/${encodeURIComponent(sessionId)}`;
+  return `/knowledge/work-sessions/${segmentOf(sessionId, 'The work session')}`;
 }
 
 /** The profile an event of an agent profile names in its payload, and whether it created it (#592). */

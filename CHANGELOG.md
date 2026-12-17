@@ -29,6 +29,7 @@ issues each entry cites.
 
 ### Fixed
 
+- **The connector refuses `.` and `..` as the name of a table, a dashboard, an agent profile, a model, a file or a Work session.** Such a name used to send the call to a different address than the one the tool named, where it found nothing. The assistant now gets an error that says the name is only dots, and no call is made (#697).
 - **A note always lands in a folder given as text.** Creating or moving a note with the folder sent as a list, `["01J…"]`, used to write it to that folder without the agent having read the folder's Template, because the Work session's check read only a folder given as text. The note routes now refuse a folder, a notebook or a position that is not text (#696).
 - **A link address with a malformed escape says the link reaches nothing.** An address such as `/links/%E0%A4`, with a lone `%` or `%ZZ`, used to replace the whole interface with the router's bare *Unexpected Application Error*. The name is now taken as written and shown as a pending link. A page that fails for any other reason says *Something went wrong.* inside the frame, and the menu and the way back stay where they were (#694).
 - **`deliver` honors `ALARMS`, `DASHBOARDS`, `TRACING` and `ACKNOWLEDGE` written in the installation file.** It read them before it loaded `.env.<environment>`, so an installation that asked there for alarms was delivered without them, and nothing said so. It now reads them after, and a flag on the command line still wins (#692).
