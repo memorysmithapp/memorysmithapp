@@ -77,6 +77,32 @@ function workbook(sheets: Record<string, string[][]>, extra: Zippable = {}): Uin
 
 const reader = new SpreadsheetReader();
 
+const ZEROS = 'xl/media/zeros.bin';
+const NOISE = 'xl/media/noise.bin';
+
+/**
+ * The zip with the size it declares for one part, in its local header and in
+ * its central directory, changed to `size`: what a zip says of itself is
+ * whatever its maker wrote.
+ */
+function declaring(zip: Uint8Array, part: string, size: number): Uint8Array {
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  const name = new TextEncoder().encode(part);
+  for (let at = 0; at < zip.byteLength - 46; at++) {
+    const signature = view.getUint32(at, true);
+    const local = signature === 0x04034b50;
+    const central = signature === 0x02014b50;
+    if (!local && !central) continue;
+    const nameAt = at + (local ? 30 : 46);
+    const length = view.getUint16(at + (local ? 26 : 28), true);
+    const named = zip.subarray(nameAt, nameAt + length);
+    if (named.length === name.length && named.every((byte, i) => byte === name[i])) {
+      view.setUint32(at + (local ? 22 : 24), size, true);
+    }
+  }
+  return zip;
+}
+
 describe('an Excel workbook', () => {
   it('is read whole, every sheet a table of its header and rows', async () => {
     const read = await reader.read(
@@ -106,12 +132,15 @@ describe('an Excel workbook', () => {
     expect(!read.ok && read.error.message).toContain(`up to ${WORKBOOK_LIMITS.sheets}`);
   });
 
-  it('is refused when its parts would unzip past the limit, before any is inflated', async () => {
-    const bomb = workbook(
-      { Data: [['a'], ['1']] },
-      { 'xl/media/zeros.bin': new Uint8Array(WORKBOOK_LIMITS.inflatedBytes + 1) },
+  it('is refused when its parts declare more than the limit, before any is inflated', async () => {
+    // A part declares at most 1032 times what it weighs compressed, as fflate
+    // refuses more: 160 KB of bytes that do not compress may declare 128 MB.
+    const noise = new Uint8Array(160 * 1024).map(() => Math.floor(Math.random() * 256));
+    const bomb = declaring(
+      workbook({ Data: [['a'], ['1']] }, { [NOISE]: noise }),
+      NOISE,
+      WORKBOOK_LIMITS.inflatedBytes + 1,
     );
-    expect(bomb.byteLength).toBeLessThan(1024 * 1024);
     const started = performance.now();
     const read = await reader.read(bomb, XLSX);
     expect(!read.ok && read.error.message).toContain('unzips to');
@@ -119,26 +148,12 @@ describe('an Excel workbook', () => {
   });
 
   it('reads no more of a part than the zip declares for it, whatever it inflates to', async () => {
-    const zip = workbook(
-      { Data: [['a'], ['1']] },
-      { 'xl/media/zeros.bin': new Uint8Array(WORKBOOK_LIMITS.inflatedBytes + 1) },
+    const lying = declaring(
+      workbook({ Data: [['a'], ['1']] }, { [ZEROS]: new Uint8Array(16 * 1024 * 1024) }),
+      ZEROS,
+      10,
     );
-    // The sizes the zip declares for its large part, made small.
-    const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
-    const name = new TextEncoder().encode('xl/media/zeros.bin');
-    for (let at = 0; at < zip.byteLength - 46; at++) {
-      const signature = view.getUint32(at, true);
-      const local = signature === 0x04034b50;
-      const central = signature === 0x02014b50;
-      if (!local && !central) continue;
-      const nameAt = at + (local ? 30 : 46);
-      const length = view.getUint16(at + (local ? 26 : 28), true);
-      const named = zip.subarray(nameAt, nameAt + length);
-      if (named.length === name.length && named.every((byte, i) => byte === name[i])) {
-        view.setUint32(at + (local ? 22 : 24), 10, true);
-      }
-    }
-    const read = await reader.read(zip, XLSX);
+    const read = await reader.read(lying, XLSX);
     expect(read.ok && read.value.map((sheet) => sheet.name)).toEqual(['Data']);
   });
 
