@@ -175,6 +175,7 @@ export class DynamoAuditTrail implements AuditTrail, NotebookRegistry {
           payload: event.payload,
           // Where the line came from, when it was not written here.
           ...(event.importedBy ? { importedBy: event.importedBy } : {}),
+          ...(event.importedEventId ? { importedEventId: event.importedEventId } : {}),
           // Lets the activity screen ask "what happened in this notebook".
           ...(notebookOf(event)
             ? {
@@ -319,6 +320,8 @@ function parse(item: Item): AuditEvent {
       contentRef,
       payload: (item['payload'] ?? {}) as Record<string, unknown>,
       importedBy: typeof item['importedBy'] === 'string' ? item['importedBy'] : null,
+      importedEventId:
+        typeof item['importedEventId'] === 'string' ? item['importedEventId'] : null,
     }),
   );
 }

@@ -46,6 +46,7 @@ export class ImportedTrailWriter implements TrailWriter {
           payload: entry.payload,
         }),
         entry.importedBy,
+        entry.importedEventId,
       ),
     );
     await this.trail.append(events);
