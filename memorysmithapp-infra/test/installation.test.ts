@@ -455,6 +455,28 @@ describe("the organization's identity provider (#395)", () => {
     expect(only.identity.directProvider).toBe('Acme');
   });
 
+  it('keeps no password flow in the clients when the provider is the only way in', () => {
+    const flows = (template: Template) =>
+      (
+        Object.values(template.findResources('AWS::Cognito::UserPoolClient')) as Array<{
+          Properties: { ClientName: string; ExplicitAuthFlows: string[] };
+        }>
+      ).map((client) => [client.Properties.ClientName, client.Properties.ExplicitAuthFlows]);
+
+    expect(flows(identityOf(PROVIDER).template)).toEqual([
+      ['cimd-proxy', ['ALLOW_USER_SRP_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH']],
+      [
+        'memorysmith-web',
+        ['ALLOW_ADMIN_USER_PASSWORD_AUTH', 'ALLOW_USER_SRP_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH'],
+      ],
+    ]);
+    // The administrator still signs in through the admin API, which needs IAM.
+    expect(flows(identityOf({ ...PROVIDER, SIGN_IN: 'idp' }).template)).toEqual([
+      ['cimd-proxy', ['ALLOW_REFRESH_TOKEN_AUTH']],
+      ['memorysmith-web', ['ALLOW_ADMIN_USER_PASSWORD_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH']],
+    ]);
+  });
+
   it('links each first sign-in through a trigger told what the installation chose', () => {
     const { template } = identityOf({
       ...PROVIDER,
