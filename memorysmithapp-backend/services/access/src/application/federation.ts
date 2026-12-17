@@ -42,6 +42,12 @@ export interface PoolAccount {
   readonly name: string | null;
   /** The providers whose identities are already linked to it. */
   readonly linkedProviders: readonly string[];
+  /**
+   * Whether the pool holds its address as verified. Anybody holding a password
+   * can change the address of their own account through the pool, and the new
+   * one is unverified until a code sent to it is typed.
+   */
+  readonly emailVerified: boolean;
 }
 
 /** The pool, where accounts are found, created and linked to an identity. */
@@ -120,6 +126,15 @@ export class FederatedSignIn {
         return err(
           DomainError.conflict(
             `${email.value.value} already belongs to another identity of ${input.provider}`,
+          ),
+        );
+      }
+      // An address nobody proved is no claim to the account: whoever wrote it
+      // on their own account would receive the identity of its owner.
+      if (!account.emailVerified) {
+        return err(
+          DomainError.conflict(
+            `The account of ${email.value.value} has an address that was never verified, so it is not linked to this identity: ask whoever operates the installation`,
           ),
         );
       }
