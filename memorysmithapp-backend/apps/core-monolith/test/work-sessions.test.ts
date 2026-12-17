@@ -292,6 +292,29 @@ describe('the gate (RN-KNW-101)', () => {
     expect((await record(sessionId, check)).status).toBe(200);
   });
 
+  it('refuses a folder sent as anything but a string, which the gate would not read (#696)', async () => {
+    const where = await place('Pastas em lista');
+    const created = await call(`/knowledge/notebooks/${where.notebookId}/notes`, {
+      method: 'POST',
+      token: OWNER,
+      body: { folderId: [where.folderId], content: '---\nname: Lista\n---\n\nCorpo.\n' },
+    });
+    expect(created.status).toBe(400);
+    const note = await json<{ noteId: string }>(
+      call(`/knowledge/notebooks/${where.notebookId}/notes`, {
+        method: 'POST',
+        token: OWNER,
+        body: { folderId: where.folderId, content: '---\nname: Texto\n---\n\nCorpo.\n' },
+      }),
+    );
+    const moved = await call(`/knowledge/notebooks/${where.notebookId}/notes/${note.noteId}/move`, {
+      method: 'POST',
+      token: OWNER,
+      body: { toFolderId: [where.folderId] },
+    });
+    expect(moved.status).toBe(400);
+  });
+
   it("answers another person's session as missing", async () => {
     const where = await place();
     const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [where.notebookId]));
