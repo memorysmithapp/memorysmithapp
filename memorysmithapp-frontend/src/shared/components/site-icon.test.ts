@@ -1,3 +1,4 @@
+/// <reference types="node" />
 /**
  * The icon of the site (#389): what a favicon service keeps of memorysmith.app
  * is what an AI client shows beside the connector, so the site serves a real

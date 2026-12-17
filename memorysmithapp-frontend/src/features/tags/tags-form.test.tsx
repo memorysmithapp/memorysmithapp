@@ -8,7 +8,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { TagsDialog as TagsDialogType, TagsForm as TagsFormType } from './TagsDialog';
 import type { useCommunityTags as UseCommunityTags } from './tags';
 import { loadTestConfig } from '../../shared/config/runtime-config.fixture';
@@ -38,7 +38,7 @@ let useCommunityTags: typeof UseCommunityTags;
 let host: HTMLDivElement;
 let root: Root;
 let client: QueryClient;
-let done: ReturnType<typeof vi.fn>;
+let done: Mock<() => void>;
 
 beforeAll(async () => {
   await (await import('../../i18n')).default.changeLanguage('en_US');
