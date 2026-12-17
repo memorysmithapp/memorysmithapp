@@ -110,8 +110,8 @@ importers:
   memorysmithapp-backend/packages/contracts:
     dependencies:
       '@memorysmithapp/markdown-spec':
-        specifier: '>=0.15.0 <1.0.0'
-        version: 0.15.0
+        specifier: '>=0.15.1 <1.0.0'
+        version: 0.15.1
       zod:
         specifier: ^4.0.0
         version: 4.4.3
@@ -179,8 +179,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/contracts
       '@memorysmithapp/markdown-renderer':
-        specifier: '>=0.15.0 <1.0.0'
-        version: 0.15.0(@types/react@19.2.18)(katex@0.18.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)
+        specifier: '>=0.15.1 <1.0.0'
+        version: 0.15.1(@types/react@19.2.18)(katex@0.18.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)
       '@memorysmithapp/observability':
         specifier: workspace:*
         version: link:../../packages/observability
@@ -333,8 +333,8 @@ importers:
         specifier: workspace:*
         version: link:../memorysmithapp-backend/packages/contracts
       '@memorysmithapp/markdown-renderer':
-        specifier: '>=0.15.0 <1.0.0'
-        version: 0.15.0(@types/react@19.2.18)(katex@0.18.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)
+        specifier: '>=0.15.1 <1.0.0'
+        version: 0.15.1(@types/react@19.2.18)(katex@0.18.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)
       '@tanstack/react-query':
         specifier: ^5.0.0
         version: 5.101.4(react@19.2.8)
@@ -1388,15 +1388,15 @@ packages:
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
 
-  '@memorysmithapp/markdown-renderer@0.15.0':
-    resolution: {integrity: sha512-9526BtUl+piDMeKIiE724k+Dgl/R2S03K/tmz2XpkSMH5EZWcNVGtYtPtvyAJfqfZobKPPPnkLIipgyxCXiFLQ==}
+  '@memorysmithapp/markdown-renderer@0.15.1':
+    resolution: {integrity: sha512-YBlUwY+UFRs68g1Q3chN1TOW49OTUDCnaqkX7f6ahro/fVQ74eGDgizl5/ptJtSlnJTUKyiTdLEtFdq/rH5yYQ==}
     peerDependencies:
       katex: ^0.18.5
       react: ^19.0.0
       react-dom: ^19.0.0
 
-  '@memorysmithapp/markdown-spec@0.15.0':
-    resolution: {integrity: sha512-BlThuviNjtyJckwMmNEnty5pEaJu3fHfOdJ4frGznVO88d58raUcEh0ehKBEWSYqZYqG0v1v0fF0pAwPtYwCPQ==}
+  '@memorysmithapp/markdown-spec@0.15.1':
+    resolution: {integrity: sha512-tbAkrmwrkCpQI+9CD8ZZ8A3myQj1NKfAtCxLs3fEa15ojpUgexGdTwcujAXBi+YGDkMtP1VgNDvvVzsPPPyT/Q==}
 
   '@mermaid-js/parser@1.2.1':
     resolution: {integrity: sha512-n12NohV3mrUyUL2o93IgG/ifeW9FTyeJn3zDxkhwa8MJ9Fxg3HQMlA3RiGmD/3UnJvheztkjjQAjA2T4LmUcpw==}
@@ -2460,8 +2460,8 @@ packages:
   devtools-protocol@0.0.1680125:
     resolution: {integrity: sha512-rVARKAvOFJCFkvgX01VLvYqKIvt+cRCqvUxIhB2oAqVGPalxk3w3sb5TUGDagpow/EFblBpm/Zl/29QA2dd+jA==}
 
-  dompurify@3.4.14:
-    resolution: {integrity: sha512-dVoH9z+MY+C9IilgGCk3YfFqjLi3fChm2OiKJMzh6axrJ5qwxqWaZamgmHrpv22CN/KdbZJuGEGgfQoL00LTdg==}
+  dompurify@3.5.1:
+    resolution: {integrity: sha512-9fRTM0QJhaSDzR2y4Ym59AW3J3wvNIsQrFQmDilCsExEA/Daks2t5UXh75tE38PB7v8S2/3+JP1UT89Zo9YvEg==}
 
   dunder-proto@1.0.1:
     resolution: {integrity: sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==}
@@ -3508,9 +3508,6 @@ packages:
   regexp-tree@0.1.27:
     resolution: {integrity: sha512-iETxpjK6YoRWJG5o6hXLwvjYAoW+FEZn9os0PD/b6AP6xQwsa/Y7lCVgIixBbUPMfhu+i2LtdeAqVTgGlQarfA==}
     hasBin: true
-
-  rehype-katex@7.0.1:
-    resolution: {integrity: sha512-OiM2wrZ/wuhKkigASodFoo8wimG3H12LWQaH8qSPVJn9apWKFSH3YOCtbKpBorTVw/eI7cuT21XBbvwEswbIOA==}
 
   remark-gfm@4.0.1:
     resolution: {integrity: sha512-1quofZ2RQ9EWdeN34S79+KExV1764+wCUGop5CPL1WGdD0ocPpu91lzPGbwWMECpEpd42kJGQwzRfyov9j4yNg==}
@@ -5194,7 +5191,7 @@ snapshots:
 
   '@marijn/find-cluster-break@1.0.4': {}
 
-  '@memorysmithapp/markdown-renderer@0.15.0(@types/react@19.2.18)(katex@0.18.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)':
+  '@memorysmithapp/markdown-renderer@0.15.1(@types/react@19.2.18)(katex@0.18.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)':
     dependencies:
       '@codemirror/autocomplete': 6.20.3
       '@codemirror/commands': 6.11.1
@@ -5202,7 +5199,9 @@ snapshots:
       '@codemirror/language': 6.12.4
       '@codemirror/state': 6.7.6
       '@codemirror/view': 6.43.13
+      hast-util-from-html-isomorphic: 2.0.0
       hast-util-to-jsx-runtime: 2.3.6(supports-color@7.2.0)
+      hast-util-to-text: 4.0.2
       katex: 0.18.5
       mdast-util-to-hast: 13.2.1
       mermaid: 11.17.0
@@ -5211,16 +5210,16 @@ snapshots:
       react-dom: 19.2.8(react@19.2.8)
       react-markdown: 9.1.0(@types/react@19.2.18)(react@19.2.8)(supports-color@7.2.0)
       refractor: 5.0.0
-      rehype-katex: 7.0.1
       remark-gfm: 4.0.1(supports-color@7.2.0)
       remark-math: 6.0.0(supports-color@7.2.0)
       remark-parse: 11.0.0(supports-color@7.2.0)
       unified: 11.0.5
+      unist-util-visit-parents: 6.0.2
     transitivePeerDependencies:
       - '@types/react'
       - supports-color
 
-  '@memorysmithapp/markdown-spec@0.15.0': {}
+  '@memorysmithapp/markdown-spec@0.15.1': {}
 
   '@mermaid-js/parser@1.2.1':
     dependencies:
@@ -6306,7 +6305,7 @@ snapshots:
 
   devtools-protocol@0.0.1680125: {}
 
-  dompurify@3.4.14:
+  dompurify@3.5.1:
     optionalDependencies:
       '@types/trusted-types': 2.0.7
 
@@ -7182,7 +7181,7 @@ snapshots:
       d3-sankey: 0.12.3
       dagre-d3-es: 7.0.14
       dayjs: 1.11.23
-      dompurify: 3.4.14
+      dompurify: 3.5.1
       es-toolkit: 1.51.0
       fastdom: 1.0.12
       katex: 0.16.47
@@ -7690,16 +7689,6 @@ snapshots:
   regenerator-runtime@0.13.11: {}
 
   regexp-tree@0.1.27: {}
-
-  rehype-katex@7.0.1:
-    dependencies:
-      '@types/hast': 3.0.5
-      '@types/katex': 0.16.8
-      hast-util-from-html-isomorphic: 2.0.0
-      hast-util-to-text: 4.0.2
-      katex: 0.16.47
-      unist-util-visit-parents: 6.0.2
-      vfile: 6.0.3
 
   remark-gfm@4.0.1(supports-color@7.2.0):
     dependencies:
