@@ -18,8 +18,9 @@
     "@memorysmithapp/contracts": "workspace:*",
     "@memorysmithapp/kernel": "workspace:*",
     "@memorysmithapp/observability": "workspace:*",
+    "fflate": "0.8.4",
     "hono": "^4.13.27",
-    "read-excel-file": "6.0.3"
+    "read-excel-file": "9.3.28"
   },
   "exports": {
     "./adapters/notebooks": "./src/adapters/outbound/dynamodb/DynamoNotebookRepository.ts",

@@ -82,7 +82,6 @@ export class AppendOnlyTable extends Construct {
         effect: Effect.ALLOW,
         actions: [
           'dynamodb:PutItem',
-          'dynamodb:BatchWriteItem',
           'dynamodb:DescribeTable',
           // Reading ONE key: whether the trail of a notebook was closed by a
           // purge, which decides whether an entry is appended at all
@@ -95,7 +94,14 @@ export class AppendOnlyTable extends Construct {
     grantee.grantPrincipal.addToPrincipalPolicy(
       new PolicyStatement({
         effect: Effect.DENY,
-        actions: ['dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'dynamodb:BatchGetItem'],
+        // BatchWriteItem deletes as well as it puts, and IAM tells the two
+        // apart nowhere: an appender writes entry by entry (INV-06).
+        actions: [
+          'dynamodb:UpdateItem',
+          'dynamodb:DeleteItem',
+          'dynamodb:BatchWriteItem',
+          'dynamodb:BatchGetItem',
+        ],
         resources: [this.table.tableArn, `${this.table.tableArn}/index/*`],
       }),
     );
@@ -137,7 +143,6 @@ export class AppendOnlyTable extends Construct {
           'dynamodb:Query',
           'dynamodb:GetItem',
           'dynamodb:PutItem',
-          'dynamodb:BatchWriteItem',
           'dynamodb:DescribeTable',
         ],
         resources: [this.table.tableArn, `${this.table.tableArn}/index/*`],
@@ -146,7 +151,7 @@ export class AppendOnlyTable extends Construct {
     grantee.grantPrincipal.addToPrincipalPolicy(
       new PolicyStatement({
         effect: Effect.DENY,
-        actions: ['dynamodb:UpdateItem', 'dynamodb:DeleteItem'],
+        actions: ['dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'dynamodb:BatchWriteItem'],
         resources: [this.table.tableArn, `${this.table.tableArn}/index/*`],
       }),
     );

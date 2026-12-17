@@ -14,8 +14,8 @@
  */
 
 import {
-  BatchWriteCommand,
   GetCommand,
+  PutCommand,
   QueryCommand,
   type DynamoDBDocumentClient,
 } from '@aws-sdk/lib-dynamodb';
@@ -78,11 +78,8 @@ export const notebookRegistryKeyOf = (
   SK: `NOTEBOOK#${notebookId}`,
 });
 
-/** How many times a batch is offered again what the table handed back unwritten. */
-const UNPROCESSED_ATTEMPTS = 5;
-
-const wait = (milliseconds: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, milliseconds));
+/** How many entries are written at once. */
+const WRITES_AT_ONCE = 25;
 
 export class DynamoAuditTrail implements AuditTrail, NotebookRegistry {
   constructor(
@@ -90,38 +87,41 @@ export class DynamoAuditTrail implements AuditTrail, NotebookRegistry {
     private readonly tableName: string,
     /** The subscription of the reading session; writes take it per event. */
     private readonly subscriptionId: SubscriptionId | null = null,
-    private readonly sleep: (milliseconds: number) => Promise<void> = wait,
   ) {}
 
   /**
-   * BatchWriteItem answers success with the items the table did not write under
-   * load handed back as UnprocessedItems, and ignoring them was a hole in a trail
-   * that exists to have none. They are offered again with a growing pause, and a
-   * batch still unwritten after that throws, so the event is delivered again: an
-   * entry is keyed by the instant and the identifier of its event, so writing it
-   * twice writes the same entry.
+   * Each entry is written on its own, and only where no entry is (INV-06): a
+   * writer of the trail holds no BatchWriteItem, which deletes as well as it
+   * puts, and no entry is ever written over. An event delivered twice finds
+   * its entry there, since an entry is keyed by the instant and the identifier
+   * of its event, and that is what was meant. The registry of the notebooks is
+   * not an entry: its item is written again whole with each name.
    */
   async append(events: AuditEvent[]): Promise<void> {
-    for (let index = 0; index < events.length; index += 25) {
-      const chunk = events.slice(index, index + 25);
-      let pending = this.putRequestsOf(chunk);
-      for (let attempt = 0; pending.length > 0; attempt++) {
-        if (attempt === UNPROCESSED_ATTEMPTS) {
-          throw new Error(
-            `${pending.length} audit entries were not written after ${UNPROCESSED_ATTEMPTS} attempts`,
-          );
-        }
-        if (attempt > 0) await this.sleep(50 * 2 ** attempt);
-        const answer = await this.db.send(
-          new BatchWriteCommand({ RequestItems: { [this.tableName]: pending } }),
-        );
-        pending = (answer?.UnprocessedItems?.[this.tableName] ?? []) as typeof pending;
-      }
+    for (let index = 0; index < events.length; index += WRITES_AT_ONCE) {
+      const chunk = events.slice(index, index + WRITES_AT_ONCE);
+      await Promise.all(chunk.map((event) => this.appendEntry(event)));
     }
+    await Promise.all(
+      this.registryOf(events).map((Item) =>
+        this.db.send(new PutCommand({ TableName: this.tableName, Item })),
+      ),
+    );
   }
 
-  private putRequestsOf(chunk: AuditEvent[]) {
-    return [...chunk.map((event) => this.entryOf(event)), ...this.registryOf(chunk)];
+  private async appendEntry(event: AuditEvent): Promise<void> {
+    try {
+      await this.db.send(
+        new PutCommand({
+          TableName: this.tableName,
+          Item: this.entryOf(event),
+          ConditionExpression: 'attribute_not_exists(PK)',
+        }),
+      );
+    } catch (error) {
+      if ((error as { name?: string })?.name === 'ConditionalCheckFailedException') return;
+      throw error;
+    }
   }
 
   /**
@@ -130,9 +130,9 @@ export class DynamoAuditTrail implements AuditTrail, NotebookRegistry {
    * life kept by RN-AUD-011, as no listing of Knowledge holds it any more. The
    * item is written again whole by every such entry, its last name in it.
    */
-  private registryOf(chunk: AuditEvent[]) {
+  private registryOf(events: AuditEvent[]) {
     const latest = new Map<string, AuditEvent>();
-    for (const event of chunk) {
+    for (const event of events) {
       const notebookId = notebookOf(event);
       // Only an entry that names the notebook writes it, so its name is never lost.
       if (
@@ -145,46 +145,38 @@ export class DynamoAuditTrail implements AuditTrail, NotebookRegistry {
       latest.set(`${event.subscriptionId.value}#${notebookId}`, event);
     }
     return [...latest.values()].map((event) => ({
-      PutRequest: {
-        Item: {
-          ...notebookRegistryKeyOf(event.subscriptionId.value, notebookOf(event) ?? ''),
-          entity: 'AUDIT_NOTEBOOK',
-          notebookId: notebookOf(event),
-          name: event.payload['name'],
-          at: event.occurredAt.toISOString(),
-        },
-      },
+      ...notebookRegistryKeyOf(event.subscriptionId.value, notebookOf(event) ?? ''),
+      entity: 'AUDIT_NOTEBOOK',
+      notebookId: notebookOf(event),
+      name: event.payload['name'],
+      at: event.occurredAt.toISOString(),
     }));
   }
 
   private entryOf(event: AuditEvent) {
     return {
-      PutRequest: {
-        Item: {
-          PK: partitionOf(event),
-          SK: sortKeyOf(event),
-          entity: 'AUDIT',
-          eventId: event.eventId,
-          subscriptionId: event.subscriptionId.value,
-          subject: event.subject,
-          subjectId: event.subjectId,
-          occurredAt: event.occurredAt.toISOString(),
-          type: event.type,
-          authorship: event.authorship.toJSON(),
-          contentRef: event.contentRef ? event.contentRef.toJSON() : null,
-          payload: event.payload,
-          // Where the line came from, when it was not written here.
-          ...(event.importedBy ? { importedBy: event.importedBy } : {}),
-          ...(event.importedEventId ? { importedEventId: event.importedEventId } : {}),
-          // Lets the activity screen ask "what happened in this notebook".
-          ...(notebookOf(event)
-            ? {
-                GSI1PK: `S#${event.subscriptionId.value}#NOTEBOOKACT#${notebookOf(event)}`,
-                GSI1SK: sortKeyOf(event),
-              }
-            : {}),
-        },
-      },
+      PK: partitionOf(event),
+      SK: sortKeyOf(event),
+      entity: 'AUDIT',
+      eventId: event.eventId,
+      subscriptionId: event.subscriptionId.value,
+      subject: event.subject,
+      subjectId: event.subjectId,
+      occurredAt: event.occurredAt.toISOString(),
+      type: event.type,
+      authorship: event.authorship.toJSON(),
+      contentRef: event.contentRef ? event.contentRef.toJSON() : null,
+      payload: event.payload,
+      // Where the line came from, when it was not written here.
+      ...(event.importedBy ? { importedBy: event.importedBy } : {}),
+      ...(event.importedEventId ? { importedEventId: event.importedEventId } : {}),
+      // Lets the activity screen ask "what happened in this notebook".
+      ...(notebookOf(event)
+        ? {
+            GSI1PK: `S#${event.subscriptionId.value}#NOTEBOOKACT#${notebookOf(event)}`,
+            GSI1SK: sortKeyOf(event),
+          }
+        : {}),
     };
   }
 
