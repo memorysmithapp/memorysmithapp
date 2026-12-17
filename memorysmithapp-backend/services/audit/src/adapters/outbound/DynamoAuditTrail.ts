@@ -320,8 +320,7 @@ function parse(item: Item): AuditEvent {
       contentRef,
       payload: (item['payload'] ?? {}) as Record<string, unknown>,
       importedBy: typeof item['importedBy'] === 'string' ? item['importedBy'] : null,
-      importedEventId:
-        typeof item['importedEventId'] === 'string' ? item['importedEventId'] : null,
+      importedEventId: typeof item['importedEventId'] === 'string' ? item['importedEventId'] : null,
     }),
   );
 }
