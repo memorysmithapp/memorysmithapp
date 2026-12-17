@@ -327,10 +327,14 @@ const transferQueueUrl = required('TRANSFER_QUEUE_URL');
 // Where a print is handed to the renderer, a function of its own (RN-PRT-031).
 const printQueueUrl = required('PRINT_QUEUE_URL');
 
-const verifier = new CognitoTokenVerifier(required('COGNITO_ISSUER'));
-
 /** The app client of the connector proxy, whose tokens write as a connector. */
 const connectorClientId = required('CONNECTOR_CLIENT_ID');
+
+/** Only access tokens of the interface and of the connector open a session. */
+const verifier = new CognitoTokenVerifier(required('COGNITO_ISSUER'), [
+  required('WEB_CLIENT_ID'),
+  connectorClientId,
+]);
 
 /**
  * Whether API Gateway authorized this request with IAM. Only a route behind the

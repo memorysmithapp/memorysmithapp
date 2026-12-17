@@ -57,7 +57,7 @@ describe('the access token of the API', () => {
   };
 
   it('reads the same claims whether or not the token carries acr and amr', async () => {
-    const verifier = new CognitoTokenVerifier(pool.issuer, 'web');
+    const verifier = new CognitoTokenVerifier(pool.issuer, ['web', 'proxy']);
     const today = await verifier.verify(await pool.sign(claims));
     for (const added of [
       { acr: 'urn:cognito:loa:1', amr: ['pwd'] },
@@ -74,9 +74,26 @@ describe('the access token of the API', () => {
   });
 
   it('still refuses a token of another app client', async () => {
-    const verifier = new CognitoTokenVerifier(pool.issuer, 'web');
+    const verifier = new CognitoTokenVerifier(pool.issuer, ['web', 'proxy']);
     expect(
       await verifier.verify(await pool.sign({ ...claims, client_id: 'x', amr: ['pwd'] })),
     ).toBeNull();
+  });
+
+  it('refuses an ID token, which names no app client, though the same pool signed it', async () => {
+    const verifier = new CognitoTokenVerifier(pool.issuer, ['web', 'proxy']);
+    const { client_id: _client, ...identity } = claims;
+    expect(
+      await verifier.verify(await pool.sign({ ...identity, token_use: 'id', aud: 'proxy' })),
+    ).toBeNull();
+    expect(await verifier.verify(await pool.sign({ ...claims, token_use: 'id' }))).toBeNull();
+  });
+
+  it('opens a session for the access token of either app client', async () => {
+    const verifier = new CognitoTokenVerifier(pool.issuer, ['web', 'proxy']);
+    expect(await verifier.verify(await pool.sign(claims))).not.toBeNull();
+    expect(
+      await verifier.verify(await pool.sign({ ...claims, client_id: 'proxy' })),
+    ).not.toBeNull();
   });
 });
