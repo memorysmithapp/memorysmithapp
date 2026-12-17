@@ -24,6 +24,7 @@ issues each entry cites.
 
 ### Security
 
+- **The check of the code's dependencies takes the fixed semver.** dependency-cruiser 18.9.1, and semver 7.8.6 and 6.3.2 wherever the tools use it, past a slow-down a crafted version range could cause. Nothing of this is in what is deployed.
 - **What appends to the audit trail can no longer remove anything from it.** The writer of every event and the worker that brings the history of an archive back held the batch write, and a batch deletes as readily as it puts. Each entry is now written on its own, never over one already there, and only the purge of a deleted notebook holds the batch.
 - **An Excel workbook is read once, and within limits.** Importing rows from a workbook unzips it a single time and reads every sheet from that. A workbook with more than 50 sheets, or whose parts would unzip past 128 MB, is refused with a message saying which limit it passed. Before, each sheet unzipped the whole file again, and a small workbook of many sheets, or one that unzipped to gigabytes, could hold the API for most of a minute or exhaust its memory.
 - **A note with a line of many nested block quotes is read at once.** Reading where its code was took a time that grew fourfold with every `> ` of the line. One such note held up the reading of links for every account, and the community catalog that shows it.
