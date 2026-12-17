@@ -42,8 +42,8 @@
     "@memorysmithapp/contracts": "workspace:*",
     "@memorysmithapp/kernel": "workspace:*",
     "@memorysmithapp/observability": "workspace:*",
-    "@sparticuz/chromium": "153.0.0",
-    "hono": "^4.13.3",
-    "puppeteer-core": "25.11.0"
+    "@sparticuz/chromium": "158.0.1",
+    "hono": "^4.13.27",
+    "puppeteer-core": "25.19.0"
   }
 }

@@ -29,6 +29,6 @@
     "@memorysmithapp/svc-discovery": "workspace:*",
     "@memorysmithapp/svc-knowledge": "workspace:*",
     "@memorysmithapp/svc-portability": "workspace:*",
-    "hono": "^4.9.0"
+    "hono": "^4.13.27"
   }
 }

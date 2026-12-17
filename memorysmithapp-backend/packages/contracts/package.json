@@ -13,6 +13,6 @@
   },
   "dependencies": {
     "@memorysmithapp/markdown-spec": ">=0.15.1 <1.0.0",
-    "zod": "^4.0.0"
+    "zod": "^4.6.7"
   }
 }

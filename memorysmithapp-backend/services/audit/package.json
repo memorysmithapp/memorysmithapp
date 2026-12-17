@@ -26,6 +26,6 @@
     "@memorysmithapp/contracts": "workspace:*",
     "@memorysmithapp/kernel": "workspace:*",
     "@memorysmithapp/observability": "workspace:*",
-    "hono": "^4.9.0"
+    "hono": "^4.13.27"
   }
 }
