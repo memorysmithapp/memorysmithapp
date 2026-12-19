@@ -35,6 +35,11 @@ export async function createAccount(input: {
   readonly userPoolId: string;
   readonly email: string;
   readonly platformAdmin: boolean;
+  /**
+   * The name of the account, as a provider would give it: the catalog shows
+   * an author's name, and the open edition offers no profile to type one.
+   */
+  readonly name?: string;
 }): Promise<{ email: string; password: string }> {
   const cognito = cognitoOf(input.region);
   const password = workingPassword();
@@ -46,6 +51,7 @@ export async function createAccount(input: {
       UserAttributes: [
         { Name: 'email', Value: input.email },
         { Name: 'email_verified', Value: 'true' },
+        ...(input.name ? [{ Name: 'name', Value: input.name }] : []),
       ],
     }),
   );

@@ -674,54 +674,23 @@ test.describe('the pages of an account', () => {
     }
   });
 
-  test('[page:/profile] [page:/profile/password] draws the initials nobody is asked for, and asks for the current password before changing it', async ({
+  test("[page:/profile] [page:/profile/password] offers no profile and no password on the open edition, whose name and face are the provider's (#705)", async ({
     app,
     state,
     words,
   }) => {
     await app.goto(`${state.surfaces.site}/`);
     await app.locator('button.user-menu-trigger').click();
-    await app.getByRole('menuitem', { name: words.profileMenu }).click();
-    await app.waitForURL(`${state.surfaces.site}/profile`);
+    // The menu still signs out, and offers neither page.
+    await expect(app.getByRole('menuitem', { name: words.profileMenu })).toHaveCount(0);
+    await expect(app.getByRole('menuitem', { name: words.passwordMenu })).toHaveCount(0);
+    await app.keyboard.press('Escape');
 
-    // The e-mail is shown and cannot be typed: changing it is another
-    // delivery with another rule (RN-ACC-021).
-    const email = app.locator('.field input[type="email"]');
-    await expect(email).toHaveValue(state.accounts.owner.email);
-    await expect(email).toBeDisabled();
-
-    /**
-     * The source that asks nothing of anybody: choosing it draws two letters
-     * HERE, and no request leaves for them. Which is the whole point of the
-     * option, so the case proves the drawing and not the label.
-     */
-    await app.getByText(words.initials, { exact: true }).click();
-    await expect(app.locator('.profile-face .avatar-initials')).toBeVisible();
-
-    await app.getByRole('link', { name: words.passwordMenu }).click();
-    await app.waitForURL(`${state.surfaces.site}/profile/password`);
-    // Drawn as the sign-in screen: the card and the lockup of the managed
-    // login, outside the frame of the application (#214).
-    await expect(app.locator('.password-card img.password-logo')).toBeVisible();
-    await expect(app.locator('button.user-menu-trigger')).toHaveCount(0);
-    // It says what it will do to the other sessions BEFORE it happens.
-    await expect(app.getByText(words.endsOtherSessions)).toBeVisible();
-    // And giving up is free: nothing about the account was touched.
-    await app.getByRole('button', { name: words.cancel }).click();
-    await app.waitForURL(`${state.surfaces.site}/profile`);
-  });
-
-  test('gives up a change of password back on the page it was asked from', async ({
-    app,
-    state,
-    words,
-  }) => {
-    await app.goto(`${state.surfaces.site}/transfers`);
-    await app.locator('button.user-menu-trigger').click();
-    await app.getByRole('menuitem', { name: words.passwordMenu }).click();
-    await app.waitForURL(`${state.surfaces.site}/profile/password`);
-    await app.getByRole('button', { name: words.cancel }).click();
-    await app.waitForURL(`${state.surfaces.site}/transfers`);
+    // An address typed by hand leads home, to the notebooks.
+    for (const page of ['/profile', '/profile/password']) {
+      await app.goto(`${state.surfaces.site}${page}`);
+      await app.waitForURL((url) => !url.pathname.startsWith('/profile'));
+    }
   });
 
   test('[page:/notebooks/:notebookId] opens a notebook on its overview: the notebook in numbers and what changed last (#417)', async ({

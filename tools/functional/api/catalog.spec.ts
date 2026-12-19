@@ -52,7 +52,6 @@ test.describe('the community catalog', () => {
     anonymous,
   }) => {
     const marker = `catalog${randomBytes(4).toString('hex')}`;
-    await other.ok('PUT', '/access/profile', { name: 'Functional Author', avatar: 'initials' });
     const notebookId = await modelOf(other, `Findings ${marker}`);
     let created: string | null = null;
 
@@ -131,7 +130,6 @@ test.describe('the community catalog', () => {
     anonymous,
   }) => {
     const marker = `tagged${randomBytes(4).toString('hex')}`;
-    await other.ok('PUT', '/access/profile', { name: 'Functional Author', avatar: 'initials' });
     const notebookId = await modelOf(other, `Findings ${marker}`);
 
     try {
@@ -176,7 +174,6 @@ test.describe('the community catalog', () => {
     anonymous,
   }) => {
     const marker = `mine${randomBytes(4).toString('hex')}`;
-    await other.ok('PUT', '/access/profile', { name: 'Functional Author', avatar: 'initials' });
     const notebookId = await modelOf(other, `Findings ${marker}`);
     let publicId: string | null = null;
 
@@ -246,7 +243,6 @@ test.describe('an environment that keeps no community (RN-PRT-097)', () => {
     anonymous,
   }) => {
     const marker = `nocommunity${randomBytes(4).toString('hex')}`;
-    await other.ok('PUT', '/access/profile', { name: 'Functional Author', avatar: 'initials' });
     const notebookId = await modelOf(other, `Findings ${marker}`);
     try {
       // Its own model stands, and nothing of it is published.
