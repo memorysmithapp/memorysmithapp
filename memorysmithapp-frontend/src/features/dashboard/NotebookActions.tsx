@@ -13,6 +13,7 @@ import { ShareDialog } from '../sharing/ShareDialog';
 import { isOpenUpload, useTransfers } from '../portability/transfers';
 import { Button } from '../../shared/components/Button';
 import { TagsDialog } from '../tags/TagsDialog';
+import { useInFree } from '../free/read-only';
 
 type Phase = 'idle' | 'confirming' | 'deleting' | 'failed';
 
@@ -55,6 +56,8 @@ export function NotebookActions({
   const [sharing, setSharing] = useState(false);
   const [tagging, setTagging] = useState(false);
   const owner = notebook.effectiveRole === 'OWNER';
+  // The free subscription keeps no export and no tag of the person's (#705).
+  const inFree = useInFree();
   /**
    * The uploads an agent has open for this notebook outlive it, and the
    * deletion says so where it is confirmed, as it says an export stays
@@ -122,16 +125,20 @@ export function NotebookActions({
               title={notebook.name}
               className="notebook-card-menu"
             >
-              <MenuItem onSelect={exportIt}>{t('dashboard.card.export')}</MenuItem>
+              {inFree ? null : (
+                <MenuItem onSelect={exportIt}>{t('dashboard.card.export')}</MenuItem>
+              )}
               {/* Its tags, and the person's own on it (#601). */}
-              <MenuItem
-                onSelect={() => {
-                  setOpen(false);
-                  setTagging(true);
-                }}
-              >
-                {t('tags.menu')}
-              </MenuItem>
+              {inFree ? null : (
+                <MenuItem
+                  onSelect={() => {
+                    setOpen(false);
+                    setTagging(true);
+                  }}
+                >
+                  {t('tags.menu')}
+                </MenuItem>
+              )}
               {/* Only the owner of the subscription shares (RN-ACC-024). */}
               {owner ? (
                 <MenuItem

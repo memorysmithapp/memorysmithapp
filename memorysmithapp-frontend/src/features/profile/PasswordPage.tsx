@@ -50,7 +50,10 @@ export function PasswordPage() {
 
   useDocumentTitle(t('password.heading'), null);
   /** The organization's provider holds this password, not MemorySmith (#395). */
-  const federated = useLiveSession((s) => s.session?.federated ?? false);
+  // And the open edition keeps no password of its own (#705).
+  const federated = useLiveSession(
+    (s) => (s.session?.federated ?? false) || s.session?.edition === 'open',
+  );
 
   const mismatched = again.length > 0 && next !== again;
   const ready = current.length > 0 && next.length > 0 && next === again;

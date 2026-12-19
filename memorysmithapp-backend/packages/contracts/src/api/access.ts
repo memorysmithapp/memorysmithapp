@@ -146,6 +146,17 @@ export const sessionSchema = z.object({
    * so the next sign-in opens the dashboard instead.
    */
   welcomeSeen: z.boolean(),
+  /**
+   * The edition of the installation (#705): `open` signs in only through the
+   * social providers and keeps a free subscription; `enterprise` signs in
+   * through the organization's provider or the accounts of its tools.
+   */
+  edition: z.enum(['open', 'enterprise']),
+  /**
+   * True only on the open edition, for a person holding no link at all whom
+   * the ceiling of seats of the free subscription refused (#705).
+   */
+  freePlacesTaken: z.boolean(),
 });
 
 /** Bytes and how many, for one kind of what a subscription stores (#197). */

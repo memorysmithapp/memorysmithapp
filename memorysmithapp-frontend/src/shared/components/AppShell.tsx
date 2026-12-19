@@ -12,6 +12,7 @@ import {
   useCloseMobileMenu,
 } from './MobileMenu';
 import { NARROW_NOTEBOOK, useMatchMedia } from '../lib/media';
+import { FreeNotice } from '../../features/free/FreeNotice';
 
 /**
  * The header in two rows and the page under it (#418). The first row is the
@@ -50,6 +51,8 @@ export function AppShell() {
             <TopMenu />
           </div>
         )}
+        {/* The free subscription says what it is, on every page (#705). */}
+        <FreeNotice />
         <main className="app-main">
           <Outlet />
         </main>

@@ -27,6 +27,7 @@ import { TagChips } from '../tags/TagChips';
 import { TagFilter } from '../tags/TagFilter';
 import { answersFilters, filterSuggestions, usePersonalTags } from '../tags/tags';
 import { useTagFilter } from '../tags/use-tag-filter';
+import { useInFree } from '../free/read-only';
 
 /**
  * The notebook models a person reads, in one place (#418, RN-PRT-084): theirs,
@@ -39,6 +40,8 @@ export function ModelsPage() {
   const locale = intlLocale(i18n.language);
   useDocumentTitle(t('models.title'));
   const [creating, setCreating] = useState(false);
+  // The free subscription keeps no model of the person's (#705).
+  const inFree = useInFree();
   // The export a card started, with its notebook already chosen (#199).
   const [exporting, setExporting] = useState<string | null>(null);
   // The notebooks of mine, which a model of mine is one of, with the role the
@@ -116,13 +119,15 @@ export function ModelsPage() {
         count={models?.length}
         help={{ page: 'models', text: t('models.help') }}
         action={
-          <Button
-            // The quiet button every page head uses, as Transfers does (#422).
-            variant="quiet"
-            onClick={() => setCreating(true)}
-          >
-            <ActionWord icon={<PlusIcon />} word={t('models.new')} />
-          </Button>
+          inFree ? undefined : (
+            <Button
+              // The quiet button every page head uses, as Transfers does (#422).
+              variant="quiet"
+              onClick={() => setCreating(true)}
+            >
+              <ActionWord icon={<PlusIcon />} word={t('models.new')} />
+            </Button>
+          )
         }
       />
 

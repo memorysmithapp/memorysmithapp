@@ -49,6 +49,7 @@ import { PageHeading } from '../../shared/components/PageHeading';
 import { ListPager, useListPage } from '../../shared/components/ListPager';
 import { Button, ButtonLink } from '../../shared/components/Button';
 import { SelectMenu } from '../../shared/components/SelectMenu';
+import { useInFree } from '../free/read-only';
 
 type Filter = 'all' | 'export' | 'import' | 'agent';
 
@@ -97,13 +98,15 @@ export function TransfersPage() {
   const page = useListPage(rows, TRANSFERS_PAGE);
   const visible = notebooks.data ? new Set(notebooks.data.map((notebook) => notebook.id)) : null;
   const writable = (notebooks.data ?? []).filter((notebook) => canWrite(notebook.effectiveRole));
+  const inFree = useInFree();
   const size = (bytes: number) => formatBytes(bytes, locale);
 
   return (
     <section className="page transfers-page">
       <PageHeading
         title={t('transfers.heading')}
-        action={<TransferActions onStart={setStarting} />}
+        // The free subscription keeps no export and imports nothing (#705).
+        action={inFree ? undefined : <TransferActions onStart={setStarting} />}
         // What the page is for waits behind its `?`, as on the other pages
         // outside a notebook (#435); under the title, only what the kept
         // exports take of the plan.

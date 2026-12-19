@@ -6,6 +6,7 @@ import { readTokens, signOut as endHostedSession } from '../shared/auth/oauth';
 import { markWithoutSubscription } from '../features/auth/LoginPage';
 import { AppSkeleton } from '../shared/components/skeletons';
 import { EnvironmentBanner } from '../shared/components/EnvironmentBanner';
+import { NoSubscriptionPage } from '../features/free/NoSubscriptionPage';
 
 // Applies the effective theme (light/dark/system) to the document root and
 // re-applies it when the OS preference changes while in system mode. A page
@@ -63,6 +64,11 @@ export function RequireSession() {
   if (!loaded) return <AppSkeleton />;
   if (!live) return <Navigate to="/login" replace />;
 
+  // On the open edition an account with no subscription stays signed in, and
+  // may ask for one from here (#705); the enterprise edition signs it out.
+  if (live.subscriptionState === 'none' && live.edition === 'open') {
+    return <NoSubscriptionPage />;
+  }
   if (live.subscriptionState !== 'active') {
     return <SignOutWithoutSubscription state={live.subscriptionState} />;
   }

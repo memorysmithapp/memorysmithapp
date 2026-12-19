@@ -650,6 +650,40 @@
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
+
+/* The strip of the free subscription (#705): what this space is, under the
+   menu of the product, calm, in the soft blue of the brand. */
+.app-shell:has(> .app-menu-row):has(> .free-notice) {
+  grid-template-rows: auto auto auto 1fr;
+}
+.free-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  padding: 10px 20px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+.free-notice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 32ch;
+}
+.free-notice-failure {
+  color: var(--danger);
+}
+@media (max-width: 720px) {
+  .free-notice {
+    padding: 10px 12px;
+  }
+}
 .top-menu {
   display: flex;
   align-items: stretch;

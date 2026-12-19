@@ -204,7 +204,9 @@ export function UserMenu() {
             {user.subscriptionStatus === 'trial' ? (
               <span className="chip">{t('subscriptionStatus.trial')}</span>
             ) : null}
-            {user.subscriptionQuota && (user.usedBytes === null || !user.subscriptionQuotaBytes) ? (
+            {user.subscriptionQuota &&
+            !live?.inFree &&
+            (user.usedBytes === null || !user.subscriptionQuotaBytes) ? (
               <span className="chip">{t(`storageQuota.${user.subscriptionQuota}`)}</span>
             ) : null}
           </div>
@@ -215,7 +217,12 @@ export function UserMenu() {
             much is stored the chip becomes a bar; the plain chip above stays as
             the fallback for a session answering from the token alone.
           */}
-          {user.subscriptionQuota && user.usedBytes !== null && user.subscriptionQuotaBytes ? (
+          {/* The free subscription keeps nothing of the person's, so it
+              shows no room left to them (#705). */}
+          {user.subscriptionQuota &&
+          !live?.inFree &&
+          user.usedBytes !== null &&
+          user.subscriptionQuotaBytes ? (
             <StorageBar usedBytes={user.usedBytes} quotaBytes={user.subscriptionQuotaBytes} />
           ) : null}
         </div>
@@ -278,7 +285,9 @@ export function UserMenu() {
         <div className="user-menu-items" role="none">
           {/* The divider closes the two items, so an account without them
               is left with the one under the language, not two in a row. */}
-          {live?.federated ? null : (
+          {/* Nor on the open edition, whose accounts are Google's and
+              Microsoft's, and give their name and picture (#705). */}
+          {live?.federated || live?.edition === 'open' ? null : (
             <>
               <MenuItem
                 onSelect={() => go('/profile')}

@@ -25,6 +25,7 @@ import { Button } from '../../shared/components/Button';
 import { TagFilter } from '../tags/TagFilter';
 import { answersFilters, filterSuggestions, usePersonalTags } from '../tags/tags';
 import { useTagFilter } from '../tags/use-tag-filter';
+import { useInFree } from '../free/read-only';
 
 /** One card of the row: a notebook of mine, or one shared with me (#256). */
 type Entry =
@@ -50,6 +51,8 @@ export function NotebooksPage() {
   // The export a card started, with its notebook already chosen (#199).
   const [exporting, setExporting] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  // The free subscription keeps no notebook of the person's (#705).
+  const inFree = useInFree();
   useDocumentTitle(t('nav.notebooks'));
   // Cards or a list, in the order the person chose, as the browser keeps it (#600).
   const [choice, setChoice] = useShelfChoice('notebooks');
@@ -171,13 +174,15 @@ export function NotebooksPage() {
         action={
           // A notebook, blank or from a model (#359); a new model starts on
           // the page of the models (#418).
-          <Button
-            // The quiet button every page head uses, as Transfers does (#422).
-            variant="quiet"
-            onClick={() => setCreating(true)}
-          >
-            <ActionWord icon={<PlusIcon />} word={t('newNotebook.open')} />
-          </Button>
+          inFree ? undefined : (
+            <Button
+              // The quiet button every page head uses, as Transfers does (#422).
+              variant="quiet"
+              onClick={() => setCreating(true)}
+            >
+              <ActionWord icon={<PlusIcon />} word={t('newNotebook.open')} />
+            </Button>
+          )
         }
       />
       <ShelfControls

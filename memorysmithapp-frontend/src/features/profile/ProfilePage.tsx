@@ -58,7 +58,8 @@ export function ProfilePage() {
   if (!session) return null;
   // The organization gives a federated account its name and its picture
   // (RN-ACC-046): there is nothing here for it to edit.
-  if (session.federated) return <Navigate to="/" replace />;
+  // So does Google or Microsoft, on the open edition (#705).
+  if (session.federated || session.edition === 'open') return <Navigate to="/" replace />;
   const email = session.email;
 
   async function choosePicture(file: File) {

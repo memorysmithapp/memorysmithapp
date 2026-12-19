@@ -7,6 +7,7 @@
 import { apiErrorFrom, ApiError } from './error-mapper';
 import { readTokens, type AuthConfig } from '../auth/oauth';
 import { renew } from '../auth/renewal';
+import { useFreeLimit } from './free-limit';
 
 export interface HttpConfig {
   readonly origin: string;
@@ -135,6 +136,9 @@ export async function publicRequest<T>(path: string): Promise<T> {
  */
 function unauthenticated(error: ApiError): ApiError {
   if (error.code === 'UNAUTHENTICATED') config?.onUnauthenticated?.();
+  // The free subscription's limit for the day (#705): the shell says so, and
+  // the reads of the screen stop asking until the day turns.
+  if (error.code === 'FREE_DAILY_LIMIT') useFreeLimit.getState().mark();
   return error;
 }
 

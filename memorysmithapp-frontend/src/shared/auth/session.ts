@@ -11,6 +11,7 @@
 import { create } from 'zustand';
 import type { AvatarSourceDto, SessionDto } from '@memorysmithapp/contracts';
 import { claimsOf, readTokens, type AuthConfig } from './oauth';
+import { freeStandingOf, type Edition } from './free';
 import { ApiError } from '../api/error-mapper';
 import { getSession } from '../api/backend';
 import i18n from '../../i18n';
@@ -69,6 +70,18 @@ export interface LiveSession {
    * change of a password it does not hold.
    */
   readonly federated: boolean;
+  /**
+   * The edition of the installation (#705). The open one signs in only through
+   * Google and Microsoft, whose name and picture are the account's: the
+   * interface offers no profile, picture or password of its own there.
+   */
+  readonly edition: Edition;
+  /** Whether the session acts for the free subscription, which keeps nothing (#705). */
+  readonly inFree: boolean;
+  /** Whether a subscription of their own was asked for and waits for approval. */
+  readonly requested: boolean;
+  /** No link at all, because the free places are taken (#705). */
+  readonly freePlacesTaken: boolean;
 }
 
 interface SessionStore {
@@ -127,6 +140,7 @@ export const useLiveSession = create<SessionStore>((set) => ({
       const active =
         dto.activeSubscription ??
         dto.subscriptions.find((link) => link.subscriptionId === claims?.subscriptionId);
+      const free = freeStandingOf(dto, active);
       set({
         loading: false,
         loaded: true,
@@ -153,6 +167,10 @@ export const useLiveSession = create<SessionStore>((set) => ({
           picture: dto.user.picture ?? null,
           // Only the ID token names the linked identities; the access token does not.
           federated: claimsOf(tokens.idToken)?.federated ?? false,
+          edition: free.edition,
+          inFree: free.inFree,
+          requested: free.requested,
+          freePlacesTaken: free.placesTaken,
         },
       });
     } catch (error) {
@@ -186,6 +204,10 @@ export const useLiveSession = create<SessionStore>((set) => ({
                 avatar: 'gravatar',
                 picture: null,
                 federated: claims.federated,
+                edition: 'enterprise',
+                inFree: false,
+                requested: false,
+                freePlacesTaken: false,
               }
             : null,
       });

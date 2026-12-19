@@ -46,7 +46,8 @@
     "NONE": "No access"
   },
   "subscriptionType": {
-    "individual": "Individual"
+    "individual": "Individual",
+    "free": "Free"
   },
   "storageQuota": {
     "500MB": "500 MB",
@@ -446,7 +447,8 @@
     "space": "Subscription space",
     "planChip": "{{plan}} · {{quota}}",
     "plan": {
-      "individual": "Individual plan"
+      "individual": "Individual plan",
+      "free": "Free subscription"
     },
     "of": "of {{quota}}",
     "free": "{{free}} free",
@@ -2085,5 +2087,29 @@
     "keep": "Keep it",
     "confirmTitle": "Disconnect {{name}}?",
     "confirm": "{{name}} stops reaching your notebooks at once, reads included. To use it again, connect it again from the assistant."
+  },
+  "free": {
+    "notice": {
+      "label": "The free subscription",
+      "title": "This is the free subscription.",
+      "body": "You can read its notebooks here and through any assistant you connect, but it keeps nothing of yours. To write your own notebooks, ask for a subscription.",
+      "requested": "Your request for a subscription was sent. The platform administrator will be in touch; until then, the free subscription stays open to you.",
+      "limitTitle": "Today's free limit was reached.",
+      "limitBody": "The free subscription answers a limited number of requests a day. It opens again on {{when}}. A subscription of your own has no such limit."
+    },
+    "ask": {
+      "action": "Ask for a subscription",
+      "sending": "Sending…"
+    },
+    "none": {
+      "body": "This account reaches no subscription yet. A subscription is what holds your notebooks: ask for one, and the platform administrator will be in touch.",
+      "placesTaken": "The free places are taken for now, so this account reaches no notebook yet. You can still ask for a subscription of your own, and the platform administrator will be in touch.",
+      "sent": "Your request was sent. The platform administrator will be in touch; you can sign out now."
+    },
+    "errors": {
+      "readOnly": "The free subscription keeps nothing, so nothing was saved. To write your own notebooks, ask for a subscription from the notice at the top of the page.",
+      "dailyLimit": "Today's free limit was reached. It opens again tomorrow (UTC); a subscription of your own, asked for from the notice at the top of the page, has no such limit.",
+      "edition": "Your name and picture come from the account you sign in with, Google or Microsoft, and are changed there."
+    }
   }
 }

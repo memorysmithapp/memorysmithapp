@@ -107,6 +107,14 @@ export async function recordAccountLocale(locale: AccountLocaleDto): Promise<voi
 }
 
 /**
+ * Asks for a subscription of this person's own (#705). It grants nothing by
+ * itself: the platform administrator is told, and approves it, or not.
+ */
+export async function requestSubscription(): Promise<{ subscriptionId: string }> {
+  return request<{ subscriptionId: string }>('/access/subscriptions', { method: 'POST' });
+}
+
+/**
  * Records that this person has been shown what the product is (#167), which is
  * what makes the welcome surface stop opening on its own.
  */
