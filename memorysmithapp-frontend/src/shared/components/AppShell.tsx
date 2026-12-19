@@ -12,7 +12,19 @@ import {
   useCloseMobileMenu,
 } from './MobileMenu';
 import { NARROW_NOTEBOOK, useMatchMedia } from '../lib/media';
-import { FreeNotice } from '../../features/free/FreeNotice';
+import { useLiveSession } from '../auth/session';
+import { lazyPage } from '../lib/lazy-page';
+
+// The strip of the free subscription arrives only for a session that reads it,
+// never with the entry (#547, #705).
+const FreeNotice = lazyPage(() =>
+  import('../../features/free/FreeNotice').then((module) => module.FreeNotice),
+);
+
+function FreeStrip() {
+  const inFree = useLiveSession((s) => s.session?.inFree ?? false);
+  return inFree ? <FreeNotice /> : null;
+}
 
 /**
  * The header in two rows and the page under it (#418). The first row is the
@@ -52,7 +64,7 @@ export function AppShell() {
           </div>
         )}
         {/* The free subscription says what it is, on every page (#705). */}
-        <FreeNotice />
+        <FreeStrip />
         <main className="app-main">
           <Outlet />
         </main>

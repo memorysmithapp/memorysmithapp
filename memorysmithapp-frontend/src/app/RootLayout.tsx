@@ -6,7 +6,13 @@ import { readTokens, signOut as endHostedSession } from '../shared/auth/oauth';
 import { markWithoutSubscription } from '../features/auth/LoginPage';
 import { AppSkeleton } from '../shared/components/skeletons';
 import { EnvironmentBanner } from '../shared/components/EnvironmentBanner';
-import { NoSubscriptionPage } from '../features/free/NoSubscriptionPage';
+import { lazyPage } from '../shared/lib/lazy-page';
+
+// Only an account of the open edition with no subscription ever sees it, so
+// it arrives when it is drawn, not with the entry (#547, #705).
+const NoSubscriptionPage = lazyPage(() =>
+  import('../features/free/NoSubscriptionPage').then((module) => module.NoSubscriptionPage),
+);
 
 // Applies the effective theme (light/dark/system) to the document root and
 // re-applies it when the OS preference changes while in system mode. A page
