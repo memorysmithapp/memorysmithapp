@@ -20,6 +20,10 @@ issues each entry cites.
 
 - **Production can no longer sign anybody in with a password through the interface or a connector.** Only the project's staging accepts the e-mail and password of the accounts its functional suite creates. A test of the infrastructure fails if production admits a password, and the release fails, before it is tagged, if production's pool admits one after delivering. An identity of Google is linked to an account only when Google asserts its address verified, and Microsoft is trusted only for personal accounts, so no administrator of a work tenant can claim somebody's address (#705).
 
+### Security
+
+- **A member no longer reads the addresses of the other members of a subscription.** The list of members, with each one's e-mail and role, now answers the subscription's owner alone; anybody else gets a refusal.
+
 ## [0.30.0] - 2026-12-17
 
 ### Added
