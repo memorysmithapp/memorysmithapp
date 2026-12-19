@@ -7,9 +7,16 @@ import { describe, expect, it } from 'vitest';
 import { GooglePicture, googlePictureUrl } from '../src/adapters/outbound/google/GooglePicture.js';
 
 describe('the address of the photo', () => {
-  it('asks Google for the photo at the size the interface draws', () => {
+  it('asks Google for the photo at the size the interface draws, as a JPEG', () => {
     expect(googlePictureUrl('https://lh3.googleusercontent.com/a/ACg8ocK=s96-c')).toBe(
-      'https://lh3.googleusercontent.com/a/ACg8ocK=s256-c',
+      'https://lh3.googleusercontent.com/a/ACg8ocK=s256-c-rj',
+    );
+    // A photo with no options, or with others, gets the same ones.
+    expect(googlePictureUrl('https://lh3.googleusercontent.com/a/ACg8ocK')).toBe(
+      'https://lh3.googleusercontent.com/a/ACg8ocK=s256-c-rj',
+    );
+    expect(googlePictureUrl('https://lh3.googleusercontent.com/a/ACg8ocK=s400-p-k-rw')).toBe(
+      'https://lh3.googleusercontent.com/a/ACg8ocK=s256-c-rj',
     );
   });
 
@@ -28,7 +35,7 @@ describe('what Google answers', () => {
   it('is the picture, with its type', async () => {
     const bytes = new Uint8Array([0xff, 0xd8, 0xff]);
     const answer = await new GooglePicture(
-      'https://lh3.googleusercontent.com/a/x=s256-c',
+      'https://lh3.googleusercontent.com/a/x=s256-c-rj',
       2000,
       answering(new Response(bytes, { headers: { 'content-type': 'image/jpeg; charset=binary' } })),
     ).pictureOf();

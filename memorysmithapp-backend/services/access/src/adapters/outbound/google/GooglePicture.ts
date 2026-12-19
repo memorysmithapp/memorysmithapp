@@ -25,8 +25,12 @@ export function googlePictureUrl(address: string | undefined): string | null {
     return null;
   }
   if (url.protocol !== 'https:' || !url.hostname.endsWith('.googleusercontent.com')) return null;
-  // Google sizes a photo by the suffix of its path, `=s96-c` by default.
-  url.pathname = url.pathname.replace(/=s\d+(-c)?$/, `=s${SIDE}-c`);
+  // Google sizes and encodes a photo by the options after the `=` of its path,
+  // `=s96-c` by default. `-rj` asks for a JPEG: the same photo as a PNG of
+  // 256 pixels passed the 64 KiB a picture may weigh, and became initials.
+  const at = url.pathname.lastIndexOf('=');
+  const path = at >= 0 ? url.pathname.slice(0, at) : url.pathname;
+  url.pathname = `${path}=s${SIDE}-c-rj`;
   return url.toString();
 }
 
