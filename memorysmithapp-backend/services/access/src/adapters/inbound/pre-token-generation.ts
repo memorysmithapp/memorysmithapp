@@ -223,9 +223,18 @@ function graphApp(): GraphApp | null {
 function directory(attributes: Record<string, string>): DirectoryPictures | null {
   const app = graphApp();
   if (app) return new GraphDirectoryPictures(app);
-  const google = googlePictureUrl(attributes['picture']);
-  return google ? new GooglePicture(google) : null;
+  const picture = attributes['picture'];
+  if (!picture) return null;
+  const google = googlePictureUrl(picture);
+  // A Microsoft personal account sends the address of its photo in Graph,
+  // which only a token of the person's own reads, and the pool hands none to
+  // a trigger: that sign-in draws the initials, never the photo another
+  // provider of the same account gave before.
+  return google ? new GooglePicture(google) : NO_PICTURE;
 }
+
+/** The provider of this sign-in keeps a photo MemorySmith cannot read. */
+const NO_PICTURE: DirectoryPictures = { pictureOf: async () => ({ kind: 'none' }) };
 
 /**
  * Refuses the refresh of a federated account whose person the directory no

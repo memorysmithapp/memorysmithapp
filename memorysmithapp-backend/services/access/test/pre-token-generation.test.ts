@@ -143,6 +143,45 @@ describe('the face of a federated person, on every sign-in (RN-ACC-046, #561)', 
     expect(putsOf(off)).toEqual([]);
   });
 
+  it('draws the initials on a sign-in through Microsoft, never the photo Google gave before (#705)', async () => {
+    process.env['FACES'] = 'on';
+    const send = vi
+      .spyOn(DynamoDBDocumentClient.prototype, 'send')
+      .mockImplementation(async (command: unknown) => {
+        const name = (command as { constructor: { name: string } }).constructor.name;
+        if (name === 'QueryCommand') {
+          return { Items: [{ subscriptionId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', isDefault: true }] };
+        }
+        const sk = (command as { input: { Key?: { SK?: string } } }).input.Key?.SK ?? '';
+        if (sk.startsWith('AVATAR#')) {
+          // What the last sign-in through Google kept.
+          return {
+            Item: {
+              source: 'upload',
+              mime: 'image/jpeg',
+              picture: new Uint8Array([0xff, 0xd8, 0xff]),
+            },
+          };
+        }
+        return { Item: { status: 'active' } };
+      });
+
+    await handler({
+      triggerSource: 'TokenGeneration_HostedAuth',
+      request: {
+        userAttributes: {
+          ...federated,
+          // The pool maps Microsoft's claim over the address Google left.
+          picture: 'https://graph.microsoft.com/v1.0/me/photo/$value',
+        },
+      },
+    });
+
+    expect(putsOf(send)).toEqual([
+      expect.objectContaining({ SK: `AVATAR#${attributes.sub}`, source: 'initials' }),
+    ]);
+  });
+
   it('issues the token as it would have when keeping the face fails', async () => {
     process.env['FACES'] = 'on';
     vi.spyOn(DynamoDBDocumentClient.prototype, 'send').mockImplementation(

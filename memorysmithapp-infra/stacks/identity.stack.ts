@@ -790,6 +790,11 @@ export class IdentityStack extends Stack {
           attributeMapping: {
             email: cognito.ProviderAttribute.other('email'),
             givenName: cognito.ProviderAttribute.other('name'),
+            // Written on every sign-in through Microsoft, so that the photo a
+            // sign-in through Google left in the attribute is not drawn for
+            // this one: the address is Graph's, which the trigger never
+            // fetches, and the face is the initials (RN-ACC-046).
+            profilePicture: cognito.ProviderAttribute.other('picture'),
           },
         }),
       );
