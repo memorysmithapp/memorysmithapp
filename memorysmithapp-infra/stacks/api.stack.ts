@@ -7,6 +7,7 @@
  * move (ADR-005).
  */
 
+import type { NoticeWiring } from './identity.stack.js';
 import { CfnOutput, Duration, Size, Stack, type StackProps } from 'aws-cdk-lib';
 import { HttpApi, CorsHttpMethod, DomainName, HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpIamAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
@@ -123,6 +124,8 @@ export interface ApiStackProps extends StackProps {
   readonly frontendOrigin: string;
   /** The pool whose accounts record the language they are written to in (RN-ACC-018). */
   readonly userPool: IUserPool;
+  /** How the open edition's own messages leave, when it sends any (#705). */
+  readonly notices?: NoticeWiring | null;
 }
 
 export class ApiStack extends Stack {
@@ -205,6 +208,9 @@ export class ApiStack extends Stack {
       ...(catalogEdge ? { CATALOG_DISTRIBUTION_ID: catalogEdge.distributionId } : {}),
       // Off, every path of the community answers 404 before it reaches a route.
       COMMUNITY: community ? 'on' : 'off',
+      // The edition (#705): the open one has a free subscription and invites.
+      EDITION: props.environment.socialProviders ? 'open' : 'enterprise',
+      ...(props.notices?.environment ?? {}),
     };
 
     const api = new ServiceLambda(this, 'CoreApi', {
@@ -231,6 +237,7 @@ export class ApiStack extends Stack {
       'cognito-idp:AdminSetUserPassword',
       'cognito-idp:AdminUserGlobalSignOut',
     );
+    props.notices?.grant(api.function);
     props.data.accessTable.table.grantReadWriteData(api.function);
     props.data.knowledgeTable.table.grantReadWriteData(api.function);
     props.data.discoveryTable.table.grantReadWriteData(api.function);

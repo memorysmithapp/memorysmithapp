@@ -38,6 +38,10 @@ import {
   SetProfilePicture,
 } from '@memorysmithapp/svc-access/application/account';
 import { CognitoAccountDirectory } from '@memorysmithapp/svc-access/adapters/cognito';
+import { CountFreeRequest } from '@memorysmithapp/svc-access/application/free';
+import { DynamoFreeSubscription } from '@memorysmithapp/svc-access/adapters/free';
+import { NULL_OUTBOX_SINK } from '@memorysmithapp/svc-access/adapters/items';
+import { editionOf, freeUseCasesOf, noticesOf } from './free.js';
 import {
   ListPlatformQueue,
   ReviewSubscription,
@@ -376,12 +380,30 @@ function notebookIdOf(raw: string): NotebookId | null {
   return parsed.ok ? parsed.value : null;
 }
 
+/**
+ * The edition of the installation, and what the open one sends of its own
+ * (#705): the notices to the platform administrator and the invitations.
+ */
+const edition = editionOf(process.env);
+const notices =
+  edition === 'open' ? noticesOf(process.env, (email) => accountDirectory.localeOf(email)) : null;
+const freeStore = new DynamoFreeSubscription(infra.db, infra.accessTable, NULL_OUTBOX_SINK);
+
 /** The Access use cases, each built from the subscription of this request. */
 const accessUseCases: AccessUseCases = {
   requestSubscription: (request) => {
     const { onboarding, links } = buildAccess(infra, request.context);
-    return new RequestSubscription(onboarding, links);
+    return new RequestSubscription(onboarding, links, notices);
   },
+  free: freeUseCasesOf({
+    env: process.env,
+    db: infra.db,
+    accessTable: infra.accessTable,
+    outbox: NULL_OUTBOX_SINK,
+    accounts: accountDirectory,
+    onboarding: buildAccess(infra, null).onboarding,
+    notices,
+  }),
   chooseLanguage: () => new ChooseLanguage(accountDirectory),
   readProfile: (request) =>
     new ReadProfile(accountDirectory, buildAccess(infra, request.context).scoped?.avatars ?? null),
@@ -419,6 +441,11 @@ const accessUseCases: AccessUseCases = {
         return { source: avatar.source.name, picture: pictureUrlOf(avatar) };
       },
       async () => accountDirectory.nameOf(request.profile.email),
+      {
+        edition,
+        waiting: async () =>
+          edition === 'open' ? ((await freeStore.settings())?.waiting ?? []) : [],
+      },
     );
   },
   switchSubscription: (request) =>
@@ -1000,6 +1027,16 @@ const app = createApp({
           connectorClientId,
         ).execute({ user: session.context.userId, credential: session.credential, path })
       : null,
+  // The daily limit of the free subscription, on an open installation (#705).
+  ...(edition === 'open'
+    ? {
+        countFreeRequest: (session: AccessRequest) =>
+          new CountFreeRequest(freeStore).execute({
+            user: session.profile.userId,
+            subscriptionId: session.context?.subscriptionId.value ?? '',
+          }),
+      }
+    : {}),
   connectorBindings: {
     verifier,
     connectorClientId,

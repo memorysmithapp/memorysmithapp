@@ -37,17 +37,26 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { DynamoDBDocumentClient, GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { bytesSupport, PICTURE_MIME_TYPES } from '@memorysmithapp/contracts';
-import { SubscriptionContext } from '@memorysmithapp/kernel';
+import { SubscriptionContext, UserId } from '@memorysmithapp/kernel';
+import { SettleFreeSeat, type SignInLink } from '../../application/free.js';
+import { DynamoFreeSubscription } from '../outbound/dynamodb/DynamoFreeSubscription.js';
+import {
+  DynamoAvatarRepository,
+  DynamoUserLinkRepository,
+} from '../outbound/dynamodb/DynamoAccess.js';
+import { NULL_OUTBOX_SINK } from '../outbound/dynamodb/items.js';
+import { CognitoAccountDirectory } from '../outbound/cognito/CognitoAccountDirectory.js';
+import { noticesOf } from '../outbound/mail/MailedPlatformNotices.js';
 import { refusesRefresh } from '../../application/directory-status.js';
 import { RefreshFederatedFace, type DirectoryPictures } from '../../application/federated-face.js';
 import { Email } from '../../domain/values.js';
-import { DynamoAvatarRepository } from '../outbound/dynamodb/DynamoAccess.js';
 import { GraphDirectoryPictures, type GraphApp } from '../outbound/graph/GraphDirectoryPictures.js';
 import { GraphDirectoryStatus } from '../outbound/graph/GraphDirectoryStatus.js';
 import { GooglePicture, googlePictureUrl } from '../outbound/google/GooglePicture.js';
 
 interface TriggerEvent {
   triggerSource?: string;
+  userPoolId?: string;
   request: {
     userAttributes: Record<string, string>;
     groupConfiguration?: { groupsToOverride?: string[] };
@@ -103,7 +112,16 @@ async function claimsOf(event: TriggerEvent): Promise<TriggerEvent> {
       ExpressionAttributeValues: { ':pk': `USER#${userId}`, ':prefix': 'SUB#' },
     }),
   );
-  const items = links.Items ?? [];
+  let items = links.Items ?? [];
+  // The open edition settles the free subscription first (#705): a person with
+  // no subscription of their own takes a seat of it, and one whose own has
+  // started leaves it. Only a person of a provider ever takes one: the only
+  // accounts with a password are the platform administrator's and, on the
+  // project's staging, the functional suite's. A sign-in it cannot settle
+  // goes on as the links were.
+  if (process.env['FREE'] === 'on' && isFederated(event.request.userAttributes)) {
+    items = await settledFree(event, userId, items).catch(() => items);
+  }
   if (items.length === 0) return withClaims(event, identity);
 
   // One link is marked as the default and is assumed when no other choice is
@@ -127,6 +145,39 @@ async function claimsOf(event: TriggerEvent): Promise<TriggerEvent> {
     subscription_id: subscriptionId,
     subscription_status: status,
   });
+}
+
+/**
+ * The links of the person after the free subscription is settled, each with
+ * the status of the subscription it reaches, which the settling reads.
+ */
+async function settledFree(
+  event: TriggerEvent,
+  userId: string,
+  items: Record<string, unknown>[],
+): Promise<Record<string, unknown>[]> {
+  const user = UserId.create(userId);
+  if (!user.ok) return items;
+  const links: SignInLink[] = [];
+  for (const item of items) {
+    const subscriptionId = String(item['subscriptionId'] ?? '');
+    const meta = await db.send(
+      new GetCommand({ TableName: tableName, Key: { PK: `S#${subscriptionId}`, SK: 'META' } }),
+    );
+    links.push({
+      subscriptionId,
+      isOwner: item['isOwner'] === true,
+      isDefault: item['isDefault'] === true,
+      status: String(meta.Item?.['status'] ?? 'pending_approval'),
+    });
+  }
+  const directory = event.userPoolId ? new CognitoAccountDirectory(event.userPoolId, '') : null;
+  const settled = await new SettleFreeSeat(
+    new DynamoFreeSubscription(db, tableName, NULL_OUTBOX_SINK),
+    new DynamoUserLinkRepository(db, tableName),
+    noticesOf(process.env, async (email) => (directory ? directory.localeOf(email) : null)),
+  ).execute({ user: user.value, links });
+  return settled.map((link) => ({ ...link }));
 }
 
 /** Whether the account is held through the organization's provider: it names a linked identity. */

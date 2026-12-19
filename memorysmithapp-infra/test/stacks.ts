@@ -123,6 +123,7 @@ export function stacksOf(app: App, overrides: Partial<EnvironmentConfig> = {}) {
     connectorClientId: identity.proxyClient.userPoolClientId,
     webClientId: identity.webClient.userPoolClientId,
     frontendOrigin: `https://${network.siteDomainName}`,
+    notices: identity.notices,
   });
   const projections = new ProjectionsStack(app, id('Projections'), { env, environment, data });
   const agent = new AgentStack(app, id('Agent'), {

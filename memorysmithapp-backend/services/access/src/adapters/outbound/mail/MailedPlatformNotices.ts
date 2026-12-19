@@ -1,0 +1,243 @@
+/**
+ * The messages the product sends of its own in the open edition (#705): the
+ * invitation to a person, and the two notices to the platform administrator,
+ * a request for a subscription and the ceiling of the free subscription.
+ *
+ * They leave through the mail the installation already has (ADR-027): SES
+ * from the domain of the environment, or the organization's relay, through
+ * the function of the pool that speaks to it, since only that function
+ * reaches the relay. An installation that declares no address of its
+ * platform administrator sends none of them.
+ */
+
+import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
+import { SendEmailCommand, SESv2Client } from '@aws-sdk/client-sesv2';
+import { AccountLocale, Email, type AccountLocaleName } from '../../../domain/values.js';
+import type { PlatformNotices } from '../../../domain/ports/index.js';
+import { brandedHtml } from '../../inbound/pool-messages.js';
+
+export interface OutgoingNotice {
+  readonly to: string;
+  readonly subject: string;
+  readonly html: string;
+}
+
+/** How a message leaves. */
+export interface NoticeTransport {
+  send(notice: OutgoingNotice): Promise<void>;
+}
+
+/** Through SES, from the sender address the pool sends from. */
+export class SesNoticeTransport implements NoticeTransport {
+  constructor(
+    private readonly sender: string,
+    private readonly client: SESv2Client = new SESv2Client({}),
+  ) {}
+
+  async send(notice: OutgoingNotice): Promise<void> {
+    await this.client.send(
+      new SendEmailCommand({
+        FromEmailAddress: this.sender,
+        Destination: { ToAddresses: [notice.to] },
+        Content: {
+          Simple: {
+            Subject: { Data: notice.subject, Charset: 'UTF-8' },
+            Body: { Html: { Data: notice.html, Charset: 'UTF-8' } },
+          },
+        },
+      }),
+    );
+  }
+}
+
+/** The event the relay's function takes for a message of the product itself. */
+export const NOTICE_TRIGGER = 'MemorySmith_Notice';
+
+/** Through the organization's relay, handed to the pool's sender function, which reaches it. */
+export class RelayNoticeTransport implements NoticeTransport {
+  constructor(
+    private readonly functionName: string,
+    private readonly client: LambdaClient = new LambdaClient({}),
+  ) {}
+
+  async send(notice: OutgoingNotice): Promise<void> {
+    await this.client.send(
+      new InvokeCommand({
+        FunctionName: this.functionName,
+        InvocationType: 'Event',
+        Payload: new TextEncoder().encode(
+          JSON.stringify({ triggerSource: NOTICE_TRIGGER, notice }),
+        ),
+      }),
+    );
+  }
+}
+
+export interface NoticeSetting {
+  /** The address of the platform administrator. */
+  readonly administrator: string;
+  /** The language of the platform administrator's messages, read from their account. */
+  readonly administratorLocale: () => Promise<AccountLocaleName>;
+  readonly environment: string;
+  /** The site of the environment, e.g. https://memorysmith.app */
+  readonly site: string;
+}
+
+interface Words {
+  readonly subject: string;
+  readonly heading: string;
+  readonly paragraphs: readonly string[];
+  readonly action?: string;
+}
+
+function invitationWords(locale: AccountLocaleName, host: string): Words {
+  return locale === 'en_US'
+    ? {
+        subject: 'A MemorySmith subscription is waiting for you',
+        heading: 'Your subscription is ready',
+        paragraphs: [
+          'A subscription on MemorySmith was prepared for this e-mail. MemorySmith keeps knowledge notebooks in Markdown and serves them to AI tools.',
+          `Sign in at ${host} with the Google or Microsoft account of this e-mail, and you land in it. MemorySmith asks you for no password.`,
+          'The invitation holds for 7 days. If you were not expecting it, ignore this message: without that first sign-in, nothing happens.',
+        ],
+        action: 'Sign in',
+      }
+    : {
+        subject: 'Uma assinatura do MemorySmith espera por você',
+        heading: 'Sua assinatura está pronta',
+        paragraphs: [
+          'Uma assinatura no MemorySmith foi preparada para este e-mail. O MemorySmith guarda cadernos de conhecimento em Markdown e os entrega a ferramentas de IA.',
+          `Entre em ${host} com a conta Google ou Microsoft deste e-mail, e você chega nela. O MemorySmith não pede senha.`,
+          'O convite vale por 7 dias. Se você não esperava esta mensagem, ignore-a: sem esse primeiro acesso, nada acontece.',
+        ],
+        action: 'Entrar',
+      };
+}
+
+function requestWords(locale: AccountLocaleName, email: string): Words {
+  return locale === 'en_US'
+    ? {
+        subject: 'Somebody asked for a MemorySmith subscription',
+        heading: 'A request for a subscription',
+        paragraphs: [
+          `${email} asked for a subscription of their own, after trying the free one.`,
+          'Nothing is approved by this message: approve it with pnpm tools subscriptions, and their next sign-in lands in it.',
+        ],
+      }
+    : {
+        subject: 'Alguém pediu uma assinatura do MemorySmith',
+        heading: 'Um pedido de assinatura',
+        paragraphs: [
+          `${email} pediu uma assinatura própria, depois de experimentar a gratuita.`,
+          'Esta mensagem não aprova nada: aprove com pnpm tools subscriptions, e o próximo acesso da pessoa cai nela.',
+        ],
+      };
+}
+
+function ceilingWords(locale: AccountLocaleName, waiting: number): Words {
+  return locale === 'en_US'
+    ? {
+        subject: 'The free places of MemorySmith are taken',
+        heading: 'The free subscription is full',
+        paragraphs: [
+          `The ceiling of seats of the free subscription refused somebody: ${String(waiting)} ${waiting === 1 ? 'person waits' : 'people wait'} with no place.`,
+          'Raise the ceiling with pnpm tools free, or let pnpm tools accounts give back the seats of who is idle. You are told at most once a day.',
+        ],
+      }
+    : {
+        subject: 'As vagas gratuitas do MemorySmith acabaram',
+        heading: 'A assinatura gratuita está cheia',
+        paragraphs: [
+          `O teto de vagas da assinatura gratuita recusou alguém: ${String(waiting)} ${waiting === 1 ? 'pessoa espera' : 'pessoas esperam'} sem vaga.`,
+          'Aumente o teto com pnpm tools free, ou deixe pnpm tools accounts devolver as vagas de quem está parado. Você recebe este aviso no máximo uma vez por dia.',
+        ],
+      };
+}
+
+export class MailedPlatformNotices implements PlatformNotices {
+  constructor(
+    private readonly transport: NoticeTransport,
+    private readonly setting: NoticeSetting,
+  ) {}
+
+  async invitation(input: {
+    readonly email: string;
+    readonly locale: AccountLocale;
+  }): Promise<void> {
+    const host = new URL(this.setting.site).host;
+    await this.send(input.email, input.locale.name, invitationWords(input.locale.name, host), true);
+  }
+
+  async subscriptionRequested(input: { readonly email: string }): Promise<void> {
+    const locale = await this.setting.administratorLocale();
+    await this.send(this.setting.administrator, locale, requestWords(locale, input.email), false);
+  }
+
+  async freePlacesTaken(input: { readonly waiting: number }): Promise<void> {
+    const locale = await this.setting.administratorLocale();
+    await this.send(this.setting.administrator, locale, ceilingWords(locale, input.waiting), false);
+  }
+
+  private async send(
+    to: string,
+    locale: AccountLocaleName,
+    words: Words,
+    withDoor: boolean,
+  ): Promise<void> {
+    const prefix =
+      this.setting.environment === 'production' ? '' : `[${this.setting.environment}] `;
+    const subject = `${prefix}${words.subject}`;
+    await this.transport.send({
+      to,
+      subject,
+      html: brandedHtml({
+        locale,
+        subject,
+        heading: words.heading,
+        paragraphs: words.paragraphs,
+        ...(withDoor && words.action
+          ? { action: { label: words.action, href: this.setting.site } }
+          : {}),
+        site: this.setting.site,
+      }),
+    });
+  }
+}
+
+type Variables = Readonly<Record<string, string | undefined>>;
+
+/** The edition the delivery declared; an installation that declares none is enterprise. */
+export function editionOf(env: Variables): 'open' | 'enterprise' {
+  return env['EDITION'] === 'open' ? 'open' : 'enterprise';
+}
+
+/**
+ * The messages of the product itself, or null when the installation declares
+ * no address of its platform administrator, or no way for a message to leave.
+ */
+export function noticesOf(
+  env: Variables,
+  localeOf: (account: Email) => Promise<string | null>,
+): PlatformNotices | null {
+  const administrator = env['PLATFORM_ADMIN_EMAIL']?.trim();
+  if (!administrator) return null;
+  const relay = env['NOTICE_RELAY_FUNCTION']?.trim();
+  const sender = env['SENDER_ADDRESS']?.trim();
+  const transport = relay
+    ? new RelayNoticeTransport(relay)
+    : sender
+      ? new SesNoticeTransport(sender)
+      : null;
+  if (!transport) return null;
+  return new MailedPlatformNotices(transport, {
+    administrator,
+    administratorLocale: async () => {
+      const email = Email.create(administrator);
+      const found = email.ok ? await localeOf(email.value).catch(() => null) : null;
+      const locale = AccountLocale.create(found ?? '');
+      return (locale.ok ? locale.value : AccountLocale.DEFAULT).name;
+    },
+    environment: env['APP_ENVIRONMENT'] ?? 'production',
+    site: env['SITE_ORIGIN'] ?? 'https://memorysmith.app',
+  });
+}

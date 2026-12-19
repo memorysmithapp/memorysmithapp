@@ -109,6 +109,7 @@ const api = new ApiStack(app, id('Api'), {
   connectorClientId: identity.proxyClient.userPoolClientId,
   webClientId: identity.webClient.userPoolClientId,
   frontendOrigin: `https://${network.siteDomainName}`,
+  notices: identity.notices,
 });
 
 const projections = new ProjectionsStack(app, id('Projections'), { env, environment, data });

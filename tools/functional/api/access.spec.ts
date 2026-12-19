@@ -354,6 +354,59 @@ test.describe('the platform', () => {
     expect(link?.quota).toBe('2GB');
   });
 
+  test('[route:GET /access/platform/free] [route:PUT /access/platform/free] [route:GET /access/platform/free/people] [route:DELETE /access/platform/free/people/:user] shows and configures the free subscription to the platform administrator, and to nobody else (#705)', async ({
+    admin,
+    owner,
+  }) => {
+    const free = await admin.ok<{ exists: boolean; seatsTaken: number; waiting: number }>(
+      'GET',
+      '/access/platform/free',
+    );
+    expect(typeof free.exists).toBe('boolean');
+    expect(free.seatsTaken).toBeGreaterThanOrEqual(0);
+    expect((await owner.call('GET', '/access/platform/free')).status).toBe(404);
+
+    // A limit that is no whole number is refused before anything is written,
+    // so the case opens nothing on the environment it runs in.
+    expect((await admin.call('PUT', '/access/platform/free', { dailyLimit: 0 })).status).toBe(400);
+    expect((await owner.call('PUT', '/access/platform/free', {})).status).toBe(404);
+
+    const people = await admin.ok<unknown[]>('GET', '/access/platform/free/people');
+    expect(Array.isArray(people)).toBe(true);
+    expect((await owner.call('GET', '/access/platform/free/people')).status).toBe(404);
+
+    // Nobody of the suite holds a seat: the suite signs in with a password.
+    expect(
+      (await admin.call('DELETE', '/access/platform/free/people/nobody-of-the-suite')).status,
+    ).toBe(404);
+    expect(
+      (await owner.call('DELETE', '/access/platform/free/people/nobody-of-the-suite')).status,
+    ).toBe(404);
+  });
+
+  test('[route:POST /access/platform/invitations] [route:GET /access/platform/invitations] [route:DELETE /access/platform/invitations/:s] lets only the platform administrator invite, and says what it cannot (#705)', async ({
+    admin,
+    owner,
+  }) => {
+    const invited = await admin.call('POST', '/access/platform/invitations', {
+      email: 'nobody-of-the-suite@example.com',
+      locale: 'en_US',
+    });
+    // No such account, or an installation that sends no message: nothing was sent.
+    expect([404, 412]).toContain(invited.status);
+    expect(
+      (await owner.call('POST', '/access/platform/invitations', { email: 'x@example.com' })).status,
+    ).toBe(404);
+
+    expect(Array.isArray(await admin.ok<unknown[]>('GET', '/access/platform/invitations'))).toBe(
+      true,
+    );
+    expect((await owner.call('GET', '/access/platform/invitations')).status).toBe(404);
+    expect((await admin.call('DELETE', `/access/platform/invitations/${unknownId()}`)).status).toBe(
+      404,
+    );
+  });
+
   test('knows a platform administrator, who operates the platform and owns nothing in it', async ({
     admin,
     state,

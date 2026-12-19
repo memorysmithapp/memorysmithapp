@@ -32,6 +32,17 @@ import type {
 } from '../../../application/onboarding.js';
 import type { ListPlatformQueue, ReviewSubscription } from '../../../application/platform.js';
 import type {
+  ConfigureFree,
+  DescribeFree,
+  ListFreePeople,
+  ReleaseFreeSeat,
+} from '../../../application/free.js';
+import type {
+  ForgetInvitation,
+  InviteToSubscription,
+  ListInvitations,
+} from '../../../application/invitations.js';
+import type {
   ChangeMemberRole,
   ListMembers,
   RemoveMember,
@@ -128,6 +139,20 @@ export interface AccessUseCases {
   readonly listConnections: (request: AccessRequest) => ListConnections;
   readonly disconnectConnection: (request: AccessRequest) => DisconnectConnection;
   readonly subscriptionUsage: (request: AccessRequest) => SubscriptionUsageQuery;
+  /**
+   * The edition of the installation and its free subscription (#705). Absent,
+   * the installation is enterprise and has none.
+   */
+  readonly free?: {
+    readonly edition: 'open' | 'enterprise';
+    readonly describe: () => DescribeFree;
+    readonly configure: () => ConfigureFree;
+    readonly people: () => ListFreePeople;
+    readonly release: () => ReleaseFreeSeat;
+    readonly invite: () => InviteToSubscription;
+    readonly invitations: () => ListInvitations;
+    readonly forgetInvitation: () => ForgetInvitation;
+  };
   // Sharing a notebook with a person of another subscription (RN-ACC-024 to RN-ACC-030).
   readonly shareNotebook: (request: AccessRequest) => ShareNotebook;
   readonly listNotebookShares: (request: AccessRequest) => ListNotebookShares;
@@ -315,6 +340,7 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
 
   app.put('/profile', async (c) => {
     const request = c.get('access');
+    if (useCases.free?.edition === 'open') return respond(c, providerProfileOnly());
     const body = (await c.req.json().catch(() => ({}))) as { name?: string; avatar?: string };
     return respond(
       c,
@@ -334,6 +360,7 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
    */
   app.put('/profile/picture', async (c) => {
     const request = c.get('access');
+    if (useCases.free?.edition === 'open') return respond(c, providerProfileOnly());
     const body = (await c.req.json().catch(() => ({}))) as { mime?: string; bytes?: string };
     let bytes: Uint8Array;
     try {
@@ -360,6 +387,7 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
    */
   app.post('/password', async (c) => {
     const request = c.get('access');
+    if (useCases.free?.edition === 'open') return respond(c, providerProfileOnly());
     const body = (await c.req.json().catch(() => ({}))) as { current?: string; next?: string };
     return respond(
       c,
@@ -816,7 +844,139 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
   app.put('/platform/subscriptions/:s/status', async (c) => platformAction(c, useCases, 'status'));
   app.patch('/platform/subscriptions/:s/plan', async (c) => platformAction(c, useCases, 'plan'));
 
+  // ---- The free subscription of the open edition (#705) ---------------------
+
+  const platformActor = (request: AccessRequest) => ({
+    userId: request.profile.userId,
+    isPlatformAdmin: request.profile.isPlatformAdmin,
+  });
+  app.get('/platform/free', async (c) => {
+    const request = c.get('access');
+    if (!useCases.free) return respond(c, notOpen());
+    return respond(c, await useCases.free.describe().execute({ actor: platformActor(request) }));
+  });
+
+  /** Opens the free subscription when there is none, and sets its limits; null clears one. */
+  app.put('/platform/free', async (c) => {
+    const request = c.get('access');
+    if (!useCases.free) return respond(c, notOpen());
+    const body = (await c.req.json().catch(() => ({}))) as {
+      dailyLimit?: unknown;
+      seatCeiling?: unknown;
+    };
+    return respond(
+      c,
+      await useCases.free.configure().execute({
+        actor: platformActor(request),
+        ...('dailyLimit' in body ? { dailyLimit: body.dailyLimit } : {}),
+        ...('seatCeiling' in body ? { seatCeiling: body.seatCeiling } : {}),
+        by: Authorship.byHuman(request.profile.userId),
+      }),
+      204,
+    );
+  });
+
+  app.get('/platform/free/people', async (c) => {
+    const request = c.get('access');
+    if (!useCases.free) return respond(c, notOpen());
+    const listed = await useCases.free.people().execute({ actor: platformActor(request) });
+    return respond(
+      c,
+      listed.ok
+        ? {
+            ok: true as const,
+            value: listed.value.map((person) => ({
+              userId: person.userId.value,
+              joinedAt: person.joinedAt,
+              lastActiveOn: person.lastActiveOn,
+            })),
+          }
+        : listed,
+    );
+  });
+
+  app.delete('/platform/free/people/:user', async (c) => {
+    const request = c.get('access');
+    if (!useCases.free) return respond(c, notOpen());
+    const user = UserId.create(c.req.param('user'));
+    if (!user.ok) return respond(c, user);
+    return respond(
+      c,
+      await useCases.free.release().execute({ actor: platformActor(request), user: user.value }),
+      204,
+    );
+  });
+
+  /** Tells a person that the subscription prepared for them waits (#705), and records it. */
+  app.post('/platform/invitations', async (c) => {
+    const request = c.get('access');
+    if (!useCases.free) return respond(c, notOpen());
+    const body = (await c.req.json().catch(() => ({}))) as { email?: unknown; locale?: unknown };
+    const invited = await useCases.free.invite().execute({
+      actor: platformActor(request),
+      email: String(body.email ?? ''),
+      locale: String(body.locale ?? 'pt_BR'),
+      at: new Date().toISOString(),
+    });
+    return respond(c, invited.ok ? { ok: true as const, value: undefined } : invited, 204);
+  });
+
+  app.get('/platform/invitations', async (c) => {
+    const request = c.get('access');
+    if (!useCases.free) return respond(c, notOpen());
+    const listed = await useCases.free.invitations().execute({ actor: platformActor(request) });
+    return respond(
+      c,
+      listed.ok
+        ? {
+            ok: true as const,
+            value: listed.value.map((invitation) => ({
+              email: invitation.email,
+              userId: invitation.userId.value,
+              subscriptionId: invitation.subscriptionId.value,
+              invitedAt: invitation.invitedAt,
+            })),
+          }
+        : listed,
+    );
+  });
+
+  app.delete('/platform/invitations/:s', async (c) => {
+    const request = c.get('access');
+    if (!useCases.free) return respond(c, notOpen());
+    const subscriptionId = SubscriptionId.fromClaim(c.req.param('s'));
+    if (!subscriptionId.ok)
+      return respond(c, { ok: false, error: DomainError.notFound('Not found') });
+    return respond(
+      c,
+      await useCases.free
+        .forgetInvitation()
+        .execute({ actor: platformActor(request), subscriptionId: subscriptionId.value }),
+      204,
+    );
+  });
+
   return app;
+}
+
+/** What an installation with no free subscription answers to its routes, whoever asks. */
+function notOpen(): { ok: false; error: DomainError } {
+  return { ok: false, error: DomainError.forbidden('Not found') };
+}
+
+/**
+ * The open edition takes the name and the picture from the provider alone
+ * (RN-ACC-046, #705), and its accounts have no password of MemorySmith.
+ */
+function providerProfileOnly(): { ok: false; error: DomainError } {
+  return {
+    ok: false,
+    error: DomainError.forbiddenVisible(
+      'Your name and your picture come from the account you sign in with, Google or Microsoft, ' +
+        'and MemorySmith keeps no password of yours: change them there.',
+      { reason: 'edition' },
+    ),
+  };
 }
 
 /** What the route the connector proxy binds a token through needs. */

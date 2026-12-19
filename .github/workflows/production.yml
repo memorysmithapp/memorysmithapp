@@ -122,6 +122,7 @@ jobs:
           # because the repository is public. Without it the delivery refuses
           # before it builds anything.
           ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
+          PLATFORM_ADMIN_EMAIL: ${{ vars.PLATFORM_ADMIN_EMAIL }}
           # The limit of that budget for an installation; empty, the default.
           BUDGET: ${{ vars.BUDGET }}
           # Whether an installation keeps a community catalog: on, or none.

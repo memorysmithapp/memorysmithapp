@@ -19,12 +19,14 @@ import {
   createEvent,
   DomainError,
   err,
+  FREE_SUBSCRIPTION_ID,
   type Instant,
   ok,
+  PLATFORM_USER_ID,
   Role,
-  type SubscriptionId,
+  SubscriptionId,
   SubscriptionStatus,
-  type UserId,
+  UserId,
   type DomainEvent,
   type Result,
 } from '@memorysmithapp/kernel';
@@ -42,6 +44,12 @@ export interface Membership {
   readonly role: Role;
   readonly invitedBy: UserId | null;
   readonly joinedAt: Instant;
+}
+
+/** A value the code itself wrote, which can only be valid. */
+function need<T>(result: Result<T, DomainError>): T {
+  if (!result.ok) throw new Error(result.error.message);
+  return result.value;
 }
 
 /** The transition machine of the status of a subscription. */
@@ -112,6 +120,43 @@ export class Subscription {
     return ok(subscription);
   }
 
+  /**
+   * The free subscription of an open installation (#705, RN-SUB-027): at its
+   * fixed identifier, held by the platform and by no person, and active from
+   * the start, since nobody asks for it. It is the one exception to RN-ACC-001:
+   * its holder is the platform, which only fills it from `tools`.
+   */
+  static openFree(by: Authorship): Subscription {
+    const platform = need(UserId.create(PLATFORM_USER_ID));
+    const subscription = new Subscription(
+      need(SubscriptionId.fromClaim(FREE_SUBSCRIPTION_ID)),
+      platform,
+      '',
+      SubscriptionStatus.PENDING_APPROVAL,
+      SubscriptionType.FREE,
+      StorageQuota.TWO_GIGABYTES,
+      by.at,
+      null,
+      null,
+      null,
+      0,
+      new Map(),
+    );
+    subscription.record('SubscriptionRequested', by, {
+      ownerId: PLATFORM_USER_ID,
+      ownerEmail: '',
+      status: 'pending_approval',
+      type: SubscriptionType.FREE.name,
+      quota: StorageQuota.TWO_GIGABYTES.name,
+    });
+    // Asked and approved in one act, the platform's: the trail says both.
+    void subscription.transition(SubscriptionStatus.ACTIVE, by, {
+      reviewer: by.user,
+      event: 'SubscriptionApproved',
+    });
+    return subscription;
+  }
+
   static rehydrate(input: {
     id: SubscriptionId;
     ownerId: UserId;
@@ -176,6 +221,22 @@ export class Subscription {
 
   isOwner(user: UserId): boolean {
     return this._ownerId.equals(user);
+  }
+
+  /** The free subscription of the open edition (RN-SUB-027). */
+  get isFree(): boolean {
+    return this._type.equals(SubscriptionType.FREE);
+  }
+
+  /**
+   * The role of a person in this subscription: OWNER for its holder, VIEWER
+   * for everybody who reaches the free one (RN-SUB-027), the membership's
+   * otherwise, NONE for a stranger.
+   */
+  roleOf(user: UserId): Role {
+    if (this.isOwner(user)) return Role.OWNER;
+    if (this.isFree) return Role.VIEWER;
+    return this.memberRole(user);
   }
 
   /** RN-SUB-007: only trial and active grant operational access, to anyone. */
@@ -289,6 +350,11 @@ export class Subscription {
     const type = to.type ?? this._type;
     const quota = to.quota ?? this._quota;
     if (type.equals(this._type) && quota.equals(this._quota)) return ok();
+    // The free subscription is one, made by the platform: no plan makes
+    // another, and none turns it into somebody's (RN-SUB-027).
+    if (!type.equals(this._type) && (!type.requestable || !this._type.requestable)) {
+      return err(DomainError.validation('No plan moves a subscription into or out of free'));
+    }
 
     const from = { type: this._type.name, quota: this._quota.name };
     this._type = type;

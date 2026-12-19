@@ -23,11 +23,12 @@ function bounded(
 /**
  * SubscriptionType: what the subscription IS, commercially (RN-SUB-018).
  *
- * One value exists today. It is a value object and not a boolean or a loose
- * string so that adding the next one is a change in one place, and so that no
- * caller can invent a type the product does not sell.
+ * A value object and not a loose string, so that no caller can invent a type
+ * the product does not have. `free` is the common subscription of the open
+ * edition (#705, RN-SUB-027): it exists once per installation, is created by
+ * the platform, and is never asked for nor reached by a change of plan.
  */
-export const SUBSCRIPTION_TYPES = ['individual'] as const;
+export const SUBSCRIPTION_TYPES = ['individual', 'free'] as const;
 
 export type SubscriptionTypeName = (typeof SUBSCRIPTION_TYPES)[number];
 
@@ -36,16 +37,22 @@ export class SubscriptionType {
   private constructor(readonly name: SubscriptionTypeName) {}
 
   static readonly INDIVIDUAL = new SubscriptionType('individual');
+  static readonly FREE = new SubscriptionType('free');
 
   /** What a subscription gets when nobody says otherwise. */
   static readonly DEFAULT = SubscriptionType.INDIVIDUAL;
+
+  /** Whether a person may ask for it, or a plan move a subscription into or out of it. */
+  get requestable(): boolean {
+    return this.name !== 'free';
+  }
 
   static create(raw: string): Result<SubscriptionType, DomainError> {
     const match = SUBSCRIPTION_TYPES.find((type) => type === raw);
     if (!match) {
       return err(DomainError.validation(`Not a valid subscription type: ${String(raw)}`));
     }
-    return ok(new SubscriptionType(match));
+    return ok(match === 'free' ? SubscriptionType.FREE : SubscriptionType.INDIVIDUAL);
   }
 
   equals(other: unknown): boolean {

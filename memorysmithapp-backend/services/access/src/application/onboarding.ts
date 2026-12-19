@@ -19,7 +19,9 @@ import {
 } from '@memorysmithapp/kernel';
 import { Subscription } from '../domain/subscription/Subscription.js';
 import { StorageQuota, SubscriptionType } from '../domain/values.js';
+import { isFreeSubscription } from './free.js';
 import type {
+  PlatformNotices,
   SubscriptionOnboarding,
   SubscriptionRepository,
   UserLinkRepository,
@@ -30,6 +32,8 @@ export class RequestSubscription {
   constructor(
     private readonly onboarding: SubscriptionOnboarding,
     private readonly links: UserLinkRepository,
+    /** Who is told of a request, on an installation that declares its administrator (#705). */
+    private readonly notices: PlatformNotices | null = null,
   ) {}
 
   async execute(input: {
@@ -50,6 +54,9 @@ export class RequestSubscription {
 
     const type = input.type ? SubscriptionType.create(input.type) : ok(SubscriptionType.DEFAULT);
     if (!type.ok) return type;
+    if (!type.value.requestable) {
+      return err(DomainError.validation('Nobody asks for the free subscription (RN-SUB-027)'));
+    }
     const quota = input.quota ? StorageQuota.create(input.quota) : ok(StorageQuota.DEFAULT);
     if (!quota.ok) return quota;
 
@@ -63,18 +70,30 @@ export class RequestSubscription {
     });
     if (!subscription.ok) return subscription;
 
+    // A person of the free subscription goes on reading it while the request
+    // waits, and moves to their own once it starts (RN-SUB-030).
+    const readingFree = (await this.links.linksOf(input.profile.userId)).some((link) =>
+      isFreeSubscription(link.subscriptionId.value),
+    );
     const written = await this.onboarding.create({
       subscription: subscription.value,
       link: {
         userId: input.profile.userId,
         subscriptionId: subscription.value.id,
         isOwner: true,
-        isDefault: true,
+        isDefault: !readingFree,
         joinedAt: input.by.at.toISOString(),
       },
     });
     if (!written.ok) return err(written.error);
 
+    if (this.notices) {
+      try {
+        await this.notices.subscriptionRequested({ email: input.profile.email.value });
+      } catch {
+        // The request is written; a message that did not leave never undoes it.
+      }
+    }
     return ok({ subscriptionId: subscription.value.id });
   }
 }
@@ -118,6 +137,21 @@ export interface SessionView {
    * just accepted.
    */
   readonly name: string;
+  /** The edition of the installation (#705): the interface offers what each allows. */
+  readonly edition: 'open' | 'enterprise';
+  /**
+   * Whether the ceiling of the free subscription refused this person, who
+   * holds no link at all (RN-SUB-029): they are told the free places are
+   * taken, and may still ask for a subscription.
+   */
+  readonly freePlacesTaken: boolean;
+}
+
+/** What the session says of the edition and of the free subscription. */
+export interface SessionEdition {
+  readonly edition: 'open' | 'enterprise';
+  /** The people the ceiling of the free subscription refused. */
+  readonly waiting: () => Promise<readonly string[]>;
 }
 
 export class GetSession {
@@ -148,6 +182,10 @@ export class GetSession {
       picture: string | null;
     } | null> = async () => null,
     private readonly nameOf: () => Promise<string | null> = async () => null,
+    private readonly edition: SessionEdition = {
+      edition: 'enterprise',
+      waiting: async () => [],
+    },
   ) {}
 
   async execute(input: {
@@ -184,11 +222,7 @@ export class GetSession {
     let role = Role.NONE;
     if (input.context && this.subscriptions) {
       const subscription = await this.subscriptions.find();
-      if (subscription) {
-        role = subscription.isOwner(input.profile.userId)
-          ? Role.OWNER
-          : subscription.memberRole(input.profile.userId);
-      }
+      if (subscription) role = subscription.roleOf(input.profile.userId);
     }
 
     return ok({
@@ -202,6 +236,11 @@ export class GetSession {
       avatar: face?.source ?? 'gravatar',
       picture: face?.picture ?? null,
       name: (await this.nameOf()) ?? input.profile.name,
+      edition: this.edition.edition,
+      freePlacesTaken:
+        this.edition.edition === 'open' &&
+        links.length === 0 &&
+        (await this.edition.waiting()).includes(input.profile.userId.value),
     });
   }
 }

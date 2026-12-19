@@ -14,7 +14,7 @@ import {
   DomainError,
   err,
   ok,
-  Role,
+  type Role,
   type Result,
   type SubscriptionContext,
   type UserId,
@@ -49,7 +49,8 @@ export class ResolveRequestContext {
     }
 
     const isOwner = subscription.isOwner(context.userId);
-    const role = isOwner ? Role.OWNER : subscription.memberRole(context.userId);
+    // Everybody who reaches the free subscription reads it (RN-SUB-027).
+    const role = subscription.roleOf(context.userId);
 
     return ok({ user: context.userId, isOwner, role });
   }

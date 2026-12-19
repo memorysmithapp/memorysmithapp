@@ -117,6 +117,7 @@ loadInstallationFile(environment);
 const values = { ...flags, ...deliverOptionsOf(flags, process.env) };
 
 const alarmEmail = process.env['ALARM_EMAIL']?.trim() ?? '';
+const platformAdminEmail = process.env['PLATFORM_ADMIN_EMAIL']?.trim() ?? '';
 if ((values.alarms || environment === 'production') && alarmEmail === '') {
   refuse(
     `${environment} ${values.alarms ? 'carries alarms' : 'carries the budget of its account'}, and ALARM_EMAIL names nobody for them to notify. Nothing was deployed.`,
@@ -455,6 +456,8 @@ const synthesise = (hosts: DefaultHosts | null): void =>
     '-c',
     `commit=${sha}`,
     ...(alarmEmail === '' ? [] : ['-c', `alarmEmail=${alarmEmail}`]),
+    // Who the open edition tells of a request and of a full free subscription (#705).
+    ...(platformAdminEmail === '' ? [] : ['-c', `platformAdminEmail=${platformAdminEmail}`]),
     ...(hosts ? ['-c', `defaultHosts=${JSON.stringify(hosts)}`] : []),
     ...choices.flatMap((choice) => ['-c', `${choice}=true`]),
     ...(withoutCommunity ? ['-c', 'community=false'] : []),

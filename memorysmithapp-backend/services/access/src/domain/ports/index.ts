@@ -371,3 +371,86 @@ export interface SharedNotebooks {
     by: Authorship,
   ): Promise<void>;
 }
+
+/**
+ * The free subscription of the open edition (#705, RN-SUB-027 to RN-SUB-030):
+ * its settings, its seats, the people who hold one and the requests each of
+ * them makes in a day. Every key is under the free subscription (INV-01), but
+ * the link of a person, which is exception 1.
+ */
+export interface FreeSettings {
+  /** Requests a person of it may make in a day, or null for no limit. */
+  readonly dailyLimit: number | null;
+  /** How many people may hold a seat at once, or null for no ceiling. */
+  readonly seatCeiling: number | null;
+  readonly seatsTaken: number;
+  /** The people the ceiling refused, who hold no link of any kind. */
+  readonly waiting: readonly string[];
+}
+
+export interface FreePerson {
+  readonly userId: UserId;
+  readonly joinedAt: string;
+  /** The last day the person made a request, or null when none was counted yet. */
+  readonly lastActiveOn: string | null;
+}
+
+export interface FreeSubscriptionStore {
+  /** The settings, or null when the installation has no free subscription. */
+  settings(): Promise<FreeSettings | null>;
+  /** Writes the free subscription and its settings, when it does not exist yet. */
+  open(subscription: Subscription): Promise<void>;
+  setLimits(limits: {
+    readonly dailyLimit?: number | null;
+    readonly seatCeiling?: number | null;
+  }): Promise<void>;
+  /**
+   * Takes a seat for the person and links them, in one transaction under the
+   * ceiling: 'full' leaves nothing written but the person among who waits.
+   */
+  claimSeat(user: UserId, at: string): Promise<'claimed' | 'full'>;
+  /** Deletes the person's link and gives their seat back; false when they held none. */
+  leave(user: UserId): Promise<boolean>;
+  people(): Promise<FreePerson[]>;
+  /**
+   * Counts one request of the person on that day, refusing it past the limit:
+   * the count it reached, or null when the limit was already reached.
+   */
+  countRequest(user: UserId, day: string, limit: number | null): Promise<number | null>;
+  /** Records the day as the person's last activity. */
+  touch(user: UserId, day: string): Promise<void>;
+  /**
+   * Claims the notice of the ceiling for the day: true for the one caller that
+   * should send it, false when it was sent already today.
+   */
+  claimNotice(day: string): Promise<boolean>;
+}
+
+/**
+ * An invitation of the platform administrator to a subscription of the open
+ * edition (#705): kept beside the subscription it opens, so that the
+ * maintenance job finds an invitation nobody accepted within its window.
+ */
+export interface Invitation {
+  readonly email: string;
+  readonly userId: UserId;
+  readonly subscriptionId: SubscriptionId;
+  readonly invitedAt: string;
+}
+
+export interface InvitationStore {
+  record(invitation: Invitation): Promise<void>;
+  list(): Promise<Invitation[]>;
+  /** False when the subscription had no invitation. */
+  forget(subscriptionId: SubscriptionId): Promise<boolean>;
+}
+
+/** What the product tells the platform administrator, and an invited person, by e-mail (#705). */
+export interface PlatformNotices {
+  /** The person's own message: a subscription waits for them, in their language. */
+  invitation(input: { readonly email: string; readonly locale: AccountLocale }): Promise<void>;
+  /** Somebody asked for a subscription: approving it is a command of `tools`. */
+  subscriptionRequested(input: { readonly email: string }): Promise<void>;
+  /** The ceiling of the free subscription refused somebody, and how many wait. */
+  freePlacesTaken(input: { readonly waiting: number }): Promise<void>;
+}

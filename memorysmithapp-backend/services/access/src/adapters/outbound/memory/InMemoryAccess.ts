@@ -15,14 +15,21 @@ import {
   type NotebookId,
   type Result,
   type SubscriptionContext,
-  type SubscriptionId,
+  SubscriptionId,
   type SubscriptionStatus,
   type UserId,
 } from '@memorysmithapp/kernel';
+import { FREE_SUBSCRIPTION_ID } from '@memorysmithapp/contracts';
 import type { Subscription } from '../../../domain/subscription/Subscription.js';
 import { Share } from '../../../domain/share/Share.js';
 import { hourOf, type AccountLocale, type Email, type PersonName } from '../../../domain/values.js';
 import type {
+  Invitation,
+  InvitationStore,
+  FreePerson,
+  FreeSettings,
+  FreeSubscriptionStore,
+  PlatformNotices,
   AccountDirectory,
   AvatarRepository,
   MemberAvatar,
@@ -504,5 +511,154 @@ export class InMemoryAccountLookup implements AccountLookup {
 
   async userIdOf(email: Email): Promise<UserId | null> {
     return this.accounts.get(email.value) ?? null;
+  }
+}
+
+function need<T>(result: Result<T, DomainError>): T {
+  if (!result.ok) throw new Error(result.error.message);
+  return result.value;
+}
+
+/** The free subscription of the open edition, in memory (#705). */
+export class InMemoryFreeSubscription implements FreeSubscriptionStore {
+  private state: {
+    dailyLimit: number | null;
+    seatCeiling: number | null;
+    taken: number;
+    waiting: Set<string>;
+    noticeOn: string | null;
+  } | null = null;
+  readonly people_ = new Map<string, FreePerson>();
+  readonly days = new Map<string, number>();
+
+  constructor(
+    private readonly db: InMemoryAccessDatabase,
+    private readonly events: EventPublisher,
+  ) {}
+
+  async settings(): Promise<FreeSettings | null> {
+    if (!this.state) return null;
+    return {
+      dailyLimit: this.state.dailyLimit,
+      seatCeiling: this.state.seatCeiling,
+      seatsTaken: this.state.taken,
+      waiting: [...this.state.waiting],
+    };
+  }
+
+  async open(subscription: Subscription): Promise<void> {
+    if (this.state) return;
+    const pending = subscription.pullEvents();
+    subscription.markPersisted();
+    this.db.subscriptions.set(`S#${subscription.id.value}`, {
+      subscription,
+      version: subscription.version,
+    });
+    this.state = {
+      dailyLimit: null,
+      seatCeiling: null,
+      taken: 0,
+      waiting: new Set(),
+      noticeOn: null,
+    };
+    await this.events.publish(pending);
+  }
+
+  async setLimits(limits: {
+    readonly dailyLimit?: number | null;
+    readonly seatCeiling?: number | null;
+  }): Promise<void> {
+    if (!this.state) throw new Error('no free subscription');
+    if (limits.dailyLimit !== undefined) this.state.dailyLimit = limits.dailyLimit;
+    if (limits.seatCeiling !== undefined) this.state.seatCeiling = limits.seatCeiling;
+  }
+
+  async claimSeat(user: UserId, at: string): Promise<'claimed' | 'full'> {
+    if (!this.state) throw new Error('no free subscription');
+    const full = this.state.seatCeiling !== null && this.state.taken >= this.state.seatCeiling;
+    if (full || this.people_.has(user.value)) {
+      if (full) this.state.waiting.add(user.value);
+      return full ? 'full' : 'claimed';
+    }
+    this.state.taken += 1;
+    this.state.waiting.delete(user.value);
+    this.people_.set(user.value, { userId: user, joinedAt: at, lastActiveOn: null });
+    const id = need(SubscriptionId.fromClaim(FREE_SUBSCRIPTION_ID));
+    this.db.links.set(`USER#${user.value}#SUB#${FREE_SUBSCRIPTION_ID}`, {
+      userId: user,
+      subscriptionId: id,
+      isOwner: false,
+      isDefault: true,
+      joinedAt: at,
+      welcomedAt: null,
+    });
+    return 'claimed';
+  }
+
+  async leave(user: UserId): Promise<boolean> {
+    this.db.links.delete(`USER#${user.value}#SUB#${FREE_SUBSCRIPTION_ID}`);
+    if (!this.state || !this.people_.delete(user.value)) return false;
+    this.state.taken -= 1;
+    return true;
+  }
+
+  async people(): Promise<FreePerson[]> {
+    return [...this.people_.values()];
+  }
+
+  async countRequest(user: UserId, day: string, limit: number | null): Promise<number | null> {
+    const key = `${day}#${user.value}`;
+    const count = this.days.get(key) ?? 0;
+    if (limit !== null && count >= limit) return null;
+    this.days.set(key, count + 1);
+    return count + 1;
+  }
+
+  async touch(user: UserId, day: string): Promise<void> {
+    const person = this.people_.get(user.value);
+    if (person) this.people_.set(user.value, { ...person, lastActiveOn: day });
+  }
+
+  async claimNotice(day: string): Promise<boolean> {
+    if (!this.state || (this.state.noticeOn !== null && this.state.noticeOn >= day)) return false;
+    this.state.noticeOn = day;
+    return true;
+  }
+}
+
+/** The notices the platform administrator would receive, kept for a test to read. */
+export class RecordingPlatformNotices implements PlatformNotices {
+  readonly sent: Array<{ kind: string; detail: string | number }> = [];
+
+  async invitation(input: {
+    readonly email: string;
+    readonly locale: AccountLocale;
+  }): Promise<void> {
+    this.sent.push({ kind: 'invitation', detail: `${input.email} ${input.locale.name}` });
+  }
+
+  async subscriptionRequested(input: { readonly email: string }): Promise<void> {
+    this.sent.push({ kind: 'requested', detail: input.email });
+  }
+
+  async freePlacesTaken(input: { readonly waiting: number }): Promise<void> {
+    this.sent.push({ kind: 'full', detail: input.waiting });
+  }
+}
+
+/** The invitations of the open edition, in memory (#705). */
+export class InMemoryInvitations implements InvitationStore {
+  readonly invitations = new Map<string, Invitation>();
+
+  async record(invitation: Invitation): Promise<void> {
+    this.invitations.set(invitation.subscriptionId.value, invitation);
+  }
+
+  async list(): Promise<Invitation[]> {
+    return [...this.invitations.values()];
+  }
+
+  async forget(subscriptionId: SubscriptionId): Promise<boolean> {
+    return this.invitations.delete(subscriptionId.value);
   }
 }

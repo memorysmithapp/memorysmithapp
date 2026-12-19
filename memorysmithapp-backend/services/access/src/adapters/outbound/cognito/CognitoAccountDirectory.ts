@@ -68,6 +68,19 @@ export class CognitoAccountDirectory implements AccountDirectory, AccountLookup 
     return name && name.trim().length > 0 ? name : null;
   }
 
+  /** The language recorded on an account, or null when it has none or there is no such account. */
+  async localeOf(account: Email): Promise<string | null> {
+    try {
+      const found = await this.cognito.send(
+        new AdminGetUserCommand({ UserPoolId: this.userPoolId, Username: account.value }),
+      );
+      return found.UserAttributes?.find((attribute) => attribute.Name === 'locale')?.Value ?? null;
+    } catch (error) {
+      if ((error as { name?: string })?.name === 'UserNotFoundException') return null;
+      throw error;
+    }
+  }
+
   /**
    * Who an e-mail belongs to, for a share (RN-ACC-025): the `sub` of the
    * account the e-mail is an alias of, which is the identifier every token of

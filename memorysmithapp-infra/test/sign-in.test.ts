@@ -220,3 +220,53 @@ describe('the edition of an installation', () => {
     }
   });
 });
+
+describe('the free subscription and the messages of the open edition (#705)', () => {
+  type Fn = { Properties: { Environment?: { Variables?: Record<string, unknown> } } };
+  const variablesOf = (template: Template, description: string): Record<string, unknown> => {
+    const found = Object.values(template.findResources('AWS::Lambda::Function')) as Array<
+      Fn & { Properties: { Description?: string } }
+    >;
+    const fn = found.find((each) => each.Properties.Description === description);
+    return fn?.Properties.Environment?.Variables ?? {};
+  };
+  const TOKEN = 'Injects subscription_id and subscription_status into every token.';
+  const CORE = 'MemorySmith core API: access, knowledge, discovery and audit reads.';
+
+  function synth(platformAdminEmail?: string) {
+    const app = appFor('production', {
+      environments: declared,
+      alarmEmail: 'ops@example.com',
+      ...(platformAdminEmail ? { platformAdminEmail } : {}),
+    });
+    const { identity, api } = stacksOf(app);
+    return { identity: Template.fromStack(identity), api: Template.fromStack(api) };
+  }
+
+  it('seats a person of a provider in the free subscription, and declares the edition to the core', () => {
+    const { identity, api } = synth();
+    expect(variablesOf(identity, TOKEN)['FREE']).toBe('on');
+    expect(variablesOf(api, CORE)['EDITION']).toBe('open');
+    // No address of the administrator: no message of the product's own.
+    expect(variablesOf(api, CORE)['PLATFORM_ADMIN_EMAIL']).toBeUndefined();
+  });
+
+  it('sends through SES from the sender of the pool, to the address the delivery gave', () => {
+    const { identity, api } = synth('admin@example.com');
+    for (const variables of [variablesOf(identity, TOKEN), variablesOf(api, CORE)]) {
+      expect(variables['PLATFORM_ADMIN_EMAIL']).toBe('admin@example.com');
+      expect(variables['SENDER_ADDRESS']).toEqual(expect.stringContaining('@'));
+    }
+    api.hasResourceProperties('AWS::IAM::Policy', {
+      PolicyDocument: Match.objectLike({
+        Statement: Match.arrayWith([
+          Match.objectLike({ Action: 'ses:SendEmail', Effect: 'Allow' }),
+        ]),
+      }),
+    });
+  });
+
+  it('refuses an address that is no e-mail', () => {
+    expect(() => synth('not-an-address')).toThrow(/not an e-mail address/);
+  });
+});

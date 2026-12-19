@@ -26,6 +26,7 @@ import {
   budgetOf,
   choiceOf,
   installationEnvironmentOf,
+  platformAdminEmailOf,
   socialProvidersOf,
   type ContextReader,
   type Delegation,
@@ -198,6 +199,11 @@ export function environmentOf(
     // a delivery of staging may leave it out, to see an installation with none.
     community: projectCommunityOf(node, requested),
     ...(notified ? { alarmEmail } : {}),
+    // Given by the delivery, from the GitHub environment, never written here (#705).
+    ...((): { platformAdminEmail?: string } => {
+      const address = platformAdminEmailOf(node, '', true, `The ${requested} environment`);
+      return address ? { platformAdminEmail: address } : {};
+    })(),
     ...(budget ? { budget } : {}),
     socialProviders,
   };

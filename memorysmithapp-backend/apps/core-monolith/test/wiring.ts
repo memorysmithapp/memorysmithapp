@@ -42,7 +42,21 @@ import {
   InMemoryAccountLookup,
   InMemoryShareRepository,
   InMemoryUserLinkRepository,
+  InMemoryFreeSubscription,
 } from '@memorysmithapp/svc-access/adapters/memory';
+import {
+  ConfigureFree,
+  CountFreeRequest,
+  DescribeFree,
+  ListFreePeople,
+  ReleaseFreeSeat,
+} from '@memorysmithapp/svc-access/application/free';
+import {
+  ForgetInvitation,
+  InviteToSubscription,
+  ListInvitations,
+} from '@memorysmithapp/svc-access/application/invitations';
+import { InMemoryInvitations } from '@memorysmithapp/svc-access/adapters/memory';
 import {
   contextThrough,
   DeleteNotebookAndShares,
@@ -374,8 +388,8 @@ async function gathered(archive: AsyncIterable<Uint8Array>): Promise<Buffer> {
 
 export function buildTestApp(
   deployment: Deployment = TEST_DEPLOYMENT,
-  /** An installation that turned its community off (`COMMUNITY=off`). */
-  options: { readonly community?: boolean } = {},
+  /** An installation that turned its community off (`COMMUNITY=off`), or of the open edition (#705). */
+  options: { readonly community?: boolean; readonly edition?: 'open' | 'enterprise' } = {},
 ) {
   const community = options.community ?? true;
   const accessDb = new InMemoryAccessDatabase();
@@ -523,7 +537,22 @@ export function buildTestApp(
     return parsed.ok ? parsed.value : null;
   };
 
+  // The free subscription of the open edition (#705).
+  const free = new InMemoryFreeSubscription(accessDb, events);
+  const invitations = new InMemoryInvitations();
+  const openEdition = options.edition === 'open';
+
   const accessUseCases: AccessUseCases = {
+    free: {
+      edition: openEdition ? 'open' : 'enterprise',
+      describe: () => new DescribeFree(free),
+      configure: () => new ConfigureFree(free, openEdition),
+      people: () => new ListFreePeople(free),
+      release: () => new ReleaseFreeSeat(free),
+      invite: () => new InviteToSubscription(accounts, onboarding, invitations, null, openEdition),
+      invitations: () => new ListInvitations(invitations),
+      forgetInvitation: () => new ForgetInvitation(invitations),
+    },
     ...shareUseCasesOf({
       ...sharing,
       accounts,
@@ -1232,6 +1261,15 @@ export function buildTestApp(
     deployment,
     verifier,
     connectorClientId: CONNECTOR_CLIENT_ID,
+    ...(openEdition
+      ? {
+          countFreeRequest: (session: AccessRequest) =>
+            new CountFreeRequest(free).execute({
+              user: session.profile.userId,
+              subscriptionId: session.context?.subscriptionId.value ?? '',
+            }),
+        }
+      : {}),
     refuseDisconnected: async (session, path) =>
       session.context
         ? new RefuseDisconnected(
@@ -1385,6 +1423,8 @@ export function buildTestApp(
   return {
     app,
     accessDb,
+    /** The free subscription of the open edition (#705). */
+    free,
     /** Who an e-mail belongs to, which a test registers to share with it. */
     accounts,
     knowledgeDb,

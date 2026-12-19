@@ -29,6 +29,27 @@
           "reason": "an installation whose provider is Microsoft Entra ID now asks Microsoft Graph, on every renewal of a session, whether the person is still enabled there. For a person disabled or removed in Entra ID to lose MemorySmith within an hour, the organization grants its app the application permission User.Read.All with admin consent; install-account --check says whether it is granted. Until then nothing changes, and nobody is refused."
         }
       ]
+    },
+    "0.31.0": {
+      "steps": [
+        {
+          "kind": "variable",
+          "when": "before",
+          "name": "EDITION",
+          "reason": "an installation is of the enterprise edition unless EDITION=open; an open one signs in only through Google and/or Microsoft. Before delivering an open installation, register a client at each provider it declares in SOCIAL_PROVIDERS (Google: an OAuth client of the Google Auth Platform; Microsoft: an app registration for personal accounts only), with the redirect URI https://auth.<DOMAIN_NAME>/oauth2/idpresponse, and set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET; an open installation declares no IDP_ variable and no SIGN_IN."
+        },
+        {
+          "kind": "variable",
+          "when": "before",
+          "name": "PLATFORM_ADMIN_EMAIL",
+          "reason": "an open installation tells its platform administrator by e-mail when somebody asks for a subscription and when the free subscription is full, and sends the invitations of pnpm tools onboard, only when PLATFORM_ADMIN_EMAIL names the administrator's address; with SES still in its sandbox, verify that address in SES."
+        },
+        {
+          "kind": "action",
+          "when": "after",
+          "reason": "an open installation opens its free subscription with pnpm tools free --environment <name>, optionally with --daily-limit and --seats (memorysmith.app: 1000 and 100), and fills it with pnpm tools data import-free --file <archive> --apply; until it is opened, a person with no subscription signs in to nothing, as before. Each existing account moves to the provider of its address on its next sign-in, and loses its password then."
+        }
+      ]
     }
   }
 }

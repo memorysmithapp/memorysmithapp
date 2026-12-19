@@ -60,6 +60,11 @@ import {
 import { annotate, type Channel, webClientOf } from '@memorysmithapp/observability';
 import { operationErrorHandler, operationLog } from '@memorysmithapp/observability/hono';
 import { connectorRouteOf, targetsOf, WRITE_METHODS } from './work-gate.js';
+import {
+  freeWriteRefusal,
+  isFreeSubscription,
+  type DailyLimitRefusal,
+} from '@memorysmithapp/svc-access/application/free';
 import { isCommunityPath } from './catalog.js';
 
 export interface AppDependencies {
@@ -149,6 +154,11 @@ export interface AppDependencies {
     session: AccessRequest,
     path: string,
   ) => Promise<DomainError | null>;
+  /**
+   * Counts a request of a person of the free subscription, answering why it
+   * may not run today, or null (#705, RN-SUB-028). Absent, nothing is counted.
+   */
+  readonly countFreeRequest?: (session: AccessRequest) => Promise<DailyLimitRefusal | null>;
 }
 
 /** The notebook a Knowledge, Discovery or Audit path addresses, when it addresses one. */
@@ -211,6 +221,46 @@ async function disconnectedAnswer(
   if (!refused) return null;
   c.header('WWW-Authenticate', 'Bearer error="invalid_token", error_description="disconnected"');
   return c.json({ code: CONNECTION_REVOKED, message: refused.message }, 401);
+}
+
+/**
+ * A request past the daily limit of the free subscription, answered 429 until
+ * the day turns (#705, RN-SUB-028), or null when it may run.
+ */
+async function dailyLimitAnswer(
+  c: Context,
+  deps: AppDependencies,
+  session: AccessRequest,
+): Promise<Response | null> {
+  if (!deps.countFreeRequest || !session.context) return null;
+  if (!isFreeSubscription(session.context.subscriptionId.value)) return null;
+  const refused = await deps.countFreeRequest(session);
+  if (!refused) return null;
+  const seconds = Math.max(1, Math.ceil((Date.parse(refused.retryAt) - Date.now()) / 1000));
+  c.header('Retry-After', String(seconds));
+  return c.json(
+    { code: refused.code, message: refused.message, details: { retryAt: refused.retryAt } },
+    429,
+  );
+}
+
+/**
+ * The routes that carry a read in the body of a POST, the only ones of that
+ * method a person of the free subscription reaches (RN-SUB-027): a Work
+ * session or a print reads nothing new and keeps something, and is refused.
+ */
+const FREE_READS: ReadonlySet<string> = new Set([
+  'POST /knowledge/notebooks/:v/tables/:t/query',
+  'POST /knowledge/notebooks/:v/dashboards/:d/data',
+  'POST /discovery/notebooks/:v/search',
+  'POST /portability/transfers/:t/download',
+]);
+
+/** Whether a request would keep something, by the map of every route that writes (#623). */
+function keepsSomething(method: string, path: string): boolean {
+  if (!WRITE_METHODS.has(method)) return false;
+  const route = connectorRouteOf(method, path)?.route;
+  return !route || !FREE_READS.has(`${route.method} ${route.path}`);
 }
 
 /** The methods that only read; every other one may change something. */
@@ -369,6 +419,8 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
     annotateCaller(deps, session.value);
     const disconnected = await disconnectedAnswer(c, deps, session.value);
     if (disconnected) return disconnected;
+    const limited = await dailyLimitAnswer(c, deps, session.value);
+    if (limited) return limited;
     // A connector's token acts on no account (#646): a write here is refused
     // whatever its session, and the platform is not there for it even when
     // its person administers it. The binding of the proxy never reaches this
@@ -401,6 +453,8 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
       annotateCaller(deps, session.value);
       const disconnected = await disconnectedAnswer(c, deps, session.value);
       if (disconnected) return disconnected;
+      const limited = await dailyLimitAnswer(c, deps, session.value);
+      if (limited) return limited;
       c.set('access', session.value);
 
       const found = await deps.resolveContext(session.value);
@@ -462,6 +516,15 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
       const request =
         (addressed ? await deps.openSharedNotebook(resolved.value, addressed) : null) ??
         resolved.value;
+      // The free subscription keeps nothing of a person (#705, RN-SUB-027):
+      // whatever the role and whoever sends it, a write that would land in it
+      // is refused. A notebook shared with the person lands where it lives.
+      if (
+        isFreeSubscription(request.subscription.subscriptionId.value) &&
+        keepsSomething(c.req.method, c.req.path)
+      ) {
+        return fail(c, freeWriteRefusal());
+      }
       c.set('knowledge', request);
       const canRead = (notebookId: string): Promise<boolean> =>
         deps.canReadNotebook(request, notebookId);

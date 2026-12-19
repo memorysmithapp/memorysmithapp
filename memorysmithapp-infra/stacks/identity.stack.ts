@@ -147,6 +147,12 @@ export class IdentityStack extends Stack {
    * `/authorize`, when the installation signs in only through it (#395).
    */
   readonly directProvider: string | null;
+  /**
+   * How the open edition's own messages leave (#705): the invitation to a
+   * person and the notices to the platform administrator. Null when the
+   * installation declares no address of its administrator, or is enterprise.
+   */
+  readonly notices: NoticeWiring | null;
   /** The function every message leaves through when the installation has its own relay (#396). */
   readonly mailFunction: IFunction | null;
 
@@ -253,6 +259,7 @@ export class IdentityStack extends Stack {
       this.userPool.addTrigger(cognito.UserPoolOperation.CUSTOM_EMAIL_SENDER, relay.sender);
     }
     this.mailFunction = relay?.sender ?? null;
+    this.notices = this.noticesOf(props, relay?.sender ?? null);
 
     const federation = props.environment.socialProviders
       ? this.socialize(props, preTokenGeneration)
@@ -803,9 +810,59 @@ export class IdentityStack extends Stack {
     // The face of a person of a provider: Google's photo, the initials for
     // Microsoft, whose personal accounts carry no picture (RN-ACC-046).
     preTokenGeneration.addEnvironment('FACES', 'on');
+    // A person of a provider with no subscription takes a seat of the free
+    // one, and leaves it when their own starts (#705, RN-SUB-029).
+    preTokenGeneration.addEnvironment('FREE', 'on');
     props.accessTable.grantReadWriteData(preTokenGeneration);
+    if (this.notices) {
+      for (const [name, value] of Object.entries(this.notices.environment)) {
+        preTokenGeneration.addEnvironment(name, value);
+      }
+      this.notices.grant(preTokenGeneration);
+      // The language of the platform administrator's notices is the one of
+      // their account; a policy of its own, since the pool names the function.
+      const policy = new iam.Policy(this, 'PreTokenGenerationPool', {
+        statements: [
+          new iam.PolicyStatement({
+            actions: ['cognito-idp:AdminGetUser'],
+            resources: [this.userPool.userPoolArn],
+          }),
+        ],
+      });
+      if (preTokenGeneration.role) policy.attachToRole(preTokenGeneration.role);
+    }
 
     return { providers, names, admitted };
+  }
+
+  /**
+   * What a function needs to send the open edition's own messages (#705):
+   * through SES from the sender of the pool, or handed to the relay's
+   * function, which alone reaches the organization's relay (ADR-027).
+   */
+  private noticesOf(props: IdentityStackProps, relay: IFunction | null): NoticeWiring | null {
+    const administrator = props.environment.platformAdminEmail;
+    if (!props.environment.socialProviders || !administrator) return null;
+    const common = {
+      PLATFORM_ADMIN_EMAIL: administrator,
+      SITE_ORIGIN: `https://${props.siteDomainName}`,
+    };
+    if (relay) {
+      return {
+        environment: { ...common, NOTICE_RELAY_FUNCTION: relay.functionName },
+        grant: (fn) => relay.grantInvoke(fn),
+      };
+    }
+    // Cognito's own sender, on the default endpoints, sends nothing else.
+    if (!props.hostedZone) return null;
+    const identity = `arn:${this.partition}:ses:${this.region}:${this.account}:identity/${props.siteDomainName}`;
+    return {
+      environment: { ...common, SENDER_ADDRESS: props.senderAddress },
+      grant: (fn) =>
+        fn.addToRolePolicy(
+          new iam.PolicyStatement({ actions: ['ses:SendEmail'], resources: [identity] }),
+        ),
+    };
   }
 
   /**
@@ -860,6 +917,12 @@ export class IdentityStack extends Stack {
     });
     if (preSignUp.role) policy.attachToRole(preSignUp.role);
   }
+}
+
+/** The variables and the grant a function needs to send the open edition's messages (#705). */
+export interface NoticeWiring {
+  readonly environment: Readonly<Record<string, string>>;
+  grant(fn: IFunction): void;
 }
 
 /** The providers a pool federates, and what its clients admit. */

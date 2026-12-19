@@ -80,7 +80,7 @@ function need<T>(result: { ok: true; value: T } | { ok: false; error: { message:
   return result.value;
 }
 
-function subscriptionItem(subscription: Subscription): Item {
+export function subscriptionItem(subscription: Subscription): Item {
   return {
     PK: `S#${subscription.id.value}`,
     SK: 'META',
