@@ -60,3 +60,16 @@ export function physicalNameOf(environment: string, base: string): string {
   const installation = process.env['INSTALLATION']?.trim();
   return installation ? `${base}-${installation}-${environment}` : `${base}-${environment}`;
 }
+
+/**
+ * The edition an environment runs (#705, #707): what its sign-in admits and
+ * how a person is invited. The project's own environments are the open
+ * edition; an installation of somebody else is enterprise unless its
+ * `memorysmithapp-infra/.env.<name>` declares `EDITION=open`, as the delivery
+ * reads it.
+ */
+export function editionOf(name: string): 'open' | 'enterprise' {
+  declaredEnvironment(name);
+  if (!process.env['INSTALLATION']?.trim()) return 'open';
+  return process.env['EDITION']?.trim() === 'open' ? 'open' : 'enterprise';
+}

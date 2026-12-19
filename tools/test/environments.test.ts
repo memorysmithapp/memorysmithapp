@@ -8,7 +8,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { declaredEnvironment, physicalNameOf, stackIdOf } from '../commands/lib/environments.js';
+import {
+  declaredEnvironment,
+  editionOf,
+  physicalNameOf,
+  stackIdOf,
+} from '../commands/lib/environments.js';
 import { REPOSITORY_ROOT } from '../commands/lib/repository.js';
 
 describe('an environment a tool reaches', () => {
@@ -29,6 +34,16 @@ describe('an environment a tool reaches', () => {
     expect(
       readFileSync(join(REPOSITORY_ROOT, 'memorysmithapp-infra/installation/index.ts'), 'utf8'),
     ).toContain('`${base}-${environment.installation}-${environment.name}`');
+  });
+
+  it('runs the open edition in the project environments, and in an installation only when it declares it (#705)', () => {
+    expect(editionOf('production')).toBe('open');
+    vi.stubEnv('INSTALLATION', 'acme');
+    expect(editionOf('nowhere')).toBe('enterprise');
+    vi.stubEnv('EDITION', 'open');
+    expect(editionOf('nowhere')).toBe('open');
+    vi.stubEnv('EDITION', 'enterprise');
+    expect(editionOf('nowhere')).toBe('enterprise');
   });
 });
 

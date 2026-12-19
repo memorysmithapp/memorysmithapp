@@ -29,6 +29,10 @@ export interface MaintenanceJob {
   /** What it rebuilds, as a person reads it, or what it deletes, for a job that deletes. */
   readonly rebuilds?: string;
   readonly deletes?: string;
+  /** What it adds, for a job that writes something new rather than rebuilding or deleting. */
+  readonly writes?: string;
+  /** The options it takes besides --apply, each with a value, handed to it as typed. */
+  readonly options?: readonly string[];
   /** The only environments it may run in, when it is not every one. */
   readonly only?: readonly string[];
 }
@@ -78,7 +82,23 @@ export const MAINTENANCE_JOBS = {
     event: 'discard-file-requests',
     deletes: 'the file requests and the inline uploads left open when they were retired',
   },
+  // The samples of the free subscription of an open installation (#705): the
+  // platform administrator's session reaches no content (INV-12), so the
+  // archive goes in by the product's own import, as the platform.
+  'import-free': {
+    entry: 'memorysmithapp-backend/apps/core-monolith/src/import-free.ts',
+    writes:
+      'a .notebook archive (--file, and --name to rename it) into the free subscription, as the platform',
+    options: ['file', 'name'],
+  },
 } as const satisfies Record<string, MaintenanceJob>;
+
+/** What a job does, as the help and the first line of a run say it. */
+export function jobSummary(job: MaintenanceJob): string {
+  if (job.deletes) return `deletes ${job.deletes}`;
+  if (job.writes) return `writes ${job.writes}`;
+  return `rebuilds ${job.rebuilds ?? ''}`;
+}
 
 export type MaintenanceJobName = keyof typeof MAINTENANCE_JOBS;
 

@@ -10,6 +10,7 @@
  *   pnpm tools data reproject-links --environment staging --follow <execution>
  *   pnpm tools data forget-model-versions --environment production [--apply]
  *   pnpm tools data discard-file-requests --environment production [--apply]
+ *   pnpm tools data import-free --environment production --file samples.notebook [--name Samples] [--apply]
  *
  * With credentials of the account of the environment, and refused under any
  * other; a job that names the environments it may run in is refused in every
@@ -41,7 +42,7 @@ import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
   accountRefusal,
@@ -53,6 +54,7 @@ import {
   forgetLines,
   type ForgetSummary,
   isMaintenanceJob,
+  jobSummary,
   jobVariables,
   MAINTENANCE_JOBS,
   progressLine,
@@ -71,6 +73,9 @@ const { values, positionals } = parseArgs({
     follow: { type: 'string' },
     // The safety age of purge-unnamed-files, in hours (#377).
     'older-than': { type: 'string' },
+    // The archive import-free uploads, and the name it gives it (#705).
+    file: { type: 'string' },
+    name: { type: 'string' },
   },
 });
 
@@ -102,8 +107,9 @@ const refusal = accountRefusal({
 });
 if (refusal) fail(refusal);
 
-const what = 'deletes' in job ? `Deleting ${job.deletes}` : `Rebuilding ${job.rebuilds}`;
-process.stdout.write(`${what} of ${environment}${values.apply ? '' : ', as a report'}.\n`);
+const summary = jobSummary(job);
+const what = summary.charAt(0).toUpperCase() + summary.slice(1);
+process.stdout.write(`${what}, in ${environment}${values.apply ? '' : ', as a report'}.\n`);
 
 if ('stateMachine' in job) {
   process.exit(
@@ -164,6 +170,11 @@ const run = spawnSync(
     join(REPOSITORY_ROOT, job.entry),
     ...(values.apply ? ['--apply'] : []),
     ...(values['older-than'] ? ['--older-than', values['older-than']] : []),
+    // A path as typed where the command was run: pnpm runs it from tools/.
+    ...(values.file
+      ? ['--file', resolve(process.env['INIT_CWD'] ?? process.cwd(), values.file)]
+      : []),
+    ...(values.name ? ['--name', values.name] : []),
   ],
   {
     stdio: 'inherit',

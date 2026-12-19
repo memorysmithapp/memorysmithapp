@@ -43,28 +43,12 @@ import {
 import { ImportNotebook } from '@memorysmithapp/svc-portability/application/import';
 import { S3ArchiveStore, S3UploadStore } from '@memorysmithapp/svc-portability/adapters/s3';
 import { zipStream } from '@memorysmithapp/svc-portability/adapters/zip';
-import { KnowledgeNotebookWriter } from './import-writer.js';
+import type { KnowledgeNotebookWriter } from './import-writer.js';
+import { notebookWriterFor } from './importer.js';
 import { AuditHistorySource } from './history-source.js';
 import { ImportedTrailWriter } from './trail-writer.js';
 import { DynamoAuditTrail } from '@memorysmithapp/svc-audit/adapters/trail';
 import { S3RevisionReader } from '@memorysmithapp/svc-audit/adapters/content';
-import {
-  CreateNotebook,
-  DeleteNotebook,
-  PutGuidance,
-  StyleNotebook,
-  TagNotebook,
-} from '@memorysmithapp/svc-knowledge/application/notebooks';
-import { PutAgentProfile } from '@memorysmithapp/svc-knowledge/application/agent-profiles';
-import {
-  CreateFolder,
-  PutTemplate,
-  RestoreFolderNumber,
-} from '@memorysmithapp/svc-knowledge/application/folders';
-import { CreateNote } from '@memorysmithapp/svc-knowledge/application/notes';
-import { KeepAssembledFile, KeepFile } from '@memorysmithapp/svc-knowledge/application/files';
-import { CreateTable, InsertRows } from '@memorysmithapp/svc-knowledge/application/tables';
-import { CreateDashboard } from '@memorysmithapp/svc-knowledge/application/dashboards';
 import { ResolveRequestContext } from '@memorysmithapp/svc-access/application/context';
 import { DynamoTransferStore } from '@memorysmithapp/svc-portability/adapters/dynamo';
 import { KnowledgeExportSource } from './export-source.js';
@@ -163,44 +147,10 @@ function authorshipOf(work: TransferWork): Authorship {
 }
 
 /**
- * What an import writes with: the ordinary Knowledge use cases, so the quota,
- * the limits and the events of an import are the ones of any other write.
- *
- * The role the person holds in the subscription is resolved here, as the API
- * resolves it: a member who may not write has an import refused on its first
- * write, exactly as they would anywhere else.
+ * What an import writes with, as the person who asked for it (`importer.ts`).
  */
-async function writerFor(context: SubscriptionContext): Promise<KnowledgeNotebookWriter> {
-  const { scoped } = buildAccess(infra, context);
-  if (!scoped) throw new Error('unreachable: the worker was given a subscription');
-  const resolved = await new ResolveRequestContext(scoped.subscriptions).execute(context);
-  if (!resolved.ok) throw new Error(`An import could not be authorised: ${resolved.error.message}`);
-
-  const knowledge = buildKnowledge(infra, context);
-  return new KnowledgeNotebookWriter(
-    {
-      createNotebook: new CreateNotebook(knowledge),
-      putGuidance: new PutGuidance(knowledge),
-      putAgentProfile: new PutAgentProfile(knowledge),
-      styleNotebook: new StyleNotebook(knowledge),
-      tagNotebook: new TagNotebook(knowledge),
-      createFolder: new CreateFolder(knowledge),
-      putTemplate: new PutTemplate(knowledge),
-      restoreFolderNumber: new RestoreFolderNumber(knowledge),
-      createNote: new CreateNote(knowledge),
-      keepFile: new KeepFile(knowledge),
-      keepAssembledFile: new KeepAssembledFile(knowledge),
-      createTable: new CreateTable(knowledge),
-      insertRows: new InsertRows(knowledge),
-      createDashboard: new CreateDashboard(knowledge),
-      deleteNotebook: new DeleteNotebook(knowledge),
-    },
-    resolved.value,
-    context.subscriptionId,
-    // Where a revision of the past lands, when a history comes back with the
-    // notebook (RN-PRT-023).
-    knowledge.content,
-  );
+function writerFor(context: SubscriptionContext): Promise<KnowledgeNotebookWriter> {
+  return notebookWriterFor(infra, context);
 }
 
 /**

@@ -8,7 +8,7 @@
  */
 
 import { join } from 'node:path';
-import { MAINTENANCE_JOBS } from '../commands/lib/maintenance.js';
+import { jobSummary, MAINTENANCE_JOBS } from '../commands/lib/maintenance.js';
 import { REPOSITORY_ROOT } from '../commands/lib/repository.js';
 
 const TOOLS = join(REPOSITORY_ROOT, 'tools');
@@ -46,8 +46,44 @@ export const GROUPS: readonly Group[] = [
         usage: [
           'pnpm tools onboard --environment staging [--email ana@example.com] [--name Ana]',
           '  [--quota 1GB] [--status active] [--set-password | --federated] [--locale en_US]',
+          '  On an open installation it is the invitation: the message says a subscription waits,',
+          '  and the person signs in with the Google or Microsoft account of that address.',
         ],
         runner: { kind: 'tsx', entry: join(TOOLS, 'commands/onboard.ts') },
+      },
+    ],
+  },
+  {
+    name: 'Platform',
+    summary:
+      "What the platform administrator decides in an open installation, through the platform's routes (#705)",
+    commands: [
+      {
+        name: 'free',
+        summary: 'The free subscription: its daily limit, its ceiling of seats and how full it is',
+        usage: [
+          'pnpm tools free --environment production [--daily-limit 1000|none] [--seats 100|none]',
+        ],
+        runner: { kind: 'tsx', entry: join(TOOLS, 'commands/free.ts') },
+      },
+      {
+        name: 'subscriptions',
+        summary: 'The requests for a subscription waiting, and approving one',
+        usage: [
+          'pnpm tools subscriptions --environment production',
+          '  [--approve <subscriptionId|e-mail>] [--status active|trial]',
+        ],
+        runner: { kind: 'tsx', entry: join(TOOLS, 'commands/subscriptions.ts') },
+      },
+      {
+        name: 'accounts',
+        summary:
+          'Accounts that never signed in, and idle seats of the free subscription; changes only with --apply',
+        usage: [
+          'pnpm tools accounts --environment production [--days 7] [--idle-days 30] [--apply]',
+          "  It never runs by itself; on production, only on the owner's go-ahead.",
+        ],
+        runner: { kind: 'tsx', entry: join(TOOLS, 'commands/accounts.ts') },
       },
     ],
   },
@@ -62,13 +98,11 @@ export const GROUPS: readonly Group[] = [
           'pnpm tools data <job> [--environment staging] [--apply]',
           'pnpm tools data purge-unnamed-files [--environment staging] [--older-than 24] [--apply]',
           'pnpm tools data reproject-links --environment staging --follow <execution>',
+          'pnpm tools data import-free --environment production --file samples.notebook [--name Samples] [--apply]',
         ],
         runner: { kind: 'tsx', entry: join(TOOLS, 'commands/maintenance.ts') },
         subcommands: Object.fromEntries(
-          Object.entries(MAINTENANCE_JOBS).map(([name, job]) => [
-            name,
-            'deletes' in job ? `deletes ${job.deletes}` : `rebuilds ${job.rebuilds}`,
-          ]),
+          Object.entries(MAINTENANCE_JOBS).map(([name, job]) => [name, jobSummary(job)]),
         ),
       },
     ],
