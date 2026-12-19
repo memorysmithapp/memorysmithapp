@@ -58,6 +58,9 @@ import {
   identityProviderSecretName,
   installationEnvironmentOf,
   relaySecretName,
+  SOCIAL_PROVIDER_NAMES,
+  socialProviderSecretName,
+  type SocialProviderName,
   loadInstallationFile,
   senderIgnored,
   type DefaultHosts,
@@ -137,6 +140,7 @@ const destination = (): {
   zone: string | null;
   relayed: boolean;
   installed: EnvironmentConfig | null;
+  social: SocialProviderName[];
 } => {
   if (process.env['INSTALLATION']?.trim()) {
     const context: Record<string, unknown> = { alarms: values.alarms, alarmEmail };
@@ -156,6 +160,7 @@ const destination = (): {
       zone: named.hostedZoneName,
       relayed: named.relay !== undefined,
       installed: named,
+      social: SOCIAL_PROVIDER_NAMES.filter((provider) => named.socialProviders?.[provider]),
     };
   }
   const declared = (
@@ -163,7 +168,13 @@ const destination = (): {
       context: {
         environments: Record<
           string,
-          { account?: string; region?: string; hostedZoneName?: string } | undefined
+          | {
+              account?: string;
+              region?: string;
+              hostedZoneName?: string;
+              socialProviders?: Record<string, string>;
+            }
+          | undefined
         >;
       };
     }
@@ -174,11 +185,12 @@ const destination = (): {
     zone: declared?.hostedZoneName ?? refuse(`cdk.json names no zone for ${environment}.`),
     relayed: false,
     installed: null,
+    social: SOCIAL_PROVIDER_NAMES.filter((provider) => declared?.socialProviders?.[provider]),
   };
 };
 
 const installation = process.env['INSTALLATION']?.trim() || null;
-const { account, region, zone, relayed, installed } = (() => {
+const { account, region, zone, relayed, installed, social } = (() => {
   try {
     return destination();
   } catch (error) {
@@ -217,6 +229,27 @@ if (installation && process.env['IDP_NAME']?.trim()) {
     );
   }
   secretContext.push('-c', `idpSecretVersion=${version}`);
+}
+// The client secret of each social provider of the open edition (#705), from
+// GOOGLE_CLIENT_SECRET and MICROSOFT_CLIENT_SECRET.
+for (const provider of social) {
+  const variable = `${provider.toUpperCase()}_CLIENT_SECRET`;
+  const version = await ensureSecret(
+    new SecretsManagerClient({ region }),
+    socialProviderSecretName({ name: environment, installation }, provider),
+    process.env[variable],
+    {
+      'app:project': 'memorysmith',
+      ...(installation ? { 'app:installation': installation } : {}),
+      'app:environment': environment,
+    },
+  );
+  if (!version) {
+    refuse(
+      `${provider} is declared, and ${variable} is not set and was never written by an earlier delivery. Nothing was deployed.`,
+    );
+  }
+  secretContext.push('-c', `${provider}SecretVersion=${version}`);
 }
 // The function reads the password of the relay when it sends, so no version
 // is pinned: a new one reaches the next message (#396).

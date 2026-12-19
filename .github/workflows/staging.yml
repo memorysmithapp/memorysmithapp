@@ -127,6 +127,14 @@ jobs:
           IDP_FIRST_SIGN_IN: ${{ vars.IDP_FIRST_SIGN_IN }}
           IDP_QUOTA: ${{ vars.IDP_QUOTA }}
           SIGN_IN: ${{ vars.SIGN_IN }}
+          # The edition, and the social providers of the open one (#705): the
+          # project names its client ids in cdk.json, and an installation here.
+          EDITION: ${{ vars.EDITION }}
+          SOCIAL_PROVIDERS: ${{ vars.SOCIAL_PROVIDERS }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          MICROSOFT_CLIENT_ID: ${{ vars.MICROSOFT_CLIENT_ID }}
+          MICROSOFT_CLIENT_SECRET: ${{ secrets.MICROSOFT_CLIENT_SECRET }}
           # The relay of the organization (#396), and its password.
           MAIL: ${{ vars.MAIL }}
           SMTP_HOST: ${{ vars.SMTP_HOST }}

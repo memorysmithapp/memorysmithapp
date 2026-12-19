@@ -58,8 +58,9 @@ describe('the alarms of production, turned on', () => {
     const durations = names.filter((name) => /Duration/.test(name));
     const throttles = names.filter((name) => /Throttles/.test(name));
     expect(errors.length).toBeGreaterThanOrEqual(12);
-    expect(durations).toHaveLength(3);
-    for (const waited of ['CoreApi', 'AgentFunction', 'PreTokenGeneration']) {
+    // The first sign-in through Google or Microsoft waits on PreSignUp too (#705).
+    expect(durations).toHaveLength(4);
+    for (const waited of ['CoreApi', 'AgentFunction', 'PreTokenGeneration', 'PreSignUp']) {
       expect(durations.join(' ')).toContain(waited);
     }
     expect(throttles).toHaveLength(1);

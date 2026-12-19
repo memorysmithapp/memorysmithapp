@@ -43,6 +43,96 @@ export type SignIn = 'idp' | 'idp+password';
 export type FirstSignIn = 'request' | 'prepared' | 'automatic';
 
 /**
+ * The social providers of the open edition (#705), a closed list: an open
+ * installation declares one or both, and no other is accepted. The backend
+ * keeps the rule each one follows to trust an address (`federation.ts`).
+ */
+export const SOCIAL_PROVIDER_NAMES = ['google', 'microsoft'] as const;
+export type SocialProviderName = (typeof SOCIAL_PROVIDER_NAMES)[number];
+
+/** A client an installation registered at a social provider; its secret is never here. */
+export interface SocialProviderConfig {
+  readonly clientId: string;
+  /** The version of the secret `deliver` wrote, so that a new secret changes the template. */
+  readonly secretVersion: string | null;
+}
+
+export type SocialProviders = Readonly<Partial<Record<SocialProviderName, SocialProviderConfig>>>;
+
+/**
+ * The issuer of Microsoft's `consumers` tenant, the only one the open edition
+ * trusts: every token it signs is a personal Microsoft account's, so pinning
+ * it is what keeps work and school accounts, and their administrators, out.
+ */
+export const MICROSOFT_CONSUMERS_ISSUER =
+  'https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0';
+
+/** What a client id of each provider looks like, so a pasted secret is refused for one. */
+const CLIENT_ID_SHAPE: Record<SocialProviderName, { pattern: RegExp; example: string }> = {
+  google: {
+    pattern: /^[\w-]+\.apps\.googleusercontent\.com$/,
+    example: '1234-abc.apps.googleusercontent.com',
+  },
+  microsoft: {
+    pattern: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    example: 'the Application (client) ID of the registration, a GUID',
+  },
+};
+
+/**
+ * The social providers declared, validated: a list drawn from the closed one,
+ * never empty, each with a client id of its shape. Each secret's version is
+ * the context `<provider>SecretVersion`, which `deliver` passes.
+ */
+export function socialProvidersOf(
+  node: ContextReader,
+  names: readonly string[],
+  clientIdOf: (provider: SocialProviderName) => string,
+  where: string,
+): SocialProviders {
+  if (names.length === 0) {
+    throw new Error(
+      `${where} declares no social provider: the open edition signs in with ${SOCIAL_PROVIDER_NAMES.join(' and/or ')}.`,
+    );
+  }
+  const config: Partial<Record<SocialProviderName, SocialProviderConfig>> = {};
+  for (const name of names) {
+    if (!(SOCIAL_PROVIDER_NAMES as readonly string[]).includes(name)) {
+      throw new Error(
+        `${where} declares the social provider "${name}": only ${SOCIAL_PROVIDER_NAMES.join(' and ')} are accepted.`,
+      );
+    }
+    const provider = name as SocialProviderName;
+    const clientId = clientIdOf(provider).trim();
+    if (!CLIENT_ID_SHAPE[provider].pattern.test(clientId)) {
+      throw new Error(
+        `${where} gives ${provider} the client id "${clientId}", which is not one: ${CLIENT_ID_SHAPE[provider].example}.`,
+      );
+    }
+    const version = String(node.tryGetContext(`${provider}SecretVersion`) ?? '').trim();
+    config[provider] = { clientId, secretVersion: version || null };
+  }
+  return config;
+}
+
+/** The secret that holds the client secret of a social provider. */
+export function socialProviderSecretName(environment: Named, provider: SocialProviderName): string {
+  return physicalName(environment, `memorysmith-${provider}-client-secret`);
+}
+
+/**
+ * Whether the project's own staging, and nothing else, also takes the e-mail
+ * and password of the accounts the functional suite creates for itself (#705).
+ * No variable expresses it: production and every installation of somebody
+ * else have no way to ask for it.
+ */
+export function suitePasswordsAdmitted(
+  environment: Pick<EnvironmentConfig, 'name' | 'installation'>,
+): boolean {
+  return environment.name === 'staging' && environment.installation === null;
+}
+
+/**
  * The organization's own SMTP relay, which every message of the installation
  * leaves through when `MAIL=smtp` (#396). Its password is never here:
  * `deliver` writes it into Secrets Manager and the function reads it.
@@ -143,6 +233,12 @@ export interface EnvironmentConfig {
   readonly oidcIssuer?: string;
   /** The organization's identity provider, when the installation declares one (#395). */
   readonly identityProvider?: IdentityProviderConfig;
+  /**
+   * The social providers of the open edition (#705), present exactly when the
+   * environment is of that edition: memorysmith.app, and an installation that
+   * declares `EDITION=open`.
+   */
+  readonly socialProviders?: SocialProviders;
   /** The organization's relay, when the installation sends through it instead of SES (#396). */
   readonly relay?: RelayConfig;
 }
@@ -276,7 +372,75 @@ export function relaySecretName(environment: Named): string {
  * `destroy-installation` deletes with it: no stack owns them.
  */
 export function deliverySecretNames(environment: Named): string[] {
-  return [identityProviderSecretName(environment), relaySecretName(environment)];
+  return [
+    identityProviderSecretName(environment),
+    relaySecretName(environment),
+    ...SOCIAL_PROVIDER_NAMES.map((provider) => socialProviderSecretName(environment, provider)),
+  ];
+}
+
+/**
+ * The edition of an installation (#705, #707), read from `EDITION`: the open
+ * edition signs in only through the social providers it declares and never
+ * through an organization's provider; the enterprise edition, the default,
+ * declares no social provider.
+ */
+export function socialProvidersOfInstallation(
+  node: ContextReader,
+  value: (key: string) => string,
+  identityProvider: IdentityProviderConfig | null,
+): SocialProviders | null {
+  const edition = value('EDITION') || 'enterprise';
+  if (!['open', 'enterprise'].includes(edition)) {
+    throw new Error(`EDITION is "${edition}": it is open or enterprise.`);
+  }
+  const social = ['SOCIAL_PROVIDERS', 'GOOGLE_CLIENT_ID', 'MICROSOFT_CLIENT_ID'];
+  if (edition === 'enterprise') {
+    const stray = social.filter((key) => value(key) !== '');
+    if (stray.length > 0) {
+      throw new Error(
+        `${stray.join(', ')} ${stray.length === 1 ? 'is' : 'are'} set, and EDITION is not open: only the open edition signs in through social providers.`,
+      );
+    }
+    return null;
+  }
+  if (identityProvider) {
+    throw new Error(
+      "EDITION is open, and an organization's identity provider is declared: the open edition signs in only through Google and Microsoft, so remove the IDP_ variables or choose EDITION=enterprise.",
+    );
+  }
+  if (value('SIGN_IN') !== '') {
+    throw new Error(
+      'SIGN_IN is set, and EDITION is open: the open edition signs in only through its social providers.',
+    );
+  }
+  const names = listOf(value('SOCIAL_PROVIDERS').toLowerCase());
+  const declared = names.filter((name) =>
+    (SOCIAL_PROVIDER_NAMES as readonly string[]).includes(name),
+  );
+  const undeclared = SOCIAL_PROVIDER_NAMES.filter(
+    (provider) =>
+      !declared.includes(provider) && value(`${provider.toUpperCase()}_CLIENT_ID`) !== '',
+  );
+  if (undeclared.length > 0) {
+    throw new Error(
+      `${undeclared.map((provider) => `${provider.toUpperCase()}_CLIENT_ID`).join(', ')} is set, and SOCIAL_PROVIDERS does not name ${undeclared.join(', ')}.`,
+    );
+  }
+  return socialProvidersOf(
+    node,
+    names,
+    (provider) => {
+      const id = value(`${provider.toUpperCase()}_CLIENT_ID`);
+      if (id === '') {
+        throw new Error(
+          `SOCIAL_PROVIDERS names ${provider}, and ${provider.toUpperCase()}_CLIENT_ID is not set: see .env.example.`,
+        );
+      }
+      return id;
+    },
+    'SOCIAL_PROVIDERS',
+  );
 }
 
 const listOf = (raw: string): string[] =>
@@ -493,6 +657,7 @@ export function installationEnvironmentOf(
   const oidcProviderArn = String(node.tryGetContext('oidcProviderArn') ?? '');
   const oidcIssuer = value('GITLAB_ISSUER') || 'gitlab.com';
   const identityProvider = identityProviderOf(node, value);
+  const socialProviders = socialProvidersOfInstallation(node, value, identityProvider);
   const relay = relayOf(value);
 
   return {
@@ -517,6 +682,7 @@ export function installationEnvironmentOf(
     ...(oidcProviderArn ? { oidcProviderArn } : {}),
     oidcIssuer,
     ...(identityProvider ? { identityProvider } : {}),
+    ...(socialProviders ? { socialProviders } : {}),
     ...(relay ? { relay } : {}),
   };
 }

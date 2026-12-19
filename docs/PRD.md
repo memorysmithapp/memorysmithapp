@@ -58,6 +58,8 @@ The terms as the code names them. In the `pt_BR` locale, and only there, four ar
 | **Role**                | `VIEWER`, `EDITOR` or `OWNER`, ordered; the owner of the subscription is above every member                       |
 | **Notebook ceiling**    | A per-notebook limit on a member's role; it only lowers                                                           |
 | **Platform admin**      | The operator who approves subscriptions; reaches no customer content                                              |
+| **Edition**             | How an installation signs people in: `open`, memorysmith.app's, only through its social providers; `enterprise`, through the organization's provider or a password of MemorySmith |
+| **Social provider**     | Google or Microsoft, the closed list the open edition signs in through; Microsoft only for personal accounts     |
 | **Notebook**            | A self-describing collection of notes: a Guidance, a tree of folders, Templates, notes, kept files and tables           |
 | **Folder**              | An ordered node of a notebook's tree, with a description of what is kept there                                    |
 | **Note**                | A Markdown document in a folder, named by the `name:` of its frontmatter                                          |
@@ -184,6 +186,8 @@ Business rules are coded `RN-{AREA}-{NNN}`, append-only: a code is never renumbe
 | RN-ACC-045 | In the interface, a notebook shared with a person appears on their page of notebooks, among their own and marked with its owner, and among the notebooks the picker of an export offers, under the ones shared with them, unless they read it as a model; a pending share is a card offering **Accept** and **Decline**. | |
 | RN-ACC-046 | An account held through the organization's identity provider has no profile in MemorySmith: its name is the one the provider sent on its first sign-in, and its picture, taken again on every sign-in in the subscription the session acts for, is the photo the organization's directory keeps (Microsoft Entra ID, where the organization grants it) or its initials, never Gravatar; when the directory cannot be asked, the picture it gave before stays. | |
 | RN-ACC-047 | On an installation whose provider is Microsoft Entra ID, a person the directory disabled or no longer holds loses MemorySmith within an hour, in the interface and through every assistant they connected: each renewal of their session asks the directory, and only its answer ends the session; a directory that cannot be asked, a permission not granted included, ends none. | |
+| RN-ACC-048 | In the open edition a person signs in only through the social providers the installation declares, Google, Microsoft or both, and no account is created with a password, the platform administrator's excepted; the project's own staging also accepts the e-mail and password of the accounts its functional suite creates. A Microsoft work or school account is refused, and so is a Microsoft account with no e-mail, saying why. | |
+| RN-ACC-049 | In the open edition an identity is linked to the account of its address, as RN-ACC-039 says, only when its provider vouches for the address: Google when it asserts the address verified, Microsoft for every personal account; the same address through both providers is one account, the platform administrator's account is never linked, and an account loses its password once an identity is linked to it. A person with no account gets one with no subscription. | |
 
 ### Knowledge
 

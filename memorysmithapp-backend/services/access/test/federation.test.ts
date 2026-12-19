@@ -25,6 +25,7 @@ import { RecordingEventPublisher } from './recording-publisher.js';
 class Pool implements FederatedAccounts {
   readonly accounts = new Map<string, PoolAccount>();
   readonly links: Array<{ username: string; provider: string; id: string }> = [];
+  readonly retired: string[] = [];
   private next = 0;
 
   add(
@@ -32,6 +33,7 @@ class Pool implements FederatedAccounts {
     name: string | null = null,
     linkedProviders: string[] = [],
     emailVerified = true,
+    platformAdministrator = false,
   ): PoolAccount {
     const userId = UserId.create(`user-${++this.next}`);
     if (!userId.ok) throw new Error('A user id of the test was refused');
@@ -41,6 +43,7 @@ class Pool implements FederatedAccounts {
       name,
       linkedProviders,
       emailVerified,
+      platformAdministrator,
     };
     this.accounts.set(email, account);
     return account;
@@ -60,6 +63,10 @@ class Pool implements FederatedAccounts {
 
   async setName(account: PoolAccount, name: string): Promise<void> {
     this.accounts.set(account.username, { ...account, name });
+  }
+
+  async retirePassword(account: PoolAccount): Promise<void> {
+    this.retired.push(account.username);
   }
 }
 
@@ -223,6 +230,106 @@ describe('what a person with no account finds (RN-ACC-040, RN-SUB-026)', () => {
 
     expect(once.ok && again.ok && again.value.userId.equals(once.value.userId)).toBe(true);
     expect(db.subscriptions.size).toBe(1);
+  });
+});
+
+describe('the social providers of the open edition (#705)', () => {
+  const google = { ...first, provider: 'Google', providerUserId: '1098765432101234567890' };
+  const microsoft = {
+    ...first,
+    provider: 'Microsoft',
+    providerUserId: '00000000-0000-0000-a1b2-c3d4e5f60789',
+    emailVerified: undefined,
+  };
+
+  it('links Google and Microsoft of the same address to the one account (RN-ACC-039)', async () => {
+    const { pool, signIn } = setUp('request', { social: true });
+    const existing = pool.add('ana@acme.example', 'Ana');
+
+    const byGoogle = await signIn.execute(google);
+    pool.accounts.set('ana@acme.example', { ...existing, linkedProviders: ['Google'] });
+    const byMicrosoft = await signIn.execute(microsoft);
+
+    expect(byGoogle.ok && byGoogle.value.userId.equals(existing.userId)).toBe(true);
+    expect(byMicrosoft.ok && byMicrosoft.value.userId.equals(existing.userId)).toBe(true);
+    expect(pool.links.map((link) => link.provider)).toEqual(['Google', 'Microsoft']);
+  });
+
+  it('takes the password away once the identity is linked, and only then', async () => {
+    const { pool, signIn } = setUp('request', { social: true });
+    pool.add('ana@acme.example', 'Ana');
+
+    await signIn.execute(google);
+
+    expect(pool.retired).toEqual(['ana@acme.example']);
+  });
+
+  it('refuses an address Google does not verify, whatever the installation trusts', async () => {
+    const { pool, signIn } = setUp('request', { social: true, requireVerified: false });
+    pool.add('ana@acme.example', 'Ana');
+
+    const refused = await signIn.execute({ ...google, emailVerified: 'false' });
+
+    expect(!refused.ok && refused.error.message).toContain('Google does not assert');
+    expect(pool.links).toEqual([]);
+    expect(pool.retired).toEqual([]);
+  });
+
+  it('takes the address of a Microsoft personal account, which carries no verified claim', async () => {
+    const { pool, signIn } = setUp('request', { social: true, requireVerified: true });
+
+    const made = await signIn.execute(microsoft);
+
+    expect(made.ok && made.value.created).toBe(true);
+    expect(pool.links).toHaveLength(1);
+  });
+
+  it('refuses a Microsoft account with no e-mail, such as one made with a phone number', async () => {
+    const { pool, signIn } = setUp('request', { social: true });
+
+    const refused = await signIn.execute({ ...microsoft, email: undefined });
+
+    expect(!refused.ok && refused.error.message).toContain('sent no address');
+    expect(pool.accounts.size).toBe(0);
+  });
+
+  it('refuses any provider outside the closed list', async () => {
+    const { pool, signIn } = setUp('request', { social: true });
+
+    const refused = await signIn.execute({ ...first, provider: 'Apple' });
+
+    expect(!refused.ok && refused.error.message).toContain('only Google and Microsoft');
+    expect(pool.accounts.size).toBe(0);
+  });
+
+  it('never links an identity to the platform administrator (INV-12)', async () => {
+    const { pool, signIn } = setUp('request', { social: true });
+    pool.add('ana@acme.example', 'Ana', [], true, true);
+
+    const refused = await signIn.execute(google);
+
+    expect(!refused.ok && refused.error.message).toContain('platform administrator');
+    expect(pool.links).toEqual([]);
+    expect(pool.retired).toEqual([]);
+  });
+
+  it("leaves the password of an organization's installation where it is", async () => {
+    const { pool, signIn } = setUp('request');
+    pool.add('ana@acme.example', 'Ana');
+
+    await signIn.execute(first);
+
+    expect(pool.retired).toEqual([]);
+  });
+
+  it('gives a new person an account with no subscription, from which they ask for one', async () => {
+    const { db, signIn } = setUp('request', { social: true });
+
+    const made = await signIn.execute(google);
+
+    expect(made.ok && made.value.created).toBe(true);
+    expect(db.subscriptions.size).toBe(0);
+    expect(db.links.size).toBe(0);
   });
 });
 

@@ -11,6 +11,15 @@ issues each entry cites.
 
 ## [Unreleased]
 
+### Added
+
+- **You sign in to memorysmith.app with Google or Microsoft.** The sign-in page shows one button for each, and connecting an assistant (Claude, ChatGPT, Gemini, Muse) lands on the same page. There is no e-mail and password, no sign-up and no forgotten password. A Microsoft account has to be a personal one: a work or school account is refused, and so is a Microsoft account made with a phone number, which carries no e-mail. Google and Microsoft with the same address reach the same account. If you already had an account, signing in with the provider of its address keeps your notebooks, shares and connected assistants as they were, and your old password stops working. A person with no account gets one with no subscription. The platform administrator keeps its password and works from `tools` (#705).
+- **An installation can be of the open edition.** With `EDITION=open` it signs in only through Google and/or Microsoft, named in `SOCIAL_PROVIDERS` with a client it registers at each (`GOOGLE_CLIENT_ID`, `MICROSOFT_CLIENT_ID`, and their secrets `GOOGLE_CLIENT_SECRET` and `MICROSOFT_CLIENT_SECRET`, which `deliver` keeps in Secrets Manager). A delivery is refused, saying why, if it declares no provider, one outside the list, or an organization's provider with the open edition. An installation that sets nothing stays as it was (#705).
+
+### Changed
+
+- **Production can no longer sign anybody in with a password through the interface or a connector.** Only the project's staging accepts the e-mail and password of the accounts its functional suite creates. A test of the infrastructure fails if production admits a password, and the release fails, before it is tagged, if production's pool admits one after delivering. An identity of Google is linked to an account only when Google asserts its address verified, and Microsoft is trusted only for personal accounts, so no administrator of a work tenant can claim somebody's address (#705).
+
 ## [0.30.0] - 2026-12-17
 
 ### Added

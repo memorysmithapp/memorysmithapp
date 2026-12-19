@@ -14,7 +14,7 @@ import {
   GITHUB_ISSUER,
   GithubDeliveryStack,
 } from '../stacks/github-delivery.stack.js';
-import { testApp } from './stacks.js';
+import { SOCIAL_CLIENTS, testApp } from './stacks.js';
 
 const ENVIRONMENTS = {
   production: {
@@ -22,6 +22,7 @@ const ENVIRONMENTS = {
     region: 'us-east-1',
     hostedZoneName: 'memorysmith.app',
     hostedZoneId: 'ZPRODUCTION',
+    socialProviders: SOCIAL_CLIENTS,
     delegations: [],
   },
   staging: {
@@ -29,6 +30,7 @@ const ENVIRONMENTS = {
     region: 'us-east-1',
     hostedZoneName: 'stg.memorysmith.app',
     hostedZoneId: 'ZSTAGING',
+    socialProviders: SOCIAL_CLIENTS,
     delegations: [],
   },
 };
@@ -139,11 +141,16 @@ describe('what a role may do', () => {
     }
   });
 
-  it('lets production deliver, start its reprojection and invoke the deletion of old versions, and nothing more: no table, bucket or pool', () => {
+  it('lets production deliver, start its reprojection, invoke the deletion of old versions and read the clients of its pool, and nothing more: no table, bucket or account', () => {
     const actions = actionsOf(policiesOf(synth(), 'ProductionRole'));
     expect([...new Set(actions)].sort()).toEqual([
       'cloudformation:DescribeStacks',
+      'cognito-idp:DescribeUserPoolClient',
       'lambda:InvokeFunction',
+      'secretsmanager:CreateSecret',
+      'secretsmanager:GetSecretValue',
+      'secretsmanager:PutSecretValue',
+      'secretsmanager:TagResource',
       'ses:GetEmailIdentity',
       'states:DescribeExecution',
       'states:DescribeMapRun',
@@ -151,6 +158,21 @@ describe('what a role may do', () => {
       'states:StartExecution',
       'sts:AssumeRole',
     ]);
+  });
+
+  it('writes only the client secrets of Google and Microsoft of its own environment (#705)', () => {
+    for (const [prefix, own, other] of [
+      ['ProductionRole', 'production', 'staging'],
+      ['StagingRole', 'staging', 'production'],
+    ] as const) {
+      const statements = policiesOf(synth(), prefix).filter((statement) =>
+        actionsOf([statement]).some((action) => action.startsWith('secretsmanager:')),
+      );
+      expect(statements).toHaveLength(1);
+      const reach = JSON.stringify(statements[0]?.Resource);
+      expect(reach).toContain(`secret:memorysmith-*-client-secret-${own}-*`);
+      expect(reach).not.toContain(other);
+    }
   });
 
   it('reads the stacks of its own environment, for the version they serve (#668)', () => {

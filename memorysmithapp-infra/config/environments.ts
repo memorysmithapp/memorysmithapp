@@ -26,6 +26,7 @@ import {
   budgetOf,
   choiceOf,
   installationEnvironmentOf,
+  socialProvidersOf,
   type ContextReader,
   type Delegation,
   type EnvironmentConfig,
@@ -35,7 +36,10 @@ import {
 
 export {
   GITHUB_ISSUER,
+  MICROSOFT_CONSUMERS_ISSUER,
   physicalName,
+  socialProviderSecretName,
+  suitePasswordsAdmitted,
   stackId,
   trustOf,
   type DefaultHosts,
@@ -43,6 +47,8 @@ export {
   type EnvironmentConfig,
   type EnvironmentName,
   type RepositoryHost,
+  type SocialProviderName,
+  type SocialProviders,
 } from '../installation/index.js';
 
 export const ENVIRONMENT_NAMES: readonly EnvironmentName[] = ['production', 'staging'];
@@ -145,6 +151,26 @@ export function environmentOf(
     );
   }
   const budget = budgetOf(requested as EnvironmentName, alarmEmail);
+  // memorysmith.app is of the open edition (#705): its clients of Google and
+  // Microsoft are named here, since a client id is no secret; their secrets
+  // travel from the GitHub environment through `deliver`.
+  const declaredSocial = raw['socialProviders'];
+  if (
+    typeof declaredSocial !== 'object' ||
+    declaredSocial === null ||
+    Array.isArray(declaredSocial)
+  ) {
+    throw new Error(
+      `The ${requested} environment in cdk.json has no "socialProviders": memorysmith.app signs in with Google and Microsoft, each named by its client id.`,
+    );
+  }
+  const clientIds = declaredSocial as Record<string, unknown>;
+  const socialProviders = socialProvidersOf(
+    node,
+    Object.keys(clientIds),
+    (provider) => String(clientIds[provider] ?? ''),
+    `The ${requested} environment in cdk.json`,
+  );
   const repository =
     typeof node.tryGetContext('repository') === 'string'
       ? String(node.tryGetContext('repository'))
@@ -173,5 +199,6 @@ export function environmentOf(
     community: projectCommunityOf(node, requested),
     ...(notified ? { alarmEmail } : {}),
     ...(budget ? { budget } : {}),
+    socialProviders,
   };
 }

@@ -1,6 +1,7 @@
 /**
  * The pre sign-up trigger of the user pool, on an installation that declares
- * the organization's identity provider (#395, ADR-026).
+ * the organization's identity provider (#395, ADR-026), or the social
+ * providers of the open edition (#705).
  *
  * Cognito calls it once per identity of the provider, on its first sign-in,
  * before it would create a second account for it. It links that identity to
@@ -60,6 +61,8 @@ function federatedSignIn(userPoolId: string): FederatedSignIn {
       firstSignIn,
       emailClaim: process.env['EMAIL_CLAIM'] ?? 'email',
       requireVerified: process.env['REQUIRE_VERIFIED'] === 'true',
+      // The open edition (#705): Google and Microsoft, each under its own rule.
+      social: process.env['SOCIAL'] === 'on',
       quota: quota.ok ? quota.value : StorageQuota.DEFAULT,
     },
   );

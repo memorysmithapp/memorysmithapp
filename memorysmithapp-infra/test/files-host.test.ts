@@ -14,7 +14,7 @@ import { DataStack } from '../stacks/data.stack.js';
 import { IdentityStack } from '../stacks/identity.stack.js';
 import { NetworkStack } from '../stacks/network.stack.js';
 import { ApiStack } from '../stacks/api.stack.js';
-import { testApp } from './stacks.js';
+import { SOCIAL_CLIENTS, testApp } from './stacks.js';
 
 const ENVIRONMENTS = {
   staging: {
@@ -22,6 +22,7 @@ const ENVIRONMENTS = {
     region: 'us-east-1',
     hostedZoneName: 'stg.memorysmith.app',
     hostedZoneId: 'ZSTAGING',
+    socialProviders: SOCIAL_CLIENTS,
     delegations: [],
   },
 };
