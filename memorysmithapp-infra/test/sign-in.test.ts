@@ -65,7 +65,11 @@ describe('memorysmith.app in production', () => {
     template.hasResourceProperties('AWS::Cognito::UserPoolIdentityProvider', {
       ProviderName: 'Google',
       ProviderType: 'Google',
-      AttributeMapping: Match.objectLike({ email: 'email', email_verified: 'email_verified' }),
+      AttributeMapping: Match.objectLike({
+        email: 'email',
+        email_verified: 'email_verified',
+        picture: 'picture',
+      }),
     });
   });
 

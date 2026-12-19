@@ -758,6 +758,9 @@ export class IdentityStack extends Stack {
             emailVerified: cognito.ProviderAttribute.GOOGLE_EMAIL_VERIFIED,
             // The provider's name lands in given_name, as for an organization's.
             givenName: cognito.ProviderAttribute.GOOGLE_NAME,
+            // The address of the photo, which the trigger that issues the
+            // token fetches as the person's face (RN-ACC-046).
+            profilePicture: cognito.ProviderAttribute.GOOGLE_PICTURE,
           },
         }),
       );
@@ -797,7 +800,8 @@ export class IdentityStack extends Stack {
       REQUIRE_VERIFIED: 'true',
       SOCIAL: 'on',
     });
-    // The face of a person of a provider, initials until the provider gives one (RN-ACC-046).
+    // The face of a person of a provider: Google's photo, the initials for
+    // Microsoft, whose personal accounts carry no picture (RN-ACC-046).
     preTokenGeneration.addEnvironment('FACES', 'on');
     props.accessTable.grantReadWriteData(preTokenGeneration);
 

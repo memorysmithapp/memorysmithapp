@@ -63,8 +63,20 @@ async function challengeFor(verifier: string): Promise<string> {
   return base64Url(new Uint8Array(digest));
 }
 
-/** Sends the browser to the hosted UI, remembering the PKCE verifier. */
-export async function beginSignIn(config: AuthConfig): Promise<void> {
+/**
+ * Sends the browser to the hosted UI, remembering the PKCE verifier.
+ *
+ * `chooseAccount` asks the provider the person picks to let them choose the
+ * account, `prompt=select_account`, which the pool forwards to Google and
+ * Microsoft (#705). It is sent when the person signed out or asked to sign in
+ * again, never on a first arrival: a provider that remembers an account
+ * otherwise signs the same one straight back in, and nothing on the way lets
+ * the person take another.
+ */
+export async function beginSignIn(
+  config: AuthConfig,
+  options: { readonly chooseAccount?: boolean } = {},
+): Promise<void> {
   const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
   sessionStorage.setItem(VERIFIER_KEY, verifier);
 
@@ -77,6 +89,7 @@ export async function beginSignIn(config: AuthConfig): Promise<void> {
   url.searchParams.set('code_challenge_method', 'S256');
   url.searchParams.set('lang', config.lang);
   if (config.identityProvider) url.searchParams.set('identity_provider', config.identityProvider);
+  if (options.chooseAccount) url.searchParams.set('prompt', 'select_account');
   window.location.assign(url.toString());
 }
 

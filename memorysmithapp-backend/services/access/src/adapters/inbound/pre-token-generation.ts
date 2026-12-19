@@ -39,11 +39,12 @@ import { DynamoDBDocumentClient, GetCommand, QueryCommand } from '@aws-sdk/lib-d
 import { bytesSupport, PICTURE_MIME_TYPES } from '@memorysmithapp/contracts';
 import { SubscriptionContext } from '@memorysmithapp/kernel';
 import { refusesRefresh } from '../../application/directory-status.js';
-import { RefreshFederatedFace } from '../../application/federated-face.js';
+import { RefreshFederatedFace, type DirectoryPictures } from '../../application/federated-face.js';
 import { Email } from '../../domain/values.js';
 import { DynamoAvatarRepository } from '../outbound/dynamodb/DynamoAccess.js';
 import { GraphDirectoryPictures, type GraphApp } from '../outbound/graph/GraphDirectoryPictures.js';
 import { GraphDirectoryStatus } from '../outbound/graph/GraphDirectoryStatus.js';
+import { GooglePicture, googlePictureUrl } from '../outbound/google/GooglePicture.js';
 
 interface TriggerEvent {
   triggerSource?: string;
@@ -163,9 +164,16 @@ function graphApp(): GraphApp | null {
   };
 }
 
-function directory(): GraphDirectoryPictures | null {
+/**
+ * Where the face of a federated person comes from: the organization's Entra
+ * ID when the installation names its tenant, the photo of a Google account
+ * otherwise (#705), or nowhere, which gives the initials.
+ */
+function directory(attributes: Record<string, string>): DirectoryPictures | null {
   const app = graphApp();
-  return app ? new GraphDirectoryPictures(app) : null;
+  if (app) return new GraphDirectoryPictures(app);
+  const google = googlePictureUrl(attributes['picture']);
+  return google ? new GooglePicture(google) : null;
 }
 
 /**
@@ -211,7 +219,7 @@ async function refreshFace(
   try {
     await new RefreshFederatedFace(
       new DynamoAvatarRepository(context.value, db, tableName),
-      directory(),
+      directory(attributes),
       { accepted: PICTURE_MIME_TYPES, supports: bytesSupport },
     ).execute({ person: context.value.userId, email: email.value });
   } catch {

@@ -157,6 +157,21 @@ describe("an account held through the organization's provider (#395)", () => {
   });
 });
 
+describe('choosing the account at Google or Microsoft (#705)', () => {
+  it('asks the provider to let the person choose only when told to', async () => {
+    vi.stubGlobal('sessionStorage', memoryStorage());
+    const assign = vi.fn();
+    vi.stubGlobal('window', { location: { assign } });
+
+    await beginSignIn(config, { chooseAccount: true });
+    await beginSignIn(config);
+
+    const [chosen, first] = assign.mock.calls.map(([url]) => new URL(String(url)));
+    expect(chosen?.searchParams.get('prompt')).toBe('select_account');
+    expect(first?.searchParams.has('prompt')).toBe(false);
+  });
+});
+
 describe('a refusal of the first federated sign-in (#395)', () => {
   it('reads the message, without the wrapping of Cognito', () => {
     expect(
