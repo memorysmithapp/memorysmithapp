@@ -23,7 +23,13 @@ import { basename } from 'node:path';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import { Authorship, SubscriptionContext, UserId } from '@memorysmithapp/kernel';
+import {
+  Authorship,
+  FREE_SUBSCRIPTION_ID,
+  PLATFORM_USER_ID,
+  SubscriptionContext,
+  UserId,
+} from '@memorysmithapp/kernel';
 import { freshUploadKey, ImportNotebook } from '@memorysmithapp/svc-portability/application/import';
 import { S3UploadStore, UPLOAD_LIFECYCLE_TAG } from '@memorysmithapp/svc-portability/adapters/s3';
 import {
@@ -35,11 +41,6 @@ import { DynamoAuditTrail } from '@memorysmithapp/svc-audit/adapters/trail';
 import { parseNotebookDocument, type Infrastructure } from './composition-root.js';
 import { notebookWriterFor } from './importer.js';
 import { ImportedTrailWriter } from './trail-writer.js';
-
-/** The free subscription, fixed in every installation (`@memorysmithapp/contracts`). */
-const FREE_SUBSCRIPTION_ID = '0000000000000000000000FREE';
-/** Who holds it and writes in it: the platform, never a person. */
-const PLATFORM_USER_ID = 'platform';
 
 function required(name: string): string {
   const value = process.env[name];

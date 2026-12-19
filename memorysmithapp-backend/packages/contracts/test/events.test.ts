@@ -194,6 +194,10 @@ describe('API DTOs', () => {
       // Somebody who has never been shown what the product is, which is every
       // brand new account: the interface opens the welcome surface once.
       welcomeSeen: false,
+      // An installation of the open edition, whose free subscription still has
+      // room: the interface says how to ask for one, not that places ran out.
+      edition: 'open',
+      freePlacesTaken: false,
     });
     expect(session.activeSubscription).toBeNull();
     expect(session.role).toBe('NONE');

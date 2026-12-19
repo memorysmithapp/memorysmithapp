@@ -255,6 +255,8 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
       role: view.value.role,
       usedBytes: view.value.usedBytes,
       welcomeSeen: view.value.welcomeSeen,
+      edition: view.value.edition,
+      freePlacesTaken: view.value.freePlacesTaken,
     };
     // Parsed, not cast. A cast would let the shape drift from the declared
     // contract in silence, which is exactly how this response came to send

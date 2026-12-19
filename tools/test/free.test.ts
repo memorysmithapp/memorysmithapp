@@ -26,7 +26,7 @@ const daysAgo = (days: number): Date => new Date(NOW.getTime() - days * 24 * 60 
 describe('the free subscription', () => {
   it('has the identifier the product gives it, repeated because a tool imports no product', () => {
     expect(FREE_SUBSCRIPTION_ID).toBe('0000000000000000000000FREE');
-    expect(readText('memorysmithapp-backend/apps/core-monolith/src/import-free.ts')).toContain(
+    expect(readText('memorysmithapp-backend/packages/kernel/src/free.ts')).toContain(
       `'${FREE_SUBSCRIPTION_ID}'`,
     );
   });
