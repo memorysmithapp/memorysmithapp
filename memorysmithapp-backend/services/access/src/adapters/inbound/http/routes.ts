@@ -425,6 +425,7 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
         clientId: connection.agent.clientId,
         connectedAt: connection.connectedAt.toISOString(),
         lastUsedAt: connection.lastUsedAt.toISOString(),
+        unexpectedAddresses: connection.unexpectedAddresses,
       })),
     });
   });
@@ -1052,6 +1053,7 @@ export function createConnectorBindingRoutes(deps: ConnectorBindingDependencies)
           tokenExpiresAt: expiresAt.value,
           agent: agent.value,
           refreshTokenHash: binding.refreshTokenHash,
+          unexpectedAddresses: binding.unexpectedAddresses ?? null,
         }),
         204,
       );

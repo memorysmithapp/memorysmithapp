@@ -1169,6 +1169,7 @@
         "clientId": "Client ID",
         "prompt": "Quero conectar o MemorySmith ao Muse via MCP.\n\nO servidor MCP é remoto, em {{endpoint}}"
       },
+      "known": "O MemorySmith conhece o {{name}}. Ao permitir, a página do conector o confirma em verde se ele estiver publicado em <b>{{publishedAt}}</b> e enviar o acesso para <b>{{sentTo}}</b>. Qualquer outro endereço recebe um alerta laranja, e o Permitir espera você digitar uma palavra.",
       "sameAccount": "Seja qual for a ferramenta, entre com a mesma conta com que você está lendo isto: o assistente alcança exatamente os cadernos que você alcança, com exatamente as suas permissões, e cada mudança que ele faz fica registrada no seu nome."
     },
     "agent": {
@@ -2086,6 +2087,7 @@
     "failed": "Não foi possível ler ou alterar os assistentes. Tente de novo.",
     "connectedAt": "Conectado em {{date}}",
     "lastUsedAt": "usado por último em {{date}}",
+    "unexpected": "Permitido em endereços que não correspondem a nenhum assistente que o MemorySmith conhece: publicado em {{publishedAt}}, acesso enviado para {{sentTo}}.",
     "disconnect": "Desconectar",
     "keep": "Manter",
     "confirmTitle": "Desconectar {{name}}?",

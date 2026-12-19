@@ -321,12 +321,25 @@ export const changeSubscriptionPlanRequestSchema = z.object({
  */
 const tokenHashSchema = z.string().regex(/^[a-f0-9]{64}$/);
 
+/**
+ * The addresses a connection was allowed at when they matched no assistant
+ * MemorySmith knows (#708, RN-AGT-090), as the consent page showed them: the
+ * host the client is published at and the one its access is sent to, each
+ * with its scheme whenever it is not https.
+ */
+export const unexpectedAddressesSchema = z.object({
+  publishedAt: z.string().min(1).max(300),
+  sentTo: z.string().min(1).max(300),
+});
+
 export const connectorBindingRequestSchema = z.discriminatedUnion('grant', [
   z.object({
     grant: z.literal('authorization_code'),
     accessToken: z.string().min(1),
     connector: agentIdentitySchema,
     refreshTokenHash: tokenHashSchema.nullable(),
+    /** Present when the person allowed the connector at addresses no known assistant has. */
+    unexpectedAddresses: unexpectedAddressesSchema.nullable().optional(),
   }),
   z.object({
     grant: z.literal('refresh_token'),
@@ -354,6 +367,12 @@ export const connectionSchema = z.object({
   connectedAt: z.string(),
   /** The last time it renewed its access, which it does about every hour it is used. */
   lastUsedAt: z.string(),
+  /**
+   * The addresses it was allowed at, when they matched no assistant
+   * MemorySmith knows (#708); null when they did, or when it connected before
+   * the list existed.
+   */
+  unexpectedAddresses: unexpectedAddressesSchema.nullable(),
 });
 
 export const connectionListSchema = z.object({ connections: z.array(connectionSchema) });
@@ -498,6 +517,7 @@ export type ConnectorBindingRequest = z.infer<typeof connectorBindingRequestSche
 export type ConnectorDto = z.infer<typeof connectorSchema>;
 export type ConnectionDto = z.infer<typeof connectionSchema>;
 export type ConnectionListDto = z.infer<typeof connectionListSchema>;
+export type UnexpectedAddressesDto = z.infer<typeof unexpectedAddressesSchema>;
 export type UsageShareDto = z.infer<typeof usageShareSchema>;
 export type SubscriptionUsageDto = z.infer<typeof subscriptionUsageSchema>;
 export type ShareProfileDto = z.infer<typeof shareProfileSchema>;

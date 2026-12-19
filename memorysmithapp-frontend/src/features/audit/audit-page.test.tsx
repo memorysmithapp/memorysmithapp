@@ -328,7 +328,7 @@ describe('the Audit page', () => {
     expect(lines[1]).toContain('Assistant disconnected');
   });
 
-  it('lists the connected assistants and disconnects one after asking (#695)', async () => {
+  it('lists the connected assistants, says which was allowed at unexpected addresses, and disconnects one after asking (#695, #708)', async () => {
     api.connections.mockReset().mockResolvedValue([
       {
         connectionId: 'C1',
@@ -336,6 +336,15 @@ describe('the Audit page', () => {
         clientId: 'https://claude.ai/oauth/mcp-oauth-client-metadata',
         connectedAt: '2026-12-01T10:00:00.000Z',
         lastUsedAt: '2026-12-16T09:00:00.000Z',
+        unexpectedAddresses: null,
+      },
+      {
+        connectionId: 'C2',
+        clientName: 'Helper',
+        clientId: 'https://agent.example/client.json',
+        connectedAt: '2026-12-02T10:00:00.000Z',
+        lastUsedAt: '2026-12-16T08:00:00.000Z',
+        unexpectedAddresses: { publishedAt: 'agent.example', sentTo: 'http://127.0.0.1:8787' },
       },
     ]);
     api.disconnect.mockReset().mockResolvedValue(undefined);
@@ -351,6 +360,12 @@ describe('the Audit page', () => {
     }
     const item = document.querySelector('.connections-item');
     expect(item?.textContent).toContain('Claude');
+    // The one allowed at addresses no known assistant has says so, and which (#708).
+    expect(item?.querySelector('.connections-unexpected')).toBeNull();
+    const unexpected = document.querySelectorAll('.connections-item')[1];
+    expect(unexpected?.querySelector('.connections-unexpected')?.textContent).toBe(
+      'Allowed at addresses that match no assistant MemorySmith knows: published at agent.example, access sent to http://127.0.0.1:8787.',
+    );
     const ask = [...(item?.querySelectorAll('button') ?? [])].find(
       (button) => button.textContent === 'Disconnect',
     );

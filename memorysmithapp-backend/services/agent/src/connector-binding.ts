@@ -22,6 +22,8 @@ export interface ConnectorBinder {
     accessToken: string;
     connector: { clientId: string; clientName: string };
     refreshToken: string | null;
+    /** Where the person allowed it, when no known assistant is there (RN-AGT-090). */
+    unexpectedAddresses?: { publishedAt: string; sentTo: string } | undefined;
   }): Promise<void>;
   /** A token was renewed by a refresh token, which already names its connector. */
   rebind(input: {
@@ -75,6 +77,7 @@ export class HttpConnectorBinder implements ConnectorBinder {
       accessToken: input.accessToken,
       connector: input.connector,
       refreshTokenHash: input.refreshToken ? refreshTokenHash(input.refreshToken) : null,
+      ...(input.unexpectedAddresses ? { unexpectedAddresses: input.unexpectedAddresses } : {}),
     });
   }
 

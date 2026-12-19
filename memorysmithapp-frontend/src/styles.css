@@ -9686,6 +9686,16 @@ button.attachment-thumb:focus-visible {
   gap: 2px;
   min-width: 0;
 }
+/* A connection allowed at addresses no known assistant has (#708): the
+   orange of the alert the consent page showed, as a mark beside the words. */
+.connections-unexpected {
+  margin-top: 4px;
+  padding-left: 8px;
+  border-left: 3px solid var(--signal);
+  font-size: var(--text-xs);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
 .audit-filters {
   display: grid;
   gap: 12px;

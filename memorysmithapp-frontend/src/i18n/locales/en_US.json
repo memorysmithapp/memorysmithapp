@@ -1166,6 +1166,7 @@
         "clientId": "Client ID",
         "prompt": "I want to connect MemorySmith to Muse through MCP.\n\nThe MCP server is remote, at {{endpoint}}"
       },
+      "known": "MemorySmith knows {{name}}. When you allow it, the connector's page confirms it in green if it is published at <b>{{publishedAt}}</b> and sends its access to <b>{{sentTo}}</b>. Any other address gets an orange alert, and Allow waits for you to type a word.",
       "sameAccount": "Whichever tool you use, sign in with the same account you are reading this with: the assistant reaches exactly the notebooks you reach, with exactly your permissions, and every change it makes is recorded under your name."
     },
     "agent": {
@@ -2083,6 +2084,7 @@
     "failed": "The assistants could not be read or changed. Try again.",
     "connectedAt": "Connected {{date}}",
     "lastUsedAt": "last used {{date}}",
+    "unexpected": "Allowed at addresses that match no assistant MemorySmith knows: published at {{publishedAt}}, access sent to {{sentTo}}.",
     "disconnect": "Disconnect",
     "keep": "Keep it",
     "confirmTitle": "Disconnect {{name}}?",

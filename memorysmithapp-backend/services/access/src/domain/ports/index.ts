@@ -179,6 +179,18 @@ export interface Connection {
   readonly connectedAt: Instant;
   readonly lastUsedAt: Instant;
   readonly revokedAt: Instant | null;
+  /**
+   * The addresses the person allowed it at, when they matched no assistant
+   * MemorySmith knows (#708, RN-AGT-090); null when they did, or when it
+   * connected before the list existed.
+   */
+  readonly unexpectedAddresses: UnexpectedAddresses | null;
+}
+
+/** The host a client is published at and the one its access is sent to, as the consent page showed them. */
+export interface UnexpectedAddresses {
+  readonly publishedAt: string;
+  readonly sentTo: string;
 }
 
 /** The attempts a revoked connection made in one hour, refused (#695). */

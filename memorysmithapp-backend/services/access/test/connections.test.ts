@@ -84,9 +84,44 @@ describe('a connection', () => {
     const bindings = repository();
     const id = await connected(bindings);
     const [connection] = await new ListConnections(bindings).execute(owner);
-    expect(connection).toMatchObject({ connectionId: id, revokedAt: null });
+    expect(connection).toMatchObject({
+      connectionId: id,
+      revokedAt: null,
+      unexpectedAddresses: null,
+    });
     expect(connection?.agent.clientName).toBe('Claude');
     expect(await new ListConnections(bindings).execute(somebody)).toEqual([]);
+  });
+
+  it('keeps the addresses it was allowed at when no known assistant has them (RN-AGT-090)', async () => {
+    const bindings = repository();
+    const agent = unwrap(AgentIdentity.create('https://agent.example/client.json', 'Helper'));
+    unwrap(
+      await new BindConnector(bindings).execute({
+        user: owner,
+        tokenId: 'jti-1',
+        tokenExpiresAt: EXPIRES,
+        agent,
+        refreshTokenHash: REFRESH,
+        unexpectedAddresses: { publishedAt: 'agent.example', sentTo: 'http://127.0.0.1:8787' },
+        now: NOW,
+      }),
+    );
+    unwrap(
+      await new RebindConnector(bindings).execute({
+        user: owner,
+        tokenId: 'jti-2',
+        tokenExpiresAt: EXPIRES,
+        refreshTokenHash: REFRESH,
+        rotatedRefreshTokenHash: null,
+        now: LATER,
+      }),
+    );
+    const [connection] = await new ListConnections(bindings).execute(owner);
+    expect(connection?.unexpectedAddresses).toEqual({
+      publishedAt: 'agent.example',
+      sentTo: 'http://127.0.0.1:8787',
+    });
   });
 
   it('is renewed under the same identifier, and says when it was last used', async () => {

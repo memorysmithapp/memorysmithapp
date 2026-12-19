@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { KNOWN_ASSISTANTS } from '@memorysmithapp/contracts';
+import { LOCKUP_SVG } from '../src/consent-brand.js';
 import {
+  AGREEMENT_WORDS,
   ARMING_DELAY_MS,
   consentLocaleOf,
   escapeHtml,
+  isAgreement,
   renderConsentPage,
   shownAddress,
 } from '../src/consent.js';
@@ -44,12 +49,14 @@ describe('what the page shows of a client', () => {
 });
 
 describe('Allow, while it waits for the person (#687)', () => {
-  const page = (locale: 'en_US' | 'pt_BR') =>
+  const claude = KNOWN_ASSISTANTS.find((assistant) => assistant.key === 'claude') ?? null;
+  const page = (locale: 'en_US' | 'pt_BR', known = claude) =>
     renderConsentPage({
       locale,
-      clientId: 'https://client.example/meta.json',
-      clientName: 'Client',
-      redirectUri: 'https://client.example/callback',
+      clientId: 'https://claude.ai/oauth/mcp-oauth-client-metadata',
+      clientName: 'Claude',
+      redirectUri: 'https://claude.ai/api/mcp/auth_callback',
+      known,
       state: 'state',
       consent: 'consent',
       nonce: 'n0nce',
@@ -63,6 +70,17 @@ describe('Allow, while it waits for the person (#687)', () => {
     expect(page('pt_BR')).toContain('O Permitir é liberado um instante depois');
   });
 
+  it('waits for the word too when the client is none MemorySmith knows (RN-AGT-090)', () => {
+    const unknown = page('en_US', null);
+    expect(unknown).toContain('Type <strong class="word">AGREE</strong> in the field above');
+    const script = unknown.split('<script nonce="n0nce">')[1] ?? '';
+    expect(script).toContain('["AGREE","CONCORDO"]');
+    expect(script).toContain("addEventListener('input',sync)");
+    expect(page('pt_BR', null)).toContain(
+      'Digite <strong class="word">CONCORDO</strong> no campo acima',
+    );
+  });
+
   it('answers a click that fell on it too early, in the language of the page', () => {
     expect(page('en_US')).toContain('click it again');
     expect(page('pt_BR')).toContain('clique de novo');
@@ -73,5 +91,27 @@ describe('Allow, while it waits for the person (#687)', () => {
     expect(script).toContain(`},${ARMING_DELAY_MS})`);
     expect(script).toContain('document.hasFocus()');
     expect(script).not.toMatch(/addEventListener\('(focus|pageshow)'/);
+  });
+});
+
+describe('the word that allows a client MemorySmith does not know (RN-AGT-090)', () => {
+  it('is AGREE or CONCORDO, in either language, its case and the spaces around it ignored', () => {
+    expect(AGREEMENT_WORDS).toEqual({ en_US: 'AGREE', pt_BR: 'CONCORDO' });
+    for (const typed of ['AGREE', 'agree', ' Agree ', 'concordo', 'CONCORDO']) {
+      expect(isAgreement(typed)).toBe(true);
+    }
+    for (const typed of ['', 'agreed', 'concordo!', 'yes', undefined, 42]) {
+      expect(isAgreement(typed)).toBe(false);
+    }
+  });
+});
+
+describe('what the page wears of the sign-in (#708)', () => {
+  it('carries the lockup the managed login shows, byte for byte', () => {
+    const branding = readFileSync(
+      new URL('../../../../memorysmithapp-infra/branding/lockup-light.svg', import.meta.url),
+      'utf8',
+    );
+    expect(LOCKUP_SVG).toBe(branding);
   });
 });

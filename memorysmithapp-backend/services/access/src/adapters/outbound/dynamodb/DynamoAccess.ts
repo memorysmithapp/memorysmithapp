@@ -662,6 +662,12 @@ export class DynamoConnectorBindingRepository implements ConnectorBindingReposit
       connectedAt: connection.connectedAt.toISOString(),
       lastUsedAt: connection.lastUsedAt.toISOString(),
       ...(connection.revokedAt ? { revokedAt: connection.revokedAt.toISOString() } : {}),
+      ...(connection.unexpectedAddresses
+        ? {
+            unexpectedPublishedAt: connection.unexpectedAddresses.publishedAt,
+            unexpectedSentTo: connection.unexpectedAddresses.sentTo,
+          }
+        : {}),
       ttl: (connection.revokedAt
         ? keptUntil(connection.revokedAt)
         : liveUntil(connection.lastUsedAt)
@@ -725,6 +731,11 @@ function connectionOf(item: Item): Connection {
     lastUsedAt: need(Instant.fromISO(String(item['lastUsedAt']))),
     revokedAt:
       typeof item['revokedAt'] === 'string' ? need(Instant.fromISO(item['revokedAt'])) : null,
+    unexpectedAddresses:
+      typeof item['unexpectedPublishedAt'] === 'string' &&
+      typeof item['unexpectedSentTo'] === 'string'
+        ? { publishedAt: item['unexpectedPublishedAt'], sentTo: item['unexpectedSentTo'] }
+        : null,
   };
 }
 

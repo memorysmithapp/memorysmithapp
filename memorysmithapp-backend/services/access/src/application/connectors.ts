@@ -22,7 +22,11 @@ import {
   type UserId,
   ulid,
 } from '@memorysmithapp/kernel';
-import type { Connection, ConnectorBindingRepository } from '../domain/ports/index.js';
+import type {
+  Connection,
+  ConnectorBindingRepository,
+  UnexpectedAddresses,
+} from '../domain/ports/index.js';
 import { ACCESS_LIMITS } from '../domain/values.js';
 
 /** What a session presents: the app client of its token, and the token itself. */
@@ -71,6 +75,8 @@ export class BindConnector {
     tokenExpiresAt: Instant;
     agent: AgentIdentity;
     refreshTokenHash: string | null;
+    /** Where the person allowed it, when no known assistant is there (RN-AGT-090). */
+    unexpectedAddresses?: UnexpectedAddresses | null;
     now?: Instant;
   }): Promise<Result<void, DomainError>> {
     const now = input.now ?? Instant.now();
@@ -90,6 +96,7 @@ export class BindConnector {
       connectedAt: now,
       lastUsedAt: now,
       revokedAt: null,
+      unexpectedAddresses: input.unexpectedAddresses ?? null,
     });
     if (input.refreshTokenHash) {
       await this.bindings.bindRefreshToken(
@@ -151,6 +158,9 @@ export class RebindConnector {
         connectedAt: now,
         lastUsedAt: now,
         revokedAt: null,
+        // A token bound before connections existed was allowed before the
+        // list of known assistants, so nothing is known of its addresses.
+        unexpectedAddresses: null,
       });
     }
 
