@@ -64,10 +64,19 @@ export const BODY_RULES = {
 
 /**
  * Rules of the core rule set a client of the product may trip without meaning
- * harm, which only count: a client of MCP that sends no user agent, and a
- * person searching their notes for `<script>`.
+ * harm, which only count: a client of MCP that sends no user agent, a person
+ * searching their notes for `<script>`, and the authorization of an assistant
+ * that runs on the person's machine, whose `redirect_uri` is a loopback
+ * address such as `http://127.0.0.1:<port>/callback` (RFC 8252), which the two
+ * rules of a URL with an address in the query read as a forgery of a request
+ * to the server, as the first delivery of staging found (#709).
  */
-export const LENIENT_RULES = ['NoUserAgent_HEADER', 'CrossSiteScripting_QUERYARGUMENTS'] as const;
+export const LENIENT_RULES = [
+  'NoUserAgent_HEADER',
+  'CrossSiteScripting_QUERYARGUMENTS',
+  'EC2MetaDataSSRF_QUERYARGUMENTS',
+  'GenericRFI_QUERYARGUMENTS',
+] as const;
 
 /**
  * The value CloudFront adds to every request it forwards to an HTTP API, read
