@@ -157,6 +157,68 @@ export const sessionSchema = z.object({
    * the ceiling of seats of the free subscription refused (#705).
    */
   freePlacesTaken: z.boolean(),
+  /**
+   * Whether the storage this session acts for is a member's storage of the
+   * enterprise subscription (#707): its link says `enterprise`, and the
+   * interface shows the members of the organization to share with.
+   */
+  inEnterprise: z.boolean(),
+});
+
+/**
+ * A member of the enterprise subscription, as every other member sees them
+ * (#707, RN-ACC-046): who they are and their face, never their notebooks,
+ * activity or usage. The name and the picture are the ones the session of
+ * that member shows.
+ */
+export const enterpriseMemberSchema = z.object({
+  userId: userIdSchema,
+  email: z.string().email(),
+  name: z.string().nullable(),
+  /** The picture as a data URL, or null when the member has none of their own. */
+  picture: z.string().nullable(),
+  avatarSource: avatarSourceSchema,
+});
+
+export const enterpriseMemberListSchema = z.object({
+  members: z.array(enterpriseMemberSchema),
+});
+
+/** The enterprise subscription, to the platform administrator (#707). */
+export const platformEnterpriseSchema = z.object({
+  subscriptionId: ulidSchema,
+  status: subscriptionStatusSchema,
+  /** The members who signed in at least once and were not taken away. */
+  members: z.number().int().nonnegative(),
+});
+
+/** One member and their storage, to the platform administrator (#707). */
+export const platformEnterpriseMemberSchema = z.object({
+  userId: userIdSchema,
+  email: z.string(),
+  name: z.string().nullable(),
+  storageId: ulidSchema,
+  /** The status of the member's storage, which their own suspension sets. */
+  status: subscriptionStatusSchema,
+  quota: storageQuotaSchema,
+  joinedAt: instantSchema,
+  removedAt: instantSchema.nullable(),
+});
+
+export const platformEnterpriseMemberListSchema = z.object({
+  members: z.array(platformEnterpriseMemberSchema),
+});
+
+export const migrateEnterpriseRequestSchema = z.object({ apply: z.boolean() });
+
+/**
+ * What the migration of an installation's individual subscriptions does, or
+ * would do with `apply: false` (#707): the storages it links, and the
+ * subscriptions of platform administrators it leaves for them to cancel.
+ */
+export const enterpriseMigrationSchema = z.object({
+  linked: z.array(z.object({ storageId: ulidSchema, ownerEmail: z.string() })),
+  platformAdministrators: z.array(z.object({ subscriptionId: ulidSchema, ownerEmail: z.string() })),
 });
 
 /** Bytes and how many, for one kind of what a subscription stores (#197). */
@@ -494,6 +556,13 @@ export const notificationListSchema = z.object({
 
 export type SubscriptionLinkDto = z.infer<typeof subscriptionLinkSchema>;
 export type SessionDto = z.infer<typeof sessionSchema>;
+export type EnterpriseMemberDto = z.infer<typeof enterpriseMemberSchema>;
+export type EnterpriseMemberListDto = z.infer<typeof enterpriseMemberListSchema>;
+export type PlatformEnterpriseDto = z.infer<typeof platformEnterpriseSchema>;
+export type PlatformEnterpriseMemberDto = z.infer<typeof platformEnterpriseMemberSchema>;
+export type PlatformEnterpriseMemberListDto = z.infer<typeof platformEnterpriseMemberListSchema>;
+export type MigrateEnterpriseRequest = z.infer<typeof migrateEnterpriseRequestSchema>;
+export type EnterpriseMigrationDto = z.infer<typeof enterpriseMigrationSchema>;
 export type MemberDto = z.infer<typeof memberSchema>;
 export type PlatformSubscriptionDto = z.infer<typeof platformSubscriptionSchema>;
 export type SwitchSubscriptionRequest = z.infer<typeof switchSubscriptionRequestSchema>;

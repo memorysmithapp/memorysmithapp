@@ -20,6 +20,7 @@ import {
 import { Subscription } from '../domain/subscription/Subscription.js';
 import { StorageQuota, SubscriptionType } from '../domain/values.js';
 import { isFreeSubscription } from './free.js';
+import type { JoinEnterprise } from './enterprise.js';
 import type {
   PlatformNotices,
   SubscriptionOnboarding,
@@ -34,6 +35,13 @@ export class RequestSubscription {
     private readonly links: UserLinkRepository,
     /** Who is told of a request, on an installation that declares its administrator (#705). */
     private readonly notices: PlatformNotices | null = null,
+    /**
+     * On the enterprise edition, where nobody asks for a subscription (#707):
+     * the account is given a storage of its own in the enterprise subscription
+     * instead. It is how the platform's onboarding of an account lands it as a
+     * member under `SIGN_IN=password`.
+     */
+    private readonly enterprise: JoinEnterprise | null = null,
   ) {}
 
   async execute(input: {
@@ -54,11 +62,27 @@ export class RequestSubscription {
 
     const type = input.type ? SubscriptionType.create(input.type) : ok(SubscriptionType.DEFAULT);
     if (!type.ok) return type;
-    if (!type.value.requestable) {
+    // On the enterprise edition, whatever plan the request names, the account
+    // gets a member's storage (#707): no other subscription is given there.
+    if (!type.value.requestable && !(this.enterprise && type.value.name === 'enterprise')) {
       return err(DomainError.validation('Nobody asks for the free subscription (RN-SUB-027)'));
     }
     const quota = input.quota ? StorageQuota.create(input.quota) : ok(StorageQuota.DEFAULT);
     if (!quota.ok) return quota;
+
+    if (this.enterprise) {
+      // The platform administrator is never a member (INV-12).
+      if (input.profile.isPlatformAdmin) {
+        return err(DomainError.forbidden('The platform administrator holds no storage'));
+      }
+      const joined = await this.enterprise.execute({
+        owner: input.profile.userId,
+        email: input.profile.email.value,
+        quota: quota.value,
+        at: input.by.at,
+      });
+      return joined.ok ? ok({ subscriptionId: joined.value.storageId }) : joined;
+    }
 
     const subscription = Subscription.request({
       id: SubscriptionId.generate(),
@@ -145,6 +169,8 @@ export interface SessionView {
    * taken, and may still ask for a subscription.
    */
   readonly freePlacesTaken: boolean;
+  /** Whether the storage the session acts for belongs to the enterprise subscription (#707). */
+  readonly inEnterprise: boolean;
 }
 
 /** What the session says of the edition and of the free subscription. */
@@ -163,6 +189,8 @@ export class GetSession {
       status: string;
       type: string;
       quota: string;
+      /** Whether it is a member's storage of the enterprise subscription (#707). */
+      inEnterprise?: boolean;
     } | null>,
     /**
      * How much the active subscription is storing. It is a function and not a
@@ -194,9 +222,13 @@ export class GetSession {
   }): Promise<Result<SessionView, DomainError>> {
     const links = await this.links.linksOf(input.profile.userId);
     const described = [];
+    let inEnterprise = false;
     for (const link of links) {
       const metadata = await this.describeLink(link.subscriptionId);
       if (!metadata) continue;
+      if (input.context?.subscriptionId.equals(link.subscriptionId)) {
+        inEnterprise = metadata.inEnterprise === true;
+      }
       const quota = StorageQuota.create(metadata.quota);
       described.push({
         subscriptionId: link.subscriptionId.value,
@@ -241,6 +273,7 @@ export class GetSession {
         this.edition.edition === 'open' &&
         links.length === 0 &&
         (await this.edition.waiting()).includes(input.profile.userId.value),
+      inEnterprise,
     });
   }
 }

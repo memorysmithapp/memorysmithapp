@@ -46,6 +46,7 @@ import {
   DynamoShareRepository,
 } from '@memorysmithapp/svc-access/adapters/dynamodb';
 import { NULL_OUTBOX_SINK } from '@memorysmithapp/svc-access/adapters/items';
+import { DynamoEnterprise } from '@memorysmithapp/svc-access/adapters/enterprise';
 import {
   CachedRequestContext,
   ResolveRequestContext,
@@ -115,6 +116,8 @@ export function buildAccess(infra: Infrastructure, context: SubscriptionContext 
   const links = new DynamoUserLinkRepository(infra.db, infra.accessTable);
   const onboarding = new DynamoOnboarding(infra.db, infra.accessTable, NULL_OUTBOX_SINK);
   const platform = new DynamoPlatformAdmin(infra.db, infra.accessTable, NULL_OUTBOX_SINK);
+  // The enterprise subscription, whose status governs every member's storage (#707).
+  const enterprise = new DynamoEnterprise(infra.db, infra.accessTable, NULL_OUTBOX_SINK);
 
   // Subscription-scoped repositories only exist when there IS a subscription.
   const scoped = context
@@ -133,7 +136,7 @@ export function buildAccess(infra: Infrastructure, context: SubscriptionContext 
       }
     : null;
 
-  return { links, onboarding, platform, scoped };
+  return { links, onboarding, platform, enterprise, scoped };
 }
 
 /**
@@ -377,9 +380,9 @@ export function buildSubscriptionUsage(
   if (!context) return { execute: async () => noSubscription() };
   return new SubscriptionUsageReport({
     resolve: async () => {
-      const { scoped } = buildAccess(infra, context);
+      const { scoped, enterprise } = buildAccess(infra, context);
       if (!scoped) return noSubscription();
-      return new ResolveRequestContext(scoped.subscriptions).execute(context);
+      return new ResolveRequestContext(scoped.subscriptions, enterprise).execute(context);
     },
     knowledge: (ctx) =>
       new ReadStorageUsage({
@@ -430,7 +433,7 @@ export function buildAuthorizer(
   const access = buildAccess(infra, context);
   if (!access.scoped) throw new Error('unreachable: a context was provided');
   return new CachedRequestContext(
-    new ResolveRequestContext(access.scoped.subscriptions),
+    new ResolveRequestContext(access.scoped.subscriptions, access.enterprise),
     ACCESS_LIMITS.authorizerCacheSeconds,
   );
 }
@@ -444,7 +447,25 @@ export function buildConnectorBindings(
   infra: Infrastructure,
   context: SubscriptionContext,
 ): DynamoConnectorBindingRepository {
-  return new DynamoConnectorBindingRepository(context, infra.db, infra.accessTable);
+  return new DynamoConnectorBindingRepository(
+    context,
+    infra.db,
+    infra.accessTable,
+    sessionDaysOf(process.env['SESSION_DAYS']),
+  );
+}
+
+/**
+ * The refresh token validity of the app clients, in days, which the delivery
+ * passes as `SESSION_DAYS` (#707): a connector stays bound to its refresh
+ * token exactly as long. Anything else than a whole number from 1 to 365,
+ * nothing included, is the 30 days of a pool that declares none.
+ */
+export function sessionDaysOf(given: string | undefined): number {
+  const days = Number(given);
+  return Number.isInteger(days) && days >= 1 && days <= 365
+    ? days
+    : ACCESS_LIMITS.connectorRefreshTokenDays;
 }
 
 /** The role the session holds in the subscription, owner above every member. */
@@ -464,7 +485,16 @@ export function buildShares(infra: Infrastructure) {
     shares: new DynamoShareRepository(infra.db, infra.accessTable, NULL_OUTBOX_SINK),
     notebooks: new KnowledgeSharedNotebooks(
       (context) => buildKnowledge(infra, context).notebooks,
-      async (id) => (await platform.findById(id))?.status.name ?? null,
+      // A member's storage grants nothing while its enterprise subscription
+      // grants nothing, and neither does a share of it (#707, RN-SUB-033).
+      async (id) => {
+        const found = await platform.findById(id);
+        if (!found?.enterpriseId) return found?.status.name ?? null;
+        const enterprise = await platform.findById(found.enterpriseId);
+        return enterprise && !enterprise.grantsOperationalAccess
+          ? enterprise.status.name
+          : found.status.name;
+      },
       // Whether a notebook is a model, and its licence (#355, #357).
       (context) => modelLicencesOf(buildModels(infra, context)),
     ),

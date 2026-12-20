@@ -9,6 +9,7 @@
  *   S#{s}          / AVATAR#{userId}       the face of that person in this subscription
  *   S#{s}          / SHARE#{n}#USER#{u}    a notebook of this subscription shared with u
  *   USER#{u}       / SHARED#{n}            the same share, from u's side (exception 1)
+ *   S#ENT          / PERSON#{u}            a member of the enterprise subscription (#707)
  *
  *   GSI2: PLATFORM#{st}   -> REQUESTED#{ts}#{s}                   platform queue
  *
@@ -60,6 +61,7 @@ import {
 } from '../../../domain/values.js';
 import type {
   AvatarRepository,
+  EnterpriseMember,
   MemberAvatar,
   ConnectorBinding,
   ConnectorBindingRepository,
@@ -73,7 +75,7 @@ import type {
   SubscriptionRepository,
   UserLinkRepository,
 } from '../../../domain/ports/index.js';
-import { outboxItemFor, type Item, type OutboxSink } from './items.js';
+import { enterpriseMemberItem, outboxItemFor, type Item, type OutboxSink } from './items.js';
 
 function need<T>(result: { ok: true; value: T } | { ok: false; error: { message: string } }): T {
   if (!result.ok) throw new Error(`Corrupted item in mv-access: ${result.error.message}`);
@@ -95,6 +97,8 @@ export function subscriptionItem(subscription: Subscription): Item {
     reviewedBy: subscription.reviewedBy?.value ?? null,
     reviewedAt: subscription.reviewedAt?.toISOString() ?? null,
     rejectionReason: subscription.rejectionReason?.value ?? null,
+    // A member's storage names the enterprise subscription it belongs to (#707).
+    ...(subscription.enterpriseId ? { enterpriseId: subscription.enterpriseId.value } : {}),
     version: subscription.version + 1,
     // The platform queue reads this and nothing else (exception 2).
     GSI2PK: `PLATFORM#${subscription.status.name}`,
@@ -102,7 +106,7 @@ export function subscriptionItem(subscription: Subscription): Item {
   };
 }
 
-function parseSubscription(item: Item, members: Membership[] = []): Subscription {
+export function parseSubscription(item: Item, members: Membership[] = []): Subscription {
   return Subscription.rehydrate({
     members,
     id: need(SubscriptionId.fromClaim(String(item['subscriptionId']))),
@@ -122,6 +126,9 @@ function parseSubscription(item: Item, members: Membership[] = []): Subscription
       ? need(RejectionReason.create(String(item['rejectionReason'])))
       : null,
     version: Number(item['version'] ?? 0),
+    enterpriseId: item['enterpriseId']
+      ? need(SubscriptionId.fromClaim(String(item['enterpriseId'])))
+      : null,
   });
 }
 
@@ -344,15 +351,22 @@ export class DynamoPlatformAdmin implements PlatformSubscriptionAdmin {
   ) {}
 
   async listByStatus(status: SubscriptionStatus): Promise<PlatformSubscriptionView[]> {
-    const response = await this.db.send(
-      new QueryCommand({
-        TableName: this.tableName,
-        IndexName: 'GSI2',
-        KeyConditionExpression: 'GSI2PK = :pk',
-        ExpressionAttributeValues: { ':pk': `PLATFORM#${status.name}` },
-      }),
-    );
-    return ((response.Items ?? []) as Item[]).map((item) => ({
+    const items: Item[] = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const page = await this.db.send(
+        new QueryCommand({
+          TableName: this.tableName,
+          IndexName: 'GSI2',
+          KeyConditionExpression: 'GSI2PK = :pk',
+          ExpressionAttributeValues: { ':pk': `PLATFORM#${status.name}` },
+          ...(start ? { ExclusiveStartKey: start } : {}),
+        }),
+      );
+      items.push(...((page.Items ?? []) as Item[]));
+      start = page.LastEvaluatedKey;
+    } while (start);
+    return items.map((item) => ({
       subscriptionId: String(item['subscriptionId']),
       ownerEmail: String(item['ownerEmail']),
       status: String(item['status']),
@@ -363,11 +377,26 @@ export class DynamoPlatformAdmin implements PlatformSubscriptionAdmin {
     }));
   }
 
+  /**
+   * The subscription with its members, as the repository of a session reads
+   * it: a save writes the members it holds and deletes the ones it does not,
+   * so an aggregate read without them would take every member away (#707).
+   */
   async findById(id: SubscriptionId): Promise<Subscription | null> {
     const response = await this.db.send(
-      new GetCommand({ TableName: this.tableName, Key: { PK: `S#${id.value}`, SK: 'META' } }),
+      new QueryCommand({
+        TableName: this.tableName,
+        KeyConditionExpression: 'PK = :pk AND SK BETWEEN :from AND :to',
+        ExpressionAttributeValues: { ':pk': `S#${id.value}`, ':from': 'MEMBER#', ':to': 'META' },
+      }),
     );
-    return response.Item ? parseSubscription(response.Item as Item) : null;
+    const items = (response.Items ?? []) as Item[];
+    const meta = items.find((item) => item['SK'] === 'META');
+    if (!meta) return null;
+    return parseSubscription(
+      meta,
+      items.filter((item) => String(item['SK']).startsWith('MEMBER#')).map(parseMember),
+    );
   }
 
   async save(subscription: Subscription): Promise<Result<void, ConcurrencyError>> {
@@ -402,6 +431,7 @@ export class DynamoOnboarding implements SubscriptionOnboarding {
   async create(input: {
     subscription: Subscription;
     link: SubscriptionLink;
+    member?: Omit<EnterpriseMember, 'removedAt'>;
   }): Promise<Result<void, ConcurrencyError>> {
     const events = input.subscription.pullEvents();
     const partition = `S#${input.subscription.id.value}`;
@@ -430,6 +460,19 @@ export class DynamoOnboarding implements SubscriptionOnboarding {
                 },
               },
             },
+            // A member's storage and the member's item under the enterprise
+            // subscription, in the same write: no storage without its member.
+            ...(input.member
+              ? [
+                  {
+                    Put: {
+                      TableName: this.tableName,
+                      Item: enterpriseMemberItem(input.member),
+                      ConditionExpression: 'attribute_not_exists(PK)',
+                    },
+                  },
+                ]
+              : []),
             ...events.map((event) => ({
               Put: { TableName: this.tableName, Item: outboxItemFor(event, partition) },
             })),
@@ -463,6 +506,8 @@ export class DynamoConnectorBindingRepository implements ConnectorBindingReposit
     private readonly sub: SubscriptionContext,
     private readonly db: DynamoDBDocumentClient,
     private readonly tableName: string,
+    /** The refresh token validity of the installation's app clients (`SESSION_DAYS`, #707). */
+    private readonly refreshTokenDays: number = ACCESS_LIMITS.connectorRefreshTokenDays,
   ) {}
 
   private get pk(): string {
@@ -551,7 +596,7 @@ export class DynamoConnectorBindingRepository implements ConnectorBindingReposit
           ExpressionAttributeNames: { '#ttl': 'ttl' },
           ExpressionAttributeValues: {
             ':at': at.toISOString(),
-            ':ttl': liveUntil(at).toEpochSeconds(),
+            ':ttl': liveUntil(at, this.refreshTokenDays).toEpochSeconds(),
           },
         }),
       )
@@ -670,7 +715,7 @@ export class DynamoConnectorBindingRepository implements ConnectorBindingReposit
         : {}),
       ttl: (connection.revokedAt
         ? keptUntil(connection.revokedAt)
-        : liveUntil(connection.lastUsedAt)
+        : liveUntil(connection.lastUsedAt, this.refreshTokenDays)
       ).toEpochSeconds(),
     };
   }
@@ -713,8 +758,8 @@ function connectionKey(userId: string, connectionId: string): string {
 }
 
 /** A live connection is kept as long as the refresh token it renewed last. */
-function liveUntil(lastUsedAt: Instant): Instant {
-  return lastUsedAt.plusDays(ACCESS_LIMITS.connectorRefreshTokenDays);
+function liveUntil(lastUsedAt: Instant, days: number): Instant {
+  return lastUsedAt.plusDays(days);
 }
 
 /** A revoked connection, and its refusals, are kept for the Audit page (RN-AUD-018). */

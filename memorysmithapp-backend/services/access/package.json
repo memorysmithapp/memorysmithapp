@@ -45,7 +45,9 @@
     "./application/free": "./src/application/free.ts",
     "./application/invitations": "./src/application/invitations.ts",
     "./adapters/free": "./src/adapters/outbound/dynamodb/DynamoFreeSubscription.ts",
-    "./adapters/notices": "./src/adapters/outbound/mail/MailedPlatformNotices.ts"
+    "./adapters/notices": "./src/adapters/outbound/mail/MailedPlatformNotices.ts",
+    "./application/enterprise": "./src/application/enterprise.ts",
+    "./adapters/enterprise": "./src/adapters/outbound/dynamodb/DynamoEnterprise.ts"
   },
   "devDependencies": {
     "@types/nodemailer": "^8.0.2"

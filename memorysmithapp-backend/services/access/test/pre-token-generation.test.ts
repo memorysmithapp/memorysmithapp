@@ -236,11 +236,13 @@ describe('a person the directory of the organization dropped, on a refresh (RN-A
     handler({ triggerSource: 'TokenGeneration_RefreshTokens', request: { userAttributes } });
 
   beforeAll(() => {
+    process.env['DIRECTORY'] = 'entra';
     process.env['PICTURES_TENANT'] = 'acme-tenant';
     process.env['PICTURES_CLIENT_ID'] = 'acme-client';
     process.env['PICTURES_SECRET_ID'] = 'acme-secret';
   });
   afterAll(() => {
+    delete process.env['DIRECTORY'];
     delete process.env['PICTURES_TENANT'];
     delete process.env['PICTURES_CLIENT_ID'];
     delete process.env['PICTURES_SECRET_ID'];
@@ -289,5 +291,74 @@ describe('a person the directory of the organization dropped, on a refresh (RN-A
     await refresh(federated);
     expect(fetchMock).not.toHaveBeenCalled();
     process.env['PICTURES_TENANT'] = 'acme-tenant';
+  });
+
+  it('asks nobody where the installation declares no directory, even with an Entra tenant (IDP_DIRECTORY)', async () => {
+    delete process.env['DIRECTORY'];
+    try {
+      linkedToOne();
+      const fetchMock = directoryAnswering([]);
+      expect(claimsOf(await refresh(federated))['subscription_id']).toBe(
+        '01ARZ3NDEKTSV4RRFFQ69G5FAV',
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      process.env['DIRECTORY'] = 'entra';
+    }
+  });
+});
+
+describe("a member's storage carries the status of the enterprise subscription too (#707, RN-SUB-033)", () => {
+  const STORAGE = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+  const ENTERPRISE = '00000000000000000000000ENT';
+
+  /** A member linked to their storage, with each META's status as given. */
+  function member(storage: string, enterprise: string | null) {
+    return vi
+      .spyOn(DynamoDBDocumentClient.prototype, 'send')
+      .mockImplementation(async (command: unknown) => {
+        const name = (command as { constructor: { name: string } }).constructor.name;
+        if (name === 'QueryCommand')
+          return { Items: [{ subscriptionId: STORAGE, isDefault: true }] };
+        const pk = (command as { input: { Key?: { PK?: string } } }).input.Key?.PK ?? '';
+        if (pk === `S#${ENTERPRISE}`) return enterprise ? { Item: { status: enterprise } } : {};
+        return { Item: { status: storage, enterpriseId: ENTERPRISE } };
+      });
+  }
+
+  it("carries the storage's own status while the enterprise subscription grants access", async () => {
+    member('active', 'active');
+    const claims = claimsOf(await handler({ request: { userAttributes: attributes } }));
+    expect(claims['subscription_id']).toBe(STORAGE);
+    expect(claims['subscription_status']).toBe('active');
+
+    vi.restoreAllMocks();
+    member('suspended', 'trial');
+    expect(
+      claimsOf(await handler({ request: { userAttributes: attributes } }))['subscription_status'],
+    ).toBe('suspended');
+  });
+
+  it('carries the status of the enterprise subscription while it grants no access', async () => {
+    member('active', 'suspended');
+    const claims = claimsOf(await handler({ request: { userAttributes: attributes } }));
+    expect(claims['subscription_id']).toBe(STORAGE);
+    expect(claims['subscription_status']).toBe('suspended');
+  });
+
+  it('keeps the storage status when the enterprise subscription cannot be found', async () => {
+    member('active', null);
+    expect(
+      claimsOf(await handler({ request: { userAttributes: attributes } }))['subscription_status'],
+    ).toBe('active');
+  });
+
+  it('reads no enterprise subscription for a storage that belongs to none', async () => {
+    const send = linkedToOne();
+    await handler({ request: { userAttributes: attributes } });
+    const keys = send.mock.calls.map(
+      ([command]) => (command as { input: { Key?: { PK?: string } } }).input.Key?.PK,
+    );
+    expect(keys).not.toContain(`S#${ENTERPRISE}`);
   });
 });

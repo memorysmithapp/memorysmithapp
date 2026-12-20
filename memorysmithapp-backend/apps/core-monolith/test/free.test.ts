@@ -72,15 +72,17 @@ describe('the free subscription through the API (#705)', () => {
     ).toBeNull();
   });
 
-  it('refuses on an installation of the enterprise edition', async () => {
+  it('answers nothing on an installation of the enterprise edition', async () => {
     harness = buildTestApp();
     harness.verifier.issue(ADMIN, {
       sub: 'platform-admin',
       email: 'admin@memorysmith.app',
       groups: ['platform-admin'],
     });
+    // No free subscription, request or invitation exists there (#707): 404.
     const answer = await call(ADMIN, '/access/platform/free', { method: 'PUT', body: {} });
-    expect(answer.status).toBe(409);
+    expect(answer.status).toBe(404);
+    expect((await call(ADMIN, '/access/platform/invitations')).status).toBe(404);
   });
 
   it('refuses every write of a person of it, saying why, and lets the reads through', async () => {

@@ -312,9 +312,11 @@ export async function main(argv: readonly string[]): Promise<number> {
   let deleted = 0;
   const failures: string[] = [];
   await inParallel(leftovers, 8, async (leftover) => {
-    const { scoped } = buildAccess(infra, leftover.context);
+    const { scoped, enterprise } = buildAccess(infra, leftover.context);
     if (!scoped) return;
-    const ctx = await new ResolveRequestContext(scoped.subscriptions).execute(leftover.context);
+    const ctx = await new ResolveRequestContext(scoped.subscriptions, enterprise).execute(
+      leftover.context,
+    );
     if (!ctx.ok) {
       failures.push(`${leftover.subscriptionId}: ${ctx.error.message}`);
       return;

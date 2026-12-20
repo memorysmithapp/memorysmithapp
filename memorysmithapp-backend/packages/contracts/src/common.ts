@@ -42,8 +42,11 @@ export const subscriptionStatusSchema = z.enum([
  * is a deliberate change on both ends of the contract. `free` is the one
  * subscription of the open edition that every person without one of their own
  * reads (#705): nobody asks for it and nobody is moved into it by a plan.
+ * `enterprise` is the one subscription of an organization's installation, and
+ * the type of every member's storage linked to it (#707): nobody asks for it
+ * either, and no plan moves a subscription into or out of it.
  */
-export const subscriptionTypeSchema = z.enum(['individual', 'free']);
+export const subscriptionTypeSchema = z.enum(['individual', 'free', 'enterprise']);
 
 /**
  * The free subscription of an open installation (#705): one per installation,
@@ -58,6 +61,13 @@ export const FREE_SUBSCRIPTION_ID = '0000000000000000000000FREE';
  * this identifier as its author (INV-07).
  */
 export const PLATFORM_USER_ID = 'platform';
+
+/**
+ * The enterprise subscription of an organization's installation (#707): one
+ * per installation, at a fixed identifier, held by the platform. Each member
+ * writes in a storage of their own, a subscription linked to it.
+ */
+export const ENTERPRISE_SUBSCRIPTION_ID = '00000000000000000000000ENT';
 
 /** The code of a request refused by the daily limit of the free subscription (#705). */
 export const FREE_DAILY_LIMIT = 'FREE_DAILY_LIMIT';

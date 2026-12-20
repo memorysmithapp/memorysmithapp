@@ -83,7 +83,7 @@ describe('memorysmith.app in production', () => {
 
   it('links each identity under the rules of the social providers', () => {
     template.hasResourceProperties('AWS::Lambda::Function', {
-      Environment: { Variables: Match.objectLike({ SOCIAL: 'on', FIRST_SIGN_IN: 'request' }) },
+      Environment: { Variables: Match.objectLike({ SOCIAL: 'on' }) },
     });
     template.hasResourceProperties('AWS::IAM::Policy', {
       PolicyDocument: {

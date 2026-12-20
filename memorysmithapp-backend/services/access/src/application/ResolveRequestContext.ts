@@ -19,7 +19,7 @@ import {
   type SubscriptionContext,
   type UserId,
 } from '@memorysmithapp/kernel';
-import type { SubscriptionRepository } from '../domain/ports/index.js';
+import type { EnterpriseStore, SubscriptionRepository } from '../domain/ports/index.js';
 
 /** Exactly the shape the Knowledge context expects to receive. */
 export interface ResolvedContext {
@@ -30,7 +30,14 @@ export interface ResolvedContext {
 }
 
 export class ResolveRequestContext {
-  constructor(private readonly subscriptions: SubscriptionRepository) {}
+  constructor(
+    private readonly subscriptions: SubscriptionRepository,
+    /**
+     * The enterprise subscription, whose status governs every member's
+     * storage (#707, RN-SUB-033). Null where no storage can belong to one.
+     */
+    private readonly enterprise: Pick<EnterpriseStore, 'find'> | null = null,
+  ) {}
 
   async execute(context: SubscriptionContext): Promise<Result<ResolvedContext, DomainError>> {
     const subscription = await this.subscriptions.find();
@@ -46,6 +53,20 @@ export class ResolveRequestContext {
           { status: subscription.status.name },
         ),
       );
+    }
+
+    // A member's storage reaches nothing while the enterprise subscription it
+    // belongs to grants no access, whatever its own status says.
+    if (subscription.inEnterprise && this.enterprise) {
+      const enterprise = await this.enterprise.find();
+      if (enterprise && !enterprise.grantsOperationalAccess) {
+        return err(
+          DomainError.forbiddenVisible(
+            `The enterprise subscription is ${enterprise.status.name} and grants no operational access`,
+            { status: enterprise.status.name },
+          ),
+        );
+      }
     }
 
     const isOwner = subscription.isOwner(context.userId);

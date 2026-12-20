@@ -96,10 +96,14 @@ export interface PlatformSubscriptionAdmin {
 }
 
 export interface SubscriptionOnboarding {
-  /** Subscription and link, written together. */
+  /**
+   * Subscription and link, written together; and, for a member's storage of
+   * the enterprise subscription (#707), the member's item under it too.
+   */
   create(input: {
     subscription: Subscription;
     link: Omit<SubscriptionLink, 'welcomedAt'>;
+    member?: Omit<EnterpriseMember, 'removedAt'>;
   }): Promise<Result<void, ConcurrencyError>>;
   /** Whether this user already asked for a subscription of their own. */
   ownedBy(user: UserId): Promise<SubscriptionId | null>;
@@ -465,4 +469,44 @@ export interface PlatformNotices {
   subscriptionRequested(input: { readonly email: string }): Promise<void>;
   /** The ceiling of the free subscription refused somebody, and how many wait. */
   freePlacesTaken(input: { readonly waiting: number }): Promise<void>;
+}
+
+/**
+ * A member of the enterprise subscription (#707, ADR-039), kept under it: who
+ * they are and which storage is theirs. The storage is a subscription of its
+ * own, whose key space holds everything the member writes (INV-01).
+ */
+export interface EnterpriseMember {
+  readonly userId: UserId;
+  readonly email: string;
+  readonly storageId: SubscriptionId;
+  readonly joinedAt: string;
+  /** When the platform administrator took them away, or null; their storage stays (INV-11). */
+  readonly removedAt: string | null;
+}
+
+/**
+ * The enterprise subscription of an organization's installation (#707), at
+ * its fixed identifier, and its members. Every key is under it (INV-01).
+ */
+export interface EnterpriseStore {
+  /** The enterprise subscription, or null when the installation has not opened it. */
+  find(): Promise<Subscription | null>;
+  /** Writes it when it does not exist yet; an existing one is left as it is. */
+  open(subscription: Subscription): Promise<void>;
+  /** Every member ever recorded, those taken away included. */
+  members(): Promise<EnterpriseMember[]>;
+  member(user: UserId): Promise<EnterpriseMember | null>;
+  /** Records a member, once: a member already recorded keeps their item. */
+  join(member: Omit<EnterpriseMember, 'removedAt'>): Promise<void>;
+  /**
+   * Marks a member as taken away, when and by whom the authorship says
+   * (INV-07); false when there is no such member. Taken away once, they stay so.
+   */
+  remove(user: UserId, by: Authorship): Promise<boolean>;
+}
+
+/** The accounts of the platform administrators, by their e-mail (INV-12). */
+export interface PlatformAdministrators {
+  emails(): Promise<readonly string[]>;
 }

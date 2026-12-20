@@ -9,6 +9,7 @@ import {
   DomainError,
   ok,
   type AgentIdentity,
+  type Authorship,
   type Instant,
   type DomainEvent,
   type EventPublisher,
@@ -18,12 +19,15 @@ import {
   SubscriptionId,
   type SubscriptionStatus,
   type UserId,
+  ENTERPRISE_SUBSCRIPTION_ID,
 } from '@memorysmithapp/kernel';
 import { FREE_SUBSCRIPTION_ID } from '@memorysmithapp/contracts';
 import type { Subscription } from '../../../domain/subscription/Subscription.js';
 import { Share } from '../../../domain/share/Share.js';
 import { hourOf, type AccountLocale, type Email, type PersonName } from '../../../domain/values.js';
 import type {
+  EnterpriseMember,
+  EnterpriseStore,
   Invitation,
   InvitationStore,
   FreePerson,
@@ -60,9 +64,12 @@ export class InMemoryAccessDatabase {
   readonly avatars = new Map<string, MemberAvatar>();
   /** Both sides of every share, keyed as the table keys them (INV-01). */
   readonly shares = new Map<string, Share>();
+  /** The members of the enterprise subscription, by person (#707). */
+  readonly enterpriseMembers = new Map<string, EnterpriseMember>();
 
   clear(): void {
     this.shares.clear();
+    this.enterpriseMembers.clear();
     this.subscriptions.clear();
     this.links.clear();
     this.connectors.clear();
@@ -193,7 +200,17 @@ export class InMemoryOnboarding implements SubscriptionOnboarding {
   async create(input: {
     subscription: Subscription;
     link: SubscriptionLink;
+    member?: Omit<EnterpriseMember, 'removedAt'>;
   }): Promise<Result<void, ConcurrencyError>> {
+    if (input.member && this.db.enterpriseMembers.has(input.member.userId.value)) {
+      return { ok: false, error: new ConcurrencyError() };
+    }
+    if (input.member) {
+      this.db.enterpriseMembers.set(input.member.userId.value, {
+        ...input.member,
+        removedAt: null,
+      });
+    }
     const pending = input.subscription.pullEvents();
     input.subscription.markPersisted();
     this.db.subscriptions.set(`S#${input.subscription.id.value}`, {
@@ -660,5 +677,51 @@ export class InMemoryInvitations implements InvitationStore {
 
   async forget(subscriptionId: SubscriptionId): Promise<boolean> {
     return this.invitations.delete(subscriptionId.value);
+  }
+}
+
+/** The enterprise subscription and its members, in memory (#707). */
+export class InMemoryEnterprise implements EnterpriseStore {
+  constructor(
+    private readonly db: InMemoryAccessDatabase,
+    private readonly events: EventPublisher,
+  ) {}
+
+  async find(): Promise<Subscription | null> {
+    return this.db.subscriptions.get(`S#${ENTERPRISE_SUBSCRIPTION_ID}`)?.subscription ?? null;
+  }
+
+  async open(subscription: Subscription): Promise<void> {
+    if (this.db.subscriptions.has(`S#${subscription.id.value}`)) return;
+    const pending = subscription.pullEvents();
+    subscription.markPersisted();
+    this.db.subscriptions.set(`S#${subscription.id.value}`, {
+      subscription,
+      version: subscription.version,
+    });
+    await this.events.publish(pending);
+  }
+
+  async members(): Promise<EnterpriseMember[]> {
+    return [...this.db.enterpriseMembers.values()];
+  }
+
+  async member(user: UserId): Promise<EnterpriseMember | null> {
+    return this.db.enterpriseMembers.get(user.value) ?? null;
+  }
+
+  async join(member: Omit<EnterpriseMember, 'removedAt'>): Promise<void> {
+    if (this.db.enterpriseMembers.has(member.userId.value)) return;
+    this.db.enterpriseMembers.set(member.userId.value, { ...member, removedAt: null });
+  }
+
+  async remove(user: UserId, by: Authorship): Promise<boolean> {
+    const found = this.db.enterpriseMembers.get(user.value);
+    if (!found) return false;
+    this.db.enterpriseMembers.set(user.value, {
+      ...found,
+      removedAt: found.removedAt ?? by.at.toISOString(),
+    });
+    return true;
   }
 }

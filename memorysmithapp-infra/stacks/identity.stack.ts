@@ -268,8 +268,8 @@ export class IdentityStack extends Stack {
      * Who the clients admit (#705). The open edition admits its social
      * providers, and the password only on the project's own staging, for the
      * accounts the functional suite creates for itself; an organization's
-     * installation admits its provider, and the password with
-     * `SIGN_IN=idp+password`; with no provider at all, the password alone.
+     * installation admits its provider alone (#707); with no provider at all,
+     * the password alone.
      */
     const admitted = federation?.admitted ?? [];
     const passwordAdmitted =
@@ -343,7 +343,8 @@ export class IdentityStack extends Stack {
       },
       preventUserExistenceErrors: true,
       accessTokenValidity: Duration.hours(1),
-      refreshTokenValidity: Duration.days(30),
+      // How long a person stays signed in, the installation's `SESSION_DAYS` (#707).
+      refreshTokenValidity: Duration.days(props.environment.sessionDays),
     });
 
     /**
@@ -377,7 +378,8 @@ export class IdentityStack extends Stack {
       },
       preventUserExistenceErrors: true,
       accessTokenValidity: Duration.hours(1),
-      refreshTokenValidity: Duration.days(30),
+      // How long a person stays signed in, the installation's `SESSION_DAYS` (#707).
+      refreshTokenValidity: Duration.days(props.environment.sessionDays),
     });
 
     // A client that admits a provider is created after it, or Cognito refuses it.
@@ -693,7 +695,6 @@ export class IdentityStack extends Stack {
     });
 
     this.linkOnFirstSignIn(props, {
-      FIRST_SIGN_IN: declared.firstSignIn,
       EMAIL_CLAIM: declared.emailClaim,
       REQUIRE_VERIFIED: String(requireVerified),
       QUOTA: declared.quota ?? '1GB',
@@ -712,6 +713,12 @@ export class IdentityStack extends Stack {
         'PICTURES_SECRET_ID',
         identityProviderSecretName(props.environment),
       );
+      // Whether every renewal of a session asks the directory whether the
+      // person is still there (RN-ACC-047): only where `IDP_DIRECTORY` says
+      // so, since the organization grants the permission it takes (#707).
+      if (declared.directory === 'entra') {
+        preTokenGeneration.addEnvironment('DIRECTORY', 'entra');
+      }
       Secret.fromSecretNameV2(
         this,
         'OrganizationProviderSecret',
@@ -722,12 +729,7 @@ export class IdentityStack extends Stack {
     return {
       providers: [provider],
       names: [declared.name],
-      admitted: [
-        cognito.UserPoolClientIdentityProvider.custom(declared.name),
-        ...(declared.signIn === 'idp+password'
-          ? [cognito.UserPoolClientIdentityProvider.COGNITO]
-          : []),
-      ],
+      admitted: [cognito.UserPoolClientIdentityProvider.custom(declared.name)],
     };
   }
 
@@ -807,7 +809,6 @@ export class IdentityStack extends Stack {
     }
 
     this.linkOnFirstSignIn(props, {
-      FIRST_SIGN_IN: 'request',
       EMAIL_CLAIM: 'email',
       REQUIRE_VERIFIED: 'true',
       SOCIAL: 'on',
@@ -893,9 +894,10 @@ export class IdentityStack extends Stack {
       environment: { ACCESS_TABLE: props.accessTable.tableName, ...environment },
     }).function;
     this.userPool.addTrigger(cognito.UserPoolOperation.PRE_SIGN_UP, preSignUp);
-    // `automatic` writes the subscription and its link; the others only read.
-    if (environment['FIRST_SIGN_IN'] === 'automatic')
-      props.accessTable.grantReadWriteData(preSignUp);
+    // The enterprise edition writes the member's storage, its link and the
+    // member of the enterprise subscription on a first sign-in (#707); the
+    // open edition writes nothing there.
+    if (environment['SOCIAL'] !== 'on') props.accessTable.grantReadWriteData(preSignUp);
 
     // A policy of its own, not of the function's role: the pool names the
     // function as its trigger, so a statement on the role naming the pool

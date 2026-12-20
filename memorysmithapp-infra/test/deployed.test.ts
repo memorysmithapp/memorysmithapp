@@ -24,9 +24,9 @@ function provider(
     clientId: 'memorysmith',
     emailClaim: 'email',
     trustEmail: false,
-    signIn: 'idp+password',
-    firstSignIn: 'request',
+    signIn: 'idp',
     quota: null,
+    directory: null,
     secretVersion: null,
   } as NonNullable<EnvironmentConfig['identityProvider']>;
 }

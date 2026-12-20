@@ -42,6 +42,35 @@
           "kind": "action",
           "when": "after",
           "reason": "an open installation opens its free subscription with pnpm tools free --environment <name>, optionally with --daily-limit and --seats (memorysmith.app: 1000 and 100), and fills it with pnpm tools data import-free --file <archive> --apply; until it is opened, a person with no subscription signs in to nothing, as before. Each existing account moves to the provider of its address on its next sign-in, and loses its password then."
+        },
+        {
+          "kind": "variable",
+          "when": "before",
+          "name": "SIGN_IN",
+          "reason": "SIGN_IN=idp+password no longer exists: with an identity provider a person signs in only through it, and a delivery that declares idp+password is refused. Before delivering, an installation with a provider sets SIGN_IN=idp or removes the variable; the platform administrator keeps signing in to tools with the password onboard --set-password gave it."
+        },
+        {
+          "kind": "variable",
+          "when": "before",
+          "name": "IDP_FIRST_SIGN_IN",
+          "reason": "IDP_FIRST_SIGN_IN no longer exists: on the enterprise edition the first sign-in of a person through the provider always gives them a storage of their own in the enterprise subscription of the organization, active, of IDP_QUOTA (1GB unless set), and a delivery that declares IDP_FIRST_SIGN_IN is refused. Before delivering, remove it, and set IDP_QUOTA if the storage of a member is not to be 1GB."
+        },
+        {
+          "kind": "variable",
+          "when": "before",
+          "name": "IDP_DIRECTORY",
+          "reason": "an installation whose provider is Microsoft Entra ID now asks Microsoft Graph whether a person is still enabled there only when IDP_DIRECTORY=entra. Before delivering, an installation of Entra ID that wants a person disabled or removed there to lose MemorySmith within an hour sets IDP_DIRECTORY=entra, with User.Read.All granted to its app; without it, no renewal asks the directory."
+        },
+        {
+          "kind": "variable",
+          "when": "after",
+          "name": "SESSION_DAYS",
+          "reason": "how long a person stays signed in, in the interface and through every assistant, is now SESSION_DAYS days, a whole number from 1 to 365; left out, it stays 30 days, as before. Optional."
+        },
+        {
+          "kind": "action",
+          "when": "after",
+          "reason": "an installation of the enterprise edition now keeps one enterprise subscription for the organization, each member writing in a storage of their own. After delivering, run pnpm tools enterprise --environment <name> --migrate, which lists the individual subscriptions it would link as storages of members and those a platform administrator owns, which it leaves out, and writes nothing; then the same command with --apply links them, keeping every notebook, share and connector where it is. Until then each person keeps signing in to their subscription as before, and a first sign-in already creates a member's storage."
         }
       ]
     }

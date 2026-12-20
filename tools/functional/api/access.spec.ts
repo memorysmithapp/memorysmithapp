@@ -360,6 +360,27 @@ test.describe('the platform', () => {
     );
   });
 
+  test('[route:GET /access/enterprise/members] [route:GET /access/platform/enterprise] [route:PUT /access/platform/enterprise] [route:GET /access/platform/enterprise/members] [route:POST /access/platform/enterprise/migrate] [route:DELETE /access/platform/enterprise/members/:user] keeps no enterprise subscription on the open edition (#707)', async ({
+    admin,
+    owner,
+  }) => {
+    // Staging is of the open edition: nothing of the enterprise subscription
+    // exists there, to the platform administrator or to anybody else.
+    for (const caller of [admin, owner]) {
+      expect((await caller.call('GET', '/access/enterprise/members')).status).toBe(404);
+      expect((await caller.call('GET', '/access/platform/enterprise')).status).toBe(404);
+      expect((await caller.call('PUT', '/access/platform/enterprise', {})).status).toBe(404);
+      expect((await caller.call('GET', '/access/platform/enterprise/members')).status).toBe(404);
+      expect(
+        (await caller.call('POST', '/access/platform/enterprise/migrate', { apply: false })).status,
+      ).toBe(404);
+      expect(
+        (await caller.call('DELETE', '/access/platform/enterprise/members/nobody-of-the-suite'))
+          .status,
+      ).toBe(404);
+    }
+  });
+
   test('knows a platform administrator, who operates the platform and owns nothing in it', async ({
     admin,
     state,

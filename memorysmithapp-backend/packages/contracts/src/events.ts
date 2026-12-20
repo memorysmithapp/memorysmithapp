@@ -193,6 +193,8 @@ export const subscriptionPlanChangedPayload = z.object({
   from: z.object({ type: subscriptionTypeSchema, quota: storageQuotaSchema }),
   to: z.object({ type: subscriptionTypeSchema, quota: storageQuotaSchema }),
   reviewedBy: userIdSchema.optional(),
+  /** The enterprise subscription a subscription was linked to, as a member's storage (#707). */
+  enterpriseId: ulidSchema.optional(),
 });
 
 export const ownershipTransferredPayload = z.object({

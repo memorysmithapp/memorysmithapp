@@ -36,9 +36,11 @@ export async function notebookWriterFor(
   infra: Infrastructure,
   context: SubscriptionContext,
 ): Promise<KnowledgeNotebookWriter> {
-  const { scoped } = buildAccess(infra, context);
+  const { scoped, enterprise } = buildAccess(infra, context);
   if (!scoped) throw new Error('unreachable: an import was given a subscription');
-  const resolved = await new ResolveRequestContext(scoped.subscriptions).execute(context);
+  const resolved = await new ResolveRequestContext(scoped.subscriptions, enterprise).execute(
+    context,
+  );
   if (!resolved.ok) throw new Error(`An import could not be authorised: ${resolved.error.message}`);
 
   const knowledge = buildKnowledge(infra, context);

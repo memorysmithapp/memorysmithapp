@@ -75,3 +75,4 @@ export {
 export { SubscriptionContext, type TokenClaims } from './subscription-context.js';
 export { dispositionNamed } from './content-disposition.js';
 export { FREE_SUBSCRIPTION_ID, PLATFORM_USER_ID } from './free.js';
+export { ENTERPRISE_SUBSCRIPTION_ID } from './enterprise.js';

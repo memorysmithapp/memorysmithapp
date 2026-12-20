@@ -42,6 +42,7 @@ import { CountFreeRequest } from '@memorysmithapp/svc-access/application/free';
 import { DynamoFreeSubscription } from '@memorysmithapp/svc-access/adapters/free';
 import { NULL_OUTBOX_SINK } from '@memorysmithapp/svc-access/adapters/items';
 import { editionOf, freeUseCasesOf, noticesOf } from './free.js';
+import { enterpriseUseCasesOf, joinEnterpriseOf } from './enterprise.js';
 import {
   ListPlatformQueue,
   ReviewSubscription,
@@ -261,6 +262,7 @@ import {
 import {
   buildAccess,
   buildConnectorBindings,
+  sessionDaysOf,
   buildAudit,
   buildDiscovery,
   buildKnowledge,
@@ -395,8 +397,24 @@ const freeStore = new DynamoFreeSubscription(infra.db, infra.accessTable, NULL_O
 const accessUseCases: AccessUseCases = {
   requestSubscription: (request) => {
     const { onboarding, links } = buildAccess(infra, request.context);
-    return new RequestSubscription(onboarding, links, notices);
+    // On the enterprise edition an account gets a member's storage (#707).
+    return new RequestSubscription(
+      onboarding,
+      links,
+      notices,
+      edition === 'enterprise' ? joinEnterpriseOf(infra.db, infra.accessTable) : null,
+    );
   },
+  // The enterprise subscription and its members, on the enterprise edition (#707).
+  ...(edition === 'enterprise'
+    ? {
+        enterprise: enterpriseUseCasesOf({
+          db: infra.db,
+          accessTable: infra.accessTable,
+          directory: accountDirectory,
+        }),
+      }
+    : {}),
   free: freeUseCasesOf({
     env: process.env,
     db: infra.db,
@@ -427,7 +445,12 @@ const accessUseCases: AccessUseCases = {
       async (id: SubscriptionId) => {
         const found = await platform.findById(id);
         return found
-          ? { status: found.status.name, type: found.type.name, quota: found.quota.name }
+          ? {
+              status: found.status.name,
+              type: found.type.name,
+              quota: found.quota.name,
+              inEnterprise: found.inEnterprise,
+            }
           : null;
       },
       // The stored bytes live in the Knowledge table, which Access does not
@@ -1043,8 +1066,16 @@ const app = createApp({
     verifier,
     connectorClientId,
     signedWithIam,
-    bindConnector: (context) => new BindConnector(buildConnectorBindings(infra, context)),
-    rebindConnector: (context) => new RebindConnector(buildConnectorBindings(infra, context)),
+    bindConnector: (context) =>
+      new BindConnector(
+        buildConnectorBindings(infra, context),
+        sessionDaysOf(process.env['SESSION_DAYS']),
+      ),
+    rebindConnector: (context) =>
+      new RebindConnector(
+        buildConnectorBindings(infra, context),
+        sessionDaysOf(process.env['SESSION_DAYS']),
+      ),
   },
   notebookWriterFor,
   fileKeeperFor: fileKeeperOf,
@@ -1070,7 +1101,7 @@ const app = createApp({
         error: DomainError.forbidden('This session carries no active subscription'),
       };
     }
-    const { scoped } = buildAccess(infra, context);
+    const { scoped, enterprise } = buildAccess(infra, context);
     if (!scoped) {
       return {
         ok: false as const,
@@ -1079,7 +1110,7 @@ const app = createApp({
     }
     const authorizer = new (
       await import('@memorysmithapp/svc-access/application/context')
-    ).ResolveRequestContext(scoped.subscriptions);
+    ).ResolveRequestContext(scoped.subscriptions, enterprise);
     const resolved = await authorizer.execute(context);
     if (!resolved.ok) return { ok: false as const, error: resolved.error };
 

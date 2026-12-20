@@ -210,6 +210,8 @@ export class ApiStack extends Stack {
       COMMUNITY: community ? 'on' : 'off',
       // The edition (#705): the open one has a free subscription and invites.
       EDITION: props.environment.socialProviders ? 'open' : 'enterprise',
+      // A connector stays bound to its refresh token as long as the app clients keep it (#707).
+      SESSION_DAYS: String(props.environment.sessionDays),
       ...(props.notices?.environment ?? {}),
     };
 
@@ -238,9 +240,12 @@ export class ApiStack extends Stack {
       'cognito-idp:AdminUserGlobalSignOut',
     );
     props.notices?.grant(api.function);
-    // Whom the notices of the open edition go to: the platform administrators
-    // of the pool (#705).
-    if (props.notices) props.userPool.grant(api.function, 'cognito-idp:ListUsersInGroup');
+    // Whom the notices of the open edition go to, and whom the enterprise
+    // edition leaves out of its members and its migration: the platform
+    // administrators of the pool (#705, #707).
+    if (props.notices || !props.environment.socialProviders) {
+      props.userPool.grant(api.function, 'cognito-idp:ListUsersInGroup');
+    }
     props.data.accessTable.table.grantReadWriteData(api.function);
     props.data.knowledgeTable.table.grantReadWriteData(api.function);
     props.data.discoveryTable.table.grantReadWriteData(api.function);

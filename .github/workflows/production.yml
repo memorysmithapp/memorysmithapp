@@ -144,9 +144,12 @@ jobs:
           IDP_CLIENT_SECRET: ${{ secrets.IDP_CLIENT_SECRET }}
           IDP_EMAIL_CLAIM: ${{ vars.IDP_EMAIL_CLAIM }}
           IDP_TRUST_EMAIL: ${{ vars.IDP_TRUST_EMAIL }}
+          # Removed in 0.31.0 (#707): handed on so that a delivery declaring it is refused.
           IDP_FIRST_SIGN_IN: ${{ vars.IDP_FIRST_SIGN_IN }}
           IDP_QUOTA: ${{ vars.IDP_QUOTA }}
+          IDP_DIRECTORY: ${{ vars.IDP_DIRECTORY }}
           SIGN_IN: ${{ vars.SIGN_IN }}
+          SESSION_DAYS: ${{ vars.SESSION_DAYS }}
           # The edition, and the social providers of the open one (#705): the
           # project names its client ids in cdk.json, and an installation here.
           EDITION: ${{ vars.EDITION }}

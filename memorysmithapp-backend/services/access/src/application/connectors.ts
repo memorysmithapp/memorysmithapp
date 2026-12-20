@@ -67,7 +67,11 @@ async function agentBehind(
  * under it, and disconnecting it ends them all.
  */
 export class BindConnector {
-  constructor(private readonly bindings: ConnectorBindingRepository) {}
+  constructor(
+    private readonly bindings: ConnectorBindingRepository,
+    /** The refresh token validity of the installation's app clients (`SESSION_DAYS`, #707). */
+    private readonly refreshTokenDays: number = ACCESS_LIMITS.connectorRefreshTokenDays,
+  ) {}
 
   async execute(input: {
     user: UserId;
@@ -102,7 +106,7 @@ export class BindConnector {
       await this.bindings.bindRefreshToken(
         input.refreshTokenHash,
         input.agent,
-        now.plusDays(ACCESS_LIMITS.connectorRefreshTokenDays),
+        now.plusDays(this.refreshTokenDays),
         connectionId,
       );
     }
@@ -126,7 +130,10 @@ export const DISCONNECTED =
  * existed gets one on its first renewal.
  */
 export class RebindConnector {
-  constructor(private readonly bindings: ConnectorBindingRepository) {}
+  constructor(
+    private readonly bindings: ConnectorBindingRepository,
+    private readonly refreshTokenDays: number = ACCESS_LIMITS.connectorRefreshTokenDays,
+  ) {}
 
   async execute(input: {
     user: UserId;
@@ -181,7 +188,7 @@ export class RebindConnector {
       await this.bindings.bindRefreshToken(
         next,
         agent,
-        now.plusDays(ACCESS_LIMITS.connectorRefreshTokenDays),
+        now.plusDays(this.refreshTokenDays),
         connectionId,
       );
     }

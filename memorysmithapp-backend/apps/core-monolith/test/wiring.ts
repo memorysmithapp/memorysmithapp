@@ -56,7 +56,19 @@ import {
   InviteToSubscription,
   ListInvitations,
 } from '@memorysmithapp/svc-access/application/invitations';
-import { InMemoryInvitations } from '@memorysmithapp/svc-access/adapters/memory';
+import {
+  InMemoryEnterprise,
+  InMemoryInvitations,
+} from '@memorysmithapp/svc-access/adapters/memory';
+import {
+  DescribeEnterprise,
+  JoinEnterprise,
+  ListEnterpriseMembers,
+  ListPlatformEnterpriseMembers,
+  MigrateToEnterprise,
+  OpenEnterprise,
+  RemoveEnterpriseMember,
+} from '@memorysmithapp/svc-access/application/enterprise';
 import {
   contextThrough,
   DeleteNotebookAndShares,
@@ -370,6 +382,11 @@ export class FakeTokenVerifier implements TokenVerifier {
   async verify(token: string): Promise<VerifiedToken | null> {
     return this.tokens.get(token) ?? null;
   }
+
+  /** The claims of every token issued, as the pool would hold its accounts. */
+  claimsIssued(): VerifiedToken[] {
+    return [...this.tokens.values()];
+  }
 }
 
 /** What the harness says it is, unless a test asks for another environment. */
@@ -541,8 +558,55 @@ export function buildTestApp(
   const free = new InMemoryFreeSubscription(accessDb, events);
   const invitations = new InMemoryInvitations();
   const openEdition = options.edition === 'open';
+  // The enterprise subscription (#707), only where a test asks for that edition
+  // by name: every other test keeps the subscriptions it has always asked for.
+  const enterpriseEdition = options.edition === 'enterprise';
+  const enterprise = new InMemoryEnterprise(accessDb, events);
+  const platformAdministrators = {
+    emails: async () =>
+      [...verifier.claimsIssued()]
+        .filter((claims) => claims.groups?.includes('platform-admin'))
+        .map((claims) => String(claims.email ?? '')),
+  };
 
   const accessUseCases: AccessUseCases = {
+    ...(enterpriseEdition
+      ? {
+          enterprise: {
+            members: (request: AccessRequest) =>
+              new ListEnterpriseMembers(
+                scopedAccess(request)?.subscriptions ?? null,
+                enterprise,
+                platformAdministrators,
+                async (member) => {
+                  const email = Email.create(member.email);
+                  const context = SubscriptionContext.fromClaims({
+                    sub: member.userId.value,
+                    subscription_id: member.storageId.value,
+                    subscription_status: 'active',
+                  });
+                  const avatar = context.ok
+                    ? await new InMemoryAvatarRepository(context.value, accessDb).find(
+                        member.userId,
+                      )
+                    : null;
+                  return {
+                    name: email.ok ? await accountDirectory.nameOf(email.value) : null,
+                    avatarSource: avatar?.source.name ?? 'gravatar',
+                    picture: pictureUrlOf(avatar),
+                  };
+                },
+              ),
+            describe: () => new DescribeEnterprise(enterprise, true),
+            open: () => new OpenEnterprise(enterprise, true),
+            platformMembers: () =>
+              new ListPlatformEnterpriseMembers(enterprise, platform, async () => null, true),
+            remove: () => new RemoveEnterpriseMember(enterprise, true),
+            migrate: () =>
+              new MigrateToEnterprise(enterprise, platform, platformAdministrators, true),
+          },
+        }
+      : {}),
     free: {
       edition: openEdition ? 'open' : 'enterprise',
       describe: () => new DescribeFree(free),
@@ -558,7 +622,13 @@ export function buildTestApp(
       accounts,
       subscriptionsOf: (request) => scopedAccess(request)?.subscriptions ?? null,
     }),
-    requestSubscription: () => new RequestSubscription(onboarding, links),
+    requestSubscription: () =>
+      new RequestSubscription(
+        onboarding,
+        links,
+        null,
+        enterpriseEdition ? new JoinEnterprise(enterprise, onboarding) : null,
+      ),
     getSession: (request) => {
       const scoped = scopedAccess(request);
       return new GetSession(
@@ -567,7 +637,12 @@ export function buildTestApp(
         async (id) => {
           const found = accessDb.subscriptions.get(`S#${id.value}`)?.subscription;
           return found
-            ? { status: found.status.name, type: found.type.name, quota: found.quota.name }
+            ? {
+                status: found.status.name,
+                type: found.type.name,
+                quota: found.quota.name,
+                inEnterprise: found.inEnterprise,
+              }
             : null;
         },
         async () => storage.usedBytes,
@@ -1403,7 +1478,9 @@ export function buildTestApp(
         };
       }
       const scoped = scopedAccess(request);
-      const resolved = await new ResolveRequestContext(scoped!.subscriptions).execute(context);
+      const resolved = await new ResolveRequestContext(scoped!.subscriptions, enterprise).execute(
+        context,
+      );
       if (!resolved.ok) return { ok: false as const, error: resolved.error };
 
       const knowledgeRequest: KnowledgeRequest = {

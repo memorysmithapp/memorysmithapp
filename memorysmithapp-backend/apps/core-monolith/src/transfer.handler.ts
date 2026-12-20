@@ -178,9 +178,11 @@ async function sourceOf(
 
 /** Whether the person a transfer runs as owns its subscription, who alone declares a model (RN-PRT-033). */
 async function ownsSubscription(context: SubscriptionContext): Promise<boolean> {
-  const { scoped } = buildAccess(infra, context);
+  const { scoped, enterprise } = buildAccess(infra, context);
   if (!scoped) return false;
-  const resolved = await new ResolveRequestContext(scoped.subscriptions).execute(context);
+  const resolved = await new ResolveRequestContext(scoped.subscriptions, enterprise).execute(
+    context,
+  );
   return resolved.ok && resolved.value.isOwner;
 }
 
@@ -270,9 +272,11 @@ async function tellFailure(work: TransferWork): Promise<void> {
  */
 async function finish(work: TransferWork, transfers: DynamoTransferStore): Promise<void> {
   const context = contextOf(work);
-  const { scoped } = buildAccess(infra, context);
+  const { scoped, enterprise } = buildAccess(infra, context);
   if (!scoped) throw new Error('unreachable: the worker was given a subscription');
-  const resolved = await new ResolveRequestContext(scoped.subscriptions).execute(context);
+  const resolved = await new ResolveRequestContext(scoped.subscriptions, enterprise).execute(
+    context,
+  );
   const by = authorshipOf(work);
   if (!resolved.ok) {
     // The person may no longer write here: the finish is refused, as the API would.

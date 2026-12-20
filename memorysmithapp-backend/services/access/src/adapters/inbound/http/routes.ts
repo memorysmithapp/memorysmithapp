@@ -38,6 +38,14 @@ import type {
   ReleaseFreeSeat,
 } from '../../../application/free.js';
 import type {
+  DescribeEnterprise,
+  ListEnterpriseMembers,
+  ListPlatformEnterpriseMembers,
+  MigrateToEnterprise,
+  OpenEnterprise,
+  RemoveEnterpriseMember,
+} from '../../../application/enterprise.js';
+import type {
   ForgetInvitation,
   InviteToSubscription,
   ListInvitations,
@@ -83,6 +91,10 @@ import { noticeAt } from '../../../application/shares.js';
 import type { Share } from '../../../domain/share/Share.js';
 import {
   connectorBindingRequestSchema,
+  enterpriseMemberListSchema,
+  enterpriseMigrationSchema,
+  platformEnterpriseMemberListSchema,
+  platformEnterpriseSchema,
   incomingShareSchema,
   leaveShareRequestSchema,
   notificationListSchema,
@@ -152,6 +164,19 @@ export interface AccessUseCases {
     readonly invite: () => InviteToSubscription;
     readonly invitations: () => ListInvitations;
     readonly forgetInvitation: () => ForgetInvitation;
+  };
+  /**
+   * The enterprise subscription of an organization's installation and its
+   * members (#707). Absent, nothing of it exists, and every route answers 404.
+   */
+  readonly enterprise?: {
+    /** The members, to a member of it (RN-ACC-050). */
+    readonly members: (request: AccessRequest) => ListEnterpriseMembers;
+    readonly describe: () => DescribeEnterprise;
+    readonly open: () => OpenEnterprise;
+    readonly platformMembers: () => ListPlatformEnterpriseMembers;
+    readonly remove: () => RemoveEnterpriseMember;
+    readonly migrate: () => MigrateToEnterprise;
   };
   // Sharing a notebook with a person of another subscription (RN-ACC-024 to RN-ACC-030).
   readonly shareNotebook: (request: AccessRequest) => ShareNotebook;
@@ -257,6 +282,7 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
       welcomeSeen: view.value.welcomeSeen,
       edition: view.value.edition,
       freePlacesTaken: view.value.freePlacesTaken,
+      inEnterprise: view.value.inEnterprise,
     };
     // Parsed, not cast. A cast would let the shape drift from the declared
     // contract in silence, which is exactly how this response came to send
@@ -472,6 +498,21 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
         : created,
       201,
     );
+  });
+
+  // ---- The enterprise subscription (#707) -----------------------------------
+
+  /**
+   * The members of the enterprise subscription, to a member (RN-ACC-050):
+   * name, e-mail and picture, and nothing of their notebooks. A session that is
+   * not of a member's storage is told nothing exists (INV-09).
+   */
+  app.get('/enterprise/members', async (c) => {
+    const request = c.get('access');
+    if (!useCases.enterprise) return respond(c, notOpen());
+    const listed = await useCases.enterprise.members(request).execute({ context: request.context });
+    if (!listed.ok) return respond(c, listed);
+    return c.json(enterpriseMemberListSchema.parse({ members: listed.value }), 200);
   });
 
   // ---- Members -------------------------------------------------------------
@@ -855,14 +896,14 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
   });
   app.get('/platform/free', async (c) => {
     const request = c.get('access');
-    if (!useCases.free) return respond(c, notOpen());
+    if (useCases.free?.edition !== 'open') return respond(c, notOpen());
     return respond(c, await useCases.free.describe().execute({ actor: platformActor(request) }));
   });
 
   /** Opens the free subscription when there is none, and sets its limits; null clears one. */
   app.put('/platform/free', async (c) => {
     const request = c.get('access');
-    if (!useCases.free) return respond(c, notOpen());
+    if (useCases.free?.edition !== 'open') return respond(c, notOpen());
     const body = (await c.req.json().catch(() => ({}))) as {
       dailyLimit?: unknown;
       seatCeiling?: unknown;
@@ -881,7 +922,7 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
 
   app.get('/platform/free/people', async (c) => {
     const request = c.get('access');
-    if (!useCases.free) return respond(c, notOpen());
+    if (useCases.free?.edition !== 'open') return respond(c, notOpen());
     const listed = await useCases.free.people().execute({ actor: platformActor(request) });
     return respond(
       c,
@@ -900,7 +941,7 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
 
   app.delete('/platform/free/people/:user', async (c) => {
     const request = c.get('access');
-    if (!useCases.free) return respond(c, notOpen());
+    if (useCases.free?.edition !== 'open') return respond(c, notOpen());
     const user = UserId.create(c.req.param('user'));
     if (!user.ok) return respond(c, user);
     return respond(
@@ -913,7 +954,7 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
   /** Tells a person that the subscription prepared for them waits (#705), and records it. */
   app.post('/platform/invitations', async (c) => {
     const request = c.get('access');
-    if (!useCases.free) return respond(c, notOpen());
+    if (useCases.free?.edition !== 'open') return respond(c, notOpen());
     const body = (await c.req.json().catch(() => ({}))) as { email?: unknown; locale?: unknown };
     const invited = await useCases.free.invite().execute({
       actor: platformActor(request),
@@ -926,7 +967,7 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
 
   app.get('/platform/invitations', async (c) => {
     const request = c.get('access');
-    if (!useCases.free) return respond(c, notOpen());
+    if (useCases.free?.edition !== 'open') return respond(c, notOpen());
     const listed = await useCases.free.invitations().execute({ actor: platformActor(request) });
     return respond(
       c,
@@ -946,7 +987,7 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
 
   app.delete('/platform/invitations/:s', async (c) => {
     const request = c.get('access');
-    if (!useCases.free) return respond(c, notOpen());
+    if (useCases.free?.edition !== 'open') return respond(c, notOpen());
     const subscriptionId = SubscriptionId.fromClaim(c.req.param('s'));
     if (!subscriptionId.ok)
       return respond(c, { ok: false, error: DomainError.notFound('Not found') });
@@ -957,6 +998,77 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
         .execute({ actor: platformActor(request), subscriptionId: subscriptionId.value }),
       204,
     );
+  });
+
+  // ---- The enterprise subscription, to the platform administrator (#707) ----
+
+  app.get('/platform/enterprise', async (c) => {
+    const request = c.get('access');
+    if (!useCases.enterprise) return respond(c, notOpen());
+    const view = await useCases.enterprise.describe().execute({ actor: platformActor(request) });
+    if (!view.ok) return respond(c, view);
+    return c.json(platformEnterpriseSchema.parse(view.value), 200);
+  });
+
+  /** Opens the enterprise subscription when there is none; opening it again changes nothing. */
+  app.put('/platform/enterprise', async (c) => {
+    const request = c.get('access');
+    if (!useCases.enterprise) return respond(c, notOpen());
+    const view = await useCases.enterprise.open().execute({
+      actor: platformActor(request),
+      by: Authorship.byHuman(request.profile.userId),
+    });
+    if (!view.ok) return respond(c, view);
+    return c.json(platformEnterpriseSchema.parse(view.value), 200);
+  });
+
+  /** The members with their storages, those taken away included (RN-SUB-035). */
+  app.get('/platform/enterprise/members', async (c) => {
+    const request = c.get('access');
+    if (!useCases.enterprise) return respond(c, notOpen());
+    const listed = await useCases.enterprise
+      .platformMembers()
+      .execute({ actor: platformActor(request) });
+    if (!listed.ok) return respond(c, listed);
+    return c.json(platformEnterpriseMemberListSchema.parse({ members: listed.value }), 200);
+  });
+
+  /** Marks a member as taken away; their storage stays (RN-SUB-035, INV-11). */
+  app.delete('/platform/enterprise/members/:user', async (c) => {
+    const request = c.get('access');
+    if (!useCases.enterprise) return respond(c, notOpen());
+    const user = UserId.create(c.req.param('user'));
+    if (!user.ok) return respond(c, user);
+    return respond(
+      c,
+      await useCases.enterprise.remove().execute({
+        actor: platformActor(request),
+        user: user.value,
+        by: Authorship.byHuman(request.profile.userId),
+      }),
+      204,
+    );
+  });
+
+  /**
+   * Links every individual subscription of the installation to the
+   * enterprise subscription as its person's storage (RN-SUB-034); with
+   * `apply: false`, says what it would do and writes nothing.
+   */
+  app.post('/platform/enterprise/migrate', async (c) => {
+    const request = c.get('access');
+    if (!useCases.enterprise) return respond(c, notOpen());
+    const body = (await c.req.json().catch(() => ({}))) as { apply?: unknown };
+    if (typeof body.apply !== 'boolean') {
+      return respond(c, err(DomainError.validation('apply is true or false')));
+    }
+    const migrated = await useCases.enterprise.migrate().execute({
+      actor: platformActor(request),
+      apply: body.apply,
+      by: Authorship.byHuman(request.profile.userId),
+    });
+    if (!migrated.ok) return respond(c, migrated);
+    return c.json(enterpriseMigrationSchema.parse(migrated.value), 200);
   });
 
   return app;

@@ -12,12 +12,18 @@
  *
  * Exactly one OWNER exists at any instant (RN-ACC-001), and that is a property
  * of the shape too: ownership is a single field, not a collection.
+ *
+ * A subscription may be a member's storage of the enterprise subscription
+ * (#707, ADR-039): its own key space, its own OWNER, its own status and quota,
+ * and the identifier of the enterprise subscription it belongs to, whose
+ * status governs it too (RN-SUB-007, RN-SUB-033).
  */
 
 import {
   type Authorship,
   createEvent,
   DomainError,
+  ENTERPRISE_SUBSCRIPTION_ID,
   err,
   FREE_SUBSCRIPTION_ID,
   type Instant,
@@ -79,6 +85,8 @@ export class Subscription {
     private _rejectionReason: RejectionReason | null,
     private _version: number,
     private readonly _members: Map<string, Membership>,
+    /** The enterprise subscription this one is a member's storage of, or null (#707). */
+    private _enterpriseId: SubscriptionId | null = null,
   ) {}
 
   /**
@@ -92,9 +100,16 @@ export class Subscription {
     /** The commercial shape, chosen at the request (RN-SUB-018, RN-SUB-019). */
     type?: SubscriptionType;
     quota?: StorageQuota;
+    /**
+     * The enterprise subscription this is a member's storage of (#707): its
+     * type is then `enterprise`, whatever else was said.
+     */
+    enterpriseId?: SubscriptionId;
     by: Authorship;
   }): Result<Subscription, DomainError> {
-    const type = input.type ?? SubscriptionType.DEFAULT;
+    const type = input.enterpriseId
+      ? SubscriptionType.ENTERPRISE
+      : (input.type ?? SubscriptionType.DEFAULT);
     const quota = input.quota ?? StorageQuota.DEFAULT;
     const subscription = new Subscription(
       input.id,
@@ -109,6 +124,7 @@ export class Subscription {
       null,
       0,
       new Map(),
+      input.enterpriseId ?? null,
     );
     subscription.record('SubscriptionRequested', input.by, {
       ownerId: input.ownerId.value,
@@ -157,6 +173,43 @@ export class Subscription {
     return subscription;
   }
 
+  /**
+   * The enterprise subscription of an organization's installation (#707,
+   * RN-SUB-032): at its fixed identifier, held by the platform and by no
+   * person, and active from the start. Like the free one, it is an exception
+   * to RN-ACC-001: it has no OWNER, and every member is the OWNER of a storage
+   * of their own linked to it, and of nothing else.
+   */
+  static openEnterprise(by: Authorship): Subscription {
+    const platform = need(UserId.create(PLATFORM_USER_ID));
+    const subscription = new Subscription(
+      need(SubscriptionId.fromClaim(ENTERPRISE_SUBSCRIPTION_ID)),
+      platform,
+      '',
+      SubscriptionStatus.PENDING_APPROVAL,
+      SubscriptionType.ENTERPRISE,
+      StorageQuota.DEFAULT,
+      by.at,
+      null,
+      null,
+      null,
+      0,
+      new Map(),
+    );
+    subscription.record('SubscriptionRequested', by, {
+      ownerId: PLATFORM_USER_ID,
+      ownerEmail: '',
+      status: 'pending_approval',
+      type: SubscriptionType.ENTERPRISE.name,
+      quota: StorageQuota.DEFAULT.name,
+    });
+    void subscription.transition(SubscriptionStatus.ACTIVE, by, {
+      reviewer: by.user,
+      event: 'SubscriptionApproved',
+    });
+    return subscription;
+  }
+
   static rehydrate(input: {
     id: SubscriptionId;
     ownerId: UserId;
@@ -170,6 +223,7 @@ export class Subscription {
     rejectionReason: RejectionReason | null;
     version: number;
     members: Membership[];
+    enterpriseId?: SubscriptionId | null;
   }): Subscription {
     return new Subscription(
       input.id,
@@ -184,6 +238,7 @@ export class Subscription {
       input.rejectionReason,
       input.version,
       new Map(input.members.map((member) => [member.userId.value, member])),
+      input.enterpriseId ?? null,
     );
   }
 
@@ -226,6 +281,57 @@ export class Subscription {
   /** The free subscription of the open edition (RN-SUB-027). */
   get isFree(): boolean {
     return this._type.equals(SubscriptionType.FREE);
+  }
+
+  /** The enterprise subscription itself, the one an organization's installation keeps (#707). */
+  get isEnterprise(): boolean {
+    return this.id.value === ENTERPRISE_SUBSCRIPTION_ID;
+  }
+
+  /** The enterprise subscription this is a member's storage of, or null (#707). */
+  get enterpriseId(): SubscriptionId | null {
+    return this._enterpriseId;
+  }
+
+  /** Whether this is a member's storage of the enterprise subscription (#707). */
+  get inEnterprise(): boolean {
+    return this._enterpriseId !== null;
+  }
+
+  /**
+   * Links an individual subscription to the enterprise subscription as its
+   * owner's storage (#707, RN-SUB-034): the type becomes `enterprise` and the
+   * link is recorded, and nothing else moves. Not a byte of content, not a
+   * key, not the status, the quota or the owner: what the person had, they
+   * keep, now inside the organization's subscription. Linking it again to the
+   * same enterprise is no change.
+   */
+  joinEnterprise(
+    enterpriseId: SubscriptionId,
+    reviewer: UserId,
+    by: Authorship,
+  ): Result<void, DomainError> {
+    if (this._enterpriseId?.equals(enterpriseId)) return ok();
+    if (this.isEnterprise || this._enterpriseId !== null) {
+      return err(DomainError.conflict('This subscription already belongs to an enterprise'));
+    }
+    if (!this._type.equals(SubscriptionType.INDIVIDUAL)) {
+      return err(
+        DomainError.validation(
+          `Only an individual subscription becomes a member's storage; this one is ${this._type.name}`,
+        ),
+      );
+    }
+    const from = { type: this._type.name, quota: this._quota.name };
+    this._type = SubscriptionType.ENTERPRISE;
+    this._enterpriseId = enterpriseId;
+    this.record('SubscriptionPlanChanged', by, {
+      from,
+      to: { type: this._type.name, quota: this._quota.name },
+      reviewedBy: reviewer.value,
+      enterpriseId: enterpriseId.value,
+    });
+    return ok();
   }
 
   /**
@@ -351,9 +457,13 @@ export class Subscription {
     const quota = to.quota ?? this._quota;
     if (type.equals(this._type) && quota.equals(this._quota)) return ok();
     // The free subscription is one, made by the platform: no plan makes
-    // another, and none turns it into somebody's (RN-SUB-027).
+    // another, and none turns it into somebody's (RN-SUB-027). The enterprise
+    // subscription and its members' storages are made by the platform and by
+    // a first sign-in, and left only by nobody (RN-SUB-032).
     if (!type.equals(this._type) && (!type.requestable || !this._type.requestable)) {
-      return err(DomainError.validation('No plan moves a subscription into or out of free'));
+      return err(
+        DomainError.validation('No plan moves a subscription into or out of free or enterprise'),
+      );
     }
 
     const from = { type: this._type.name, quota: this._quota.name };

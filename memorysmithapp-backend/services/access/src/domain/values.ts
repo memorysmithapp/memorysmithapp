@@ -27,8 +27,12 @@ function bounded(
  * the product does not have. `free` is the common subscription of the open
  * edition (#705, RN-SUB-027): it exists once per installation, is created by
  * the platform, and is never asked for nor reached by a change of plan.
+ * `enterprise` is the one subscription of an organization's installation and
+ * the type of every member's storage linked to it (#707, RN-SUB-032): it is
+ * made by the platform and by a member's first sign-in, never asked for, and
+ * never reached by a change of plan either.
  */
-export const SUBSCRIPTION_TYPES = ['individual', 'free'] as const;
+export const SUBSCRIPTION_TYPES = ['individual', 'free', 'enterprise'] as const;
 
 export type SubscriptionTypeName = (typeof SUBSCRIPTION_TYPES)[number];
 
@@ -38,21 +42,27 @@ export class SubscriptionType {
 
   static readonly INDIVIDUAL = new SubscriptionType('individual');
   static readonly FREE = new SubscriptionType('free');
+  static readonly ENTERPRISE = new SubscriptionType('enterprise');
 
   /** What a subscription gets when nobody says otherwise. */
   static readonly DEFAULT = SubscriptionType.INDIVIDUAL;
 
   /** Whether a person may ask for it, or a plan move a subscription into or out of it. */
   get requestable(): boolean {
-    return this.name !== 'free';
+    return this.name === 'individual';
   }
 
   static create(raw: string): Result<SubscriptionType, DomainError> {
-    const match = SUBSCRIPTION_TYPES.find((type) => type === raw);
-    if (!match) {
-      return err(DomainError.validation(`Not a valid subscription type: ${String(raw)}`));
+    switch (raw) {
+      case 'individual':
+        return ok(SubscriptionType.INDIVIDUAL);
+      case 'free':
+        return ok(SubscriptionType.FREE);
+      case 'enterprise':
+        return ok(SubscriptionType.ENTERPRISE);
+      default:
+        return err(DomainError.validation(`Not a valid subscription type: ${String(raw)}`));
     }
-    return ok(match === 'free' ? SubscriptionType.FREE : SubscriptionType.INDIVIDUAL);
   }
 
   equals(other: unknown): boolean {
@@ -299,8 +309,10 @@ export const ACCESS_LIMITS = {
   authorizerCacheSeconds: 300,
   /**
    * How long a connector stays bound to a refresh token: the refresh token
-   * validity of the connector proxy's app client (identity.stack.ts). A binding
-   * that outlived the token would answer for a credential nobody can present.
+   * validity of the connector proxy's app client (identity.stack.ts), 30 days
+   * unless the installation declares `SESSION_DAYS` (#707), which the core
+   * then reads. A binding that outlived the token would answer for a
+   * credential nobody can present.
    */
   connectorRefreshTokenDays: 30,
   /**

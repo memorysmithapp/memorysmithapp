@@ -37,10 +37,17 @@ export interface DefaultHosts {
 
 export type RepositoryHost = 'github' | 'gitlab' | 'none';
 
-/** How a person signs in where the organization declares its provider (#395). */
-export type SignIn = 'idp' | 'idp+password';
-/** What a person of the provider finds on their first sign-in (#395). */
-export type FirstSignIn = 'request' | 'prepared' | 'automatic';
+/**
+ * How a person signs in where the organization declares its provider: only
+ * through it (#395, #707). The password beside it is gone; an installation
+ * with no provider signs in with the password alone (`SIGN_IN=password`).
+ */
+export type SignIn = 'idp';
+/** The directory an installation asks whether a person is still there (RN-ACC-047, #707). */
+export type IdentityDirectory = 'entra';
+
+/** How long a session lasts, in days, when the installation declares none (#707). */
+export const DEFAULT_SESSION_DAYS = 30;
 
 /**
  * The social providers of the open edition (#705), a closed list: an open
@@ -164,9 +171,10 @@ export interface IdentityProviderConfig {
   /** Whether an address the provider does not assert as verified is taken anyway. */
   readonly trustEmail: boolean;
   readonly signIn: SignIn;
-  readonly firstSignIn: FirstSignIn;
-  /** The quota of a subscription the first sign-in gives, under `automatic`. */
+  /** The quota of the storage a first sign-in gives a member (#707). */
   readonly quota: string | null;
+  /** The directory asked on every renewal of a session, or null for none (`IDP_DIRECTORY`). */
+  readonly directory: IdentityDirectory | null;
   /** The version of the secret `deliver` wrote, so that a new secret changes the template. */
   readonly secretVersion: string | null;
 }
@@ -233,6 +241,11 @@ export interface EnvironmentConfig {
   readonly oidcIssuer?: string;
   /** The organization's identity provider, when the installation declares one (#395). */
   readonly identityProvider?: IdentityProviderConfig;
+  /**
+   * How long a person stays signed in, in days: the refresh token validity of
+   * both app clients, the interface's and the connector's (`SESSION_DAYS`, #707).
+   */
+  readonly sessionDays: number;
   /**
    * The social providers of the open edition (#705), present exactly when the
    * environment is of that edition: memorysmith.app, and an installation that
@@ -525,13 +538,19 @@ export function identityProviderOf(
 ): IdentityProviderConfig | null {
   const named = ['IDP_NAME', 'IDP_ISSUER', 'IDP_CLIENT_ID'];
   const declared = named.filter((key) => value(key) !== '');
-  const choices = [
-    'SIGN_IN',
-    'IDP_FIRST_SIGN_IN',
-    'IDP_EMAIL_CLAIM',
-    'IDP_TRUST_EMAIL',
-    'IDP_QUOTA',
-  ];
+  // Removed in 0.31.0 (#707): a first sign-in on the enterprise edition always
+  // gives a member a storage, so there is nothing left to choose.
+  if (value('IDP_FIRST_SIGN_IN') !== '') {
+    throw new Error(
+      'IDP_FIRST_SIGN_IN is set, and it no longer exists: a first sign-in through the provider always gives the person a storage of their own in the enterprise subscription. Remove it, and set IDP_QUOTA for the quota of that storage.',
+    );
+  }
+  if (value('SIGN_IN') === 'idp+password') {
+    throw new Error(
+      'SIGN_IN is "idp+password", which no longer exists: with a provider a person signs in only through it, so declare SIGN_IN=idp or leave it out; the platform administrator keeps a password through the admin API (onboard --set-password).',
+    );
+  }
+  const choices = ['SIGN_IN', 'IDP_EMAIL_CLAIM', 'IDP_TRUST_EMAIL', 'IDP_QUOTA', 'IDP_DIRECTORY'];
   if (declared.length === 0) {
     // SIGN_IN=password says there is no provider on purpose: a delivery that
     // removes the one an installation has is refused without it.
@@ -563,15 +582,11 @@ export function identityProviderOf(
       `IDP_ISSUER is "${issuer}": the https address of the realm, e.g. https://sso.example.com/realms/acme.`,
     );
   }
-  const signIn = (value('SIGN_IN') || 'idp+password') as SignIn;
-  if (!['idp', 'idp+password'].includes(signIn)) {
+  const signIn = (value('SIGN_IN') || 'idp') as SignIn;
+  if (signIn !== 'idp') {
     throw new Error(
-      `SIGN_IN is "${signIn}": with a provider it is idp or idp+password, and password only with none.`,
+      `SIGN_IN is "${signIn}": with a provider it is idp, and password only with none.`,
     );
-  }
-  const firstSignIn = (value('IDP_FIRST_SIGN_IN') || 'request') as FirstSignIn;
-  if (!['request', 'prepared', 'automatic'].includes(firstSignIn)) {
-    throw new Error(`IDP_FIRST_SIGN_IN is "${firstSignIn}": it is request, prepared or automatic.`);
   }
   const emailClaim = value('IDP_EMAIL_CLAIM') || 'email';
   if (!/^[A-Za-z_][\w.:-]{0,63}$/.test(emailClaim)) {
@@ -582,14 +597,20 @@ export function identityProviderOf(
     throw new Error(`IDP_TRUST_EMAIL is "${trust}": it is true or false.`);
   }
   const quota = value('IDP_QUOTA');
-  if (quota !== '' && firstSignIn !== 'automatic') {
-    throw new Error(
-      'IDP_QUOTA is the quota of the subscription a first sign-in gives, and only IDP_FIRST_SIGN_IN=automatic gives one.',
-    );
-  }
   // The quotas a subscription may hold, as the Access service names them.
   if (quota !== '' && !['500MB', '1GB', '2GB'].includes(quota)) {
     throw new Error(`IDP_QUOTA is "${quota}": it is 500MB, 1GB or 2GB.`);
+  }
+  const directory = value('IDP_DIRECTORY');
+  if (directory !== '' && directory !== 'entra') {
+    throw new Error(
+      `IDP_DIRECTORY is "${directory}": it is entra, for a provider of Microsoft Entra ID, or left out.`,
+    );
+  }
+  if (directory === 'entra' && !entraTenantOf(issuer)) {
+    throw new Error(
+      `IDP_DIRECTORY is entra, and IDP_ISSUER is not of Microsoft Entra ID: it is https://login.microsoftonline.com/<tenant>/v2.0.`,
+    );
   }
   const version = String(node.tryGetContext('idpSecretVersion') ?? '').trim();
 
@@ -600,8 +621,8 @@ export function identityProviderOf(
     emailClaim,
     trustEmail: trust === 'true',
     signIn,
-    firstSignIn,
     quota: quota || null,
+    directory: directory === 'entra' ? 'entra' : null,
     secretVersion: version || null,
   };
 }
@@ -682,9 +703,24 @@ export function installationEnvironmentOf(
     ...(oidcProviderArn ? { oidcProviderArn } : {}),
     oidcIssuer,
     ...(identityProvider ? { identityProvider } : {}),
+    sessionDays: sessionDaysOf(value('SESSION_DAYS')),
     ...(socialProviders ? { socialProviders } : {}),
     ...(relay ? { relay } : {}),
   };
+}
+
+/**
+ * How long a person stays signed in (#707): `SESSION_DAYS`, a whole number of
+ * days from 1 to 365, the refresh token validity of both app clients; 30 when
+ * left out.
+ */
+export function sessionDaysOf(given = ''): number {
+  if (given === '') return DEFAULT_SESSION_DAYS;
+  const days = Number(given);
+  if (!/^\d+$/.test(given) || days < 1 || days > 365) {
+    throw new Error(`SESSION_DAYS is "${given}": a whole number of days from 1 to 365.`);
+  }
+  return days;
 }
 
 /**

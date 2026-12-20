@@ -9,29 +9,23 @@
  * (RN-ACC-039). The link is made once, on this first sign-in; every later
  * one finds it and never comes here.
  *
- * What a person finds without an account is the installation's choice
- * (RN-ACC-040): an account to ask for a subscription from, nothing at all
- * unless one was prepared, or an account with its subscription already active
- * (RN-SUB-026).
+ * What a person finds without an account is the edition's (RN-ACC-040): on
+ * the enterprise edition, an account that is a member of the enterprise
+ * subscription, with an empty storage of its own (RN-SUB-026, #707); on the
+ * open edition, an account with no subscription, whom the token trigger seats
+ * in the free subscription (RN-SUB-027).
  */
 
 import {
-  Authorship,
   DomainError,
   err,
   type Instant,
   ok,
   type Result,
-  SubscriptionId,
-  SubscriptionStatus,
   type UserId,
 } from '@memorysmithapp/kernel';
-import { Subscription } from '../domain/subscription/Subscription.js';
 import { Email, type StorageQuota } from '../domain/values.js';
-import type { SubscriptionOnboarding } from '../domain/ports/index.js';
-
-/** What a person of the provider finds on their first sign-in. */
-export type FirstSignIn = 'request' | 'prepared' | 'automatic';
+import type { JoinEnterprise } from './enterprise.js';
 
 /**
  * The social providers of the open edition (#705), a closed list. Each has
@@ -98,7 +92,6 @@ export interface FederatedAccounts {
 }
 
 export interface FederationPolicy {
-  readonly firstSignIn: FirstSignIn;
   /** The claim the address travels in, named when it is missing. */
   readonly emailClaim: string;
   /** Whether the provider must assert the address as verified. */
@@ -109,7 +102,7 @@ export interface FederationPolicy {
    * to it.
    */
   readonly social?: boolean;
-  /** The quota of the subscription `automatic` gives. */
+  /** The quota of the storage a first sign-in on the enterprise edition gives. */
   readonly quota: StorageQuota;
 }
 
@@ -127,7 +120,11 @@ export interface FirstFederatedSignIn {
 export class FederatedSignIn {
   constructor(
     private readonly accounts: FederatedAccounts,
-    private readonly onboarding: SubscriptionOnboarding,
+    /**
+     * Where a person of the enterprise edition gets their storage (#707); null
+     * on the open edition, whose first sign-in gives no subscription.
+     */
+    private readonly members: JoinEnterprise | null,
     private readonly policy: FederationPolicy,
   ) {}
 
@@ -209,19 +206,20 @@ export class FederatedSignIn {
       // somebody typed (RN-ACC-021).
       if (!account.name && name) await this.accounts.setName(account, name);
     } else {
-      if (this.policy.firstSignIn === 'prepared') {
-        return err(
-          DomainError.notFound(
-            `${email.value.value} has no account in this installation: ask whoever operates it to prepare one`,
-          ),
-        );
-      }
       account = await this.accounts.create(email.value, name);
       created = true;
     }
 
-    if (this.policy.firstSignIn === 'automatic') {
-      const given = await this.subscribe(account.userId, email.value, input.at);
+    // Whoever the organization's provider lets in is a member of the
+    // enterprise subscription, with a storage of their own (RN-SUB-026); the
+    // platform administrator never is one (INV-12).
+    if (!this.policy.social && this.members && !account.platformAdministrator) {
+      const given = await this.members.execute({
+        owner: account.userId,
+        email: email.value.value,
+        quota: this.policy.quota,
+        at: input.at,
+      });
       if (!given.ok) return given;
     }
 
@@ -233,45 +231,5 @@ export class FederatedSignIn {
     // no client of the open edition accepts anyway.
     if (this.policy.social) await this.accounts.retirePassword(account);
     return ok({ userId: account.userId, created });
-  }
-
-  /**
-   * The subscription `automatic` gives (RN-SUB-026): requested and approved
-   * in one write, the person recorded as who asked and as who approved, since
-   * the approval is the installation's declaration and nobody else's act.
-   */
-  private async subscribe(
-    owner: UserId,
-    email: Email,
-    at: Instant,
-  ): Promise<Result<void, DomainError>> {
-    if (await this.onboarding.ownedBy(owner)) return ok();
-    const by = Authorship.byHuman(owner, at);
-    const requested = Subscription.request({
-      id: SubscriptionId.generate(),
-      ownerId: owner,
-      ownerEmail: email.value,
-      quota: this.policy.quota,
-      by,
-    });
-    if (!requested.ok) return requested;
-    const approved = requested.value.approve(SubscriptionStatus.ACTIVE, owner, by);
-    if (!approved.ok) return approved;
-    const written = await this.onboarding.create({
-      subscription: requested.value,
-      link: {
-        userId: owner,
-        subscriptionId: requested.value.id,
-        isOwner: true,
-        isDefault: true,
-        joinedAt: at.toISOString(),
-      },
-    });
-    if (!written.ok) {
-      return err(
-        DomainError.conflict('The subscription of this account was being written already'),
-      );
-    }
-    return ok();
   }
 }

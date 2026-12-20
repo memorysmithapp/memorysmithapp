@@ -19,17 +19,21 @@
  *  - The status travels inside the token and therefore AGES WITH IT: a
  *    suspension takes effect on the next refresh. The delay is declared, and
  *    it is the same nature as the five minutes of the authorizer cache.
+ *  - A member's storage of the enterprise subscription (#707) carries the
+ *    status of its own META combined with the enterprise subscription's: while
+ *    the enterprise subscription grants no access, the claim is its status,
+ *    whatever the storage's says (RN-SUB-033).
  *
  * On an installation with the organization's identity provider it also takes
  * the face of a federated person again on every sign-in, never on a refresh
  * of the token (RN-ACC-046, #561), and nothing of that ever changes the
  * claims or fails the token.
  *
- * A refresh never reaches the provider, so on an installation of Microsoft
- * Entra ID it asks the directory, on every refresh of a federated account,
- * whether the person is still there and enabled, and refuses the token when
- * the directory says they are not (RN-ACC-047). A directory it cannot ask
- * refuses nothing.
+ * A refresh never reaches the provider, so on an installation that declares
+ * its directory (`IDP_DIRECTORY`, only `entra` implemented) it asks that
+ * directory, on every refresh of a federated account, whether the person is
+ * still there and enabled, and refuses the token when the directory says they
+ * are not (RN-ACC-047). A directory it cannot ask refuses nothing.
  */
 
 import { observe } from '@memorysmithapp/observability';
@@ -47,7 +51,7 @@ import {
 import { NULL_OUTBOX_SINK } from '../outbound/dynamodb/items.js';
 import { CognitoAccountDirectory } from '../outbound/cognito/CognitoAccountDirectory.js';
 import { noticesOf } from '../outbound/mail/MailedPlatformNotices.js';
-import { refusesRefresh } from '../../application/directory-status.js';
+import { refusesRefresh, type DirectoryStatus } from '../../application/directory-status.js';
 import { RefreshFederatedFace, type DirectoryPictures } from '../../application/federated-face.js';
 import { Email } from '../../domain/values.js';
 import { GraphDirectoryPictures, type GraphApp } from '../outbound/graph/GraphDirectoryPictures.js';
@@ -134,7 +138,7 @@ async function claimsOf(event: TriggerEvent): Promise<TriggerEvent> {
   const meta = await db.send(
     new GetCommand({ TableName: tableName, Key: { PK: `S#${subscriptionId}`, SK: 'META' } }),
   );
-  const status = String(meta.Item?.['status'] ?? 'pending_approval');
+  const status = await combinedStatus(meta.Item);
 
   if (process.env['FACES'] === 'on' && event.triggerSource !== 'TokenGeneration_RefreshTokens') {
     await refreshFace(event.request.userAttributes, userId, subscriptionId, status);
@@ -145,6 +149,26 @@ async function claimsOf(event: TriggerEvent): Promise<TriggerEvent> {
     subscription_id: subscriptionId,
     subscription_status: status,
   });
+}
+
+const GRANTING = new Set(['trial', 'active']);
+
+/**
+ * The status the token carries for a subscription (RN-SUB-033): its own, or,
+ * for a member's storage of the enterprise subscription (#707), the
+ * enterprise subscription's while that one grants no access. A storage whose
+ * enterprise subscription cannot be found keeps its own.
+ */
+export async function combinedStatus(meta: Record<string, unknown> | undefined): Promise<string> {
+  const own = String(meta?.['status'] ?? 'pending_approval');
+  const enterpriseId = meta?.['enterpriseId'];
+  if (typeof enterpriseId !== 'string' || enterpriseId === '') return own;
+  const enterprise = await db.send(
+    new GetCommand({ TableName: tableName, Key: { PK: `S#${enterpriseId}`, SK: 'META' } }),
+  );
+  const governing = enterprise.Item?.['status'];
+  if (typeof governing !== 'string' || GRANTING.has(governing)) return own;
+  return governing;
 }
 
 /**
@@ -237,6 +261,22 @@ function directory(attributes: Record<string, string>): DirectoryPictures | null
 const NO_PICTURE: DirectoryPictures = { pictureOf: async () => ({ kind: 'none' }) };
 
 /**
+ * The directory the installation declares (`IDP_DIRECTORY`, RN-ACC-047), by
+ * its adapter: Microsoft Entra ID asked through Graph, the one implemented,
+ * or none, and then a refresh asks nobody. Another provider is one adapter.
+ */
+export function declaredDirectory(): DirectoryStatus | null {
+  switch (process.env['DIRECTORY']) {
+    case 'entra': {
+      const app = graphApp();
+      return app ? new GraphDirectoryStatus(app) : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/**
  * Refuses the refresh of a federated account whose person the directory no
  * longer holds or has disabled (RN-ACC-047). The pool answers the refresh
  * with the error, the interface signs the person out, and the connector's
@@ -244,10 +284,10 @@ const NO_PICTURE: DirectoryPictures = { pictureOf: async () => ({ kind: 'none' }
  */
 async function refuseWhoLeftTheDirectory(attributes: Record<string, string>): Promise<void> {
   if (!isFederated(attributes)) return;
-  const app = graphApp();
+  const directory = declaredDirectory();
   const email = Email.create(attributes['email'] ?? '');
-  if (!app || !email.ok) return;
-  const standing = await new GraphDirectoryStatus(app).standingOf(email.value);
+  if (!directory || !email.ok) return;
+  const standing = await directory.standingOf(email.value);
   if (refusesRefresh(standing)) {
     throw new Error(
       standing === 'gone'

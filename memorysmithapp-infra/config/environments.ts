@@ -25,6 +25,7 @@
 import {
   budgetOf,
   choiceOf,
+  DEFAULT_SESSION_DAYS,
   installationEnvironmentOf,
   socialProvidersOf,
   type ContextReader,
@@ -199,6 +200,7 @@ export function environmentOf(
     community: projectCommunityOf(node, requested),
     ...(notified ? { alarmEmail } : {}),
     ...(budget ? { budget } : {}),
+    sessionDays: DEFAULT_SESSION_DAYS,
     socialProviders,
   };
 }
