@@ -227,17 +227,20 @@ export interface FileStore {
    */
   peekAssembled(key: string, versionId: string, bytes: number): Promise<Uint8Array | null>;
   /**
-   * Makes a file out of that whole, if and only if its bytes hash to `sha256`:
-   * reading it hashes it, and a copy inside the store writes it where a file
-   * lives, so the bytes never pass through the function a second time. It
-   * answers `mismatch` rather than keeping what merely looks like the file.
+   * Makes a file out of that whole, if and only if its bytes hash to `sha256`
+   * and number exactly `bytes`, the size the storage was admitted for: reading
+   * it hashes and counts it, and a copy inside the store writes it where a
+   * file lives, so the bytes never pass through the function a second time. It
+   * answers `mismatch` for another hash and `size-mismatch` for another size,
+   * rather than keeping what merely looks like the file.
    */
   adoptAssembled(input: {
     key: string;
     versionId: string;
     mimeType: string;
     sha256: string;
-  }): Promise<ContentRef | 'mismatch' | null>;
+    bytes: number;
+  }): Promise<ContentRef | 'mismatch' | 'size-mismatch' | null>;
   signedUrl(
     ref: ContentRef,
     downloadName: string,

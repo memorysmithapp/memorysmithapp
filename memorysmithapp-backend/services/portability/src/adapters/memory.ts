@@ -46,8 +46,14 @@ export class InMemoryPartStore implements PartStore {
     return multipartId;
   }
 
-  async signPart(key: string, multipartId: string, part: number, seconds: number): Promise<string> {
-    return `memory://${key}?uploadId=${multipartId}&partNumber=${part}&expires=${seconds}`;
+  async signPart(
+    key: string,
+    multipartId: string,
+    part: number,
+    bytes: number,
+    seconds: number,
+  ): Promise<string> {
+    return `memory://${key}?uploadId=${multipartId}&partNumber=${part}&bytes=${bytes}&expires=${seconds}`;
   }
 
   /** What a PUT to a signed address does. */
@@ -68,13 +74,16 @@ export class InMemoryPartStore implements PartStore {
       .map(([part, each]) => ({ part, lastModified: each.at }));
   }
 
-  async completeMultipart(key: string, multipartId: string): Promise<string> {
+  async completeMultipart(
+    key: string,
+    multipartId: string,
+  ): Promise<{ versionId: string; bytes: number }> {
     const found = this.multiparts.get(multipartId);
     if (!found) throw new Error('NoSuchUpload');
     const ordered = [...found.parts.entries()].sort(([left], [right]) => left - right);
     const whole = Buffer.concat(ordered.map(([, each]) => each.bytes));
     this.multiparts.delete(multipartId);
-    return this.putObject(key, whole);
+    return { versionId: await this.putObject(key, whole), bytes: whole.byteLength };
   }
 
   async abortMultipart(_key: string, multipartId: string): Promise<void> {

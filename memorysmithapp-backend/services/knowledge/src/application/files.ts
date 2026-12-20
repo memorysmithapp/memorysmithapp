@@ -304,8 +304,17 @@ export class KeepAssembledFile {
       versionId: input.assembled.versionId,
       mimeType: type,
       sha256: input.assembled.sha256,
+      bytes: input.assembled.size,
     });
     if (ref === null) return err(DomainError.notFound('The parts of this upload are not there'));
+    if (ref === 'size-mismatch') {
+      return err(
+        DomainError.validation(
+          `The bytes that arrived are not the ${input.assembled.size} declared for the file, so nothing was kept`,
+          { reason: 'HASH_MISMATCH' },
+        ),
+      );
+    }
     if (ref === 'mismatch') {
       return err(
         DomainError.validation(

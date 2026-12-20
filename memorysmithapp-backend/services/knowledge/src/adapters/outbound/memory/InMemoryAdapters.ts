@@ -672,9 +672,11 @@ export class InMemoryFileStore implements FileStore {
     versionId: string;
     mimeType: string;
     sha256: string;
-  }): Promise<ContentRef | 'mismatch' | null> {
+    bytes: number;
+  }): Promise<ContentRef | 'mismatch' | 'size-mismatch' | null> {
     const whole = this.uploads.get(`${input.key}@${input.versionId}`);
     if (!whole) return null;
+    if (whole.byteLength !== input.bytes) return 'size-mismatch';
     if (createHash('sha256').update(whole).digest('hex') !== input.sha256) return 'mismatch';
     return this.put(whole, input.mimeType);
   }

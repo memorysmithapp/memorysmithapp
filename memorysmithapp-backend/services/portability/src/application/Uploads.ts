@@ -77,15 +77,28 @@ export const PART_URL_SECONDS = 3600;
 export interface PartStore {
   /** Opens the multipart upload of an upload, and answers its identifier. */
   startMultipart(key: string, mimeType: string): Promise<string>;
-  /** A short-lived address a plain PUT of the bytes of one part is sent to. */
-  signPart(key: string, multipartId: string, part: number, seconds: number): Promise<string>;
+  /**
+   * A short-lived address a plain PUT of the bytes of one part is sent to,
+   * signed for exactly `bytes` of them: the store refuses a body of any other
+   * length, so a part holds what the declared size leaves for it and no more.
+   */
+  signPart(
+    key: string,
+    multipartId: string,
+    part: number,
+    bytes: number,
+    seconds: number,
+  ): Promise<string>;
   /** The parts the store holds, or `null` when the multipart upload is gone. */
   listParts(
     key: string,
     multipartId: string,
   ): Promise<Array<{ part: number; lastModified: string | null }> | null>;
-  /** Joins the parts in place, and answers the revision the whole was written as. */
-  completeMultipart(key: string, multipartId: string): Promise<string>;
+  /** Joins the parts in place, and answers the revision the whole was written as and its size. */
+  completeMultipart(
+    key: string,
+    multipartId: string,
+  ): Promise<{ versionId: string; bytes: number }>;
   abortMultipart(key: string, multipartId: string): Promise<void>;
   /** Destroys one revision: its bytes, not a marker hiding them. */
   destroy(key: string, versionId: string): Promise<void>;
@@ -160,6 +173,15 @@ async function takeKept(
 /** Every part number of an upload, from 1. */
 function everyPart(upload: TransferUpload): number[] {
   return Array.from({ length: upload.partCount }, (_, index) => index + 1);
+}
+
+/**
+ * How many bytes a part holds (RN-PRT-027): the part size the server chose for
+ * every part but the last, and what the declared size leaves for the last.
+ */
+export function partBytesOf(upload: TransferUpload, size: number, part: number): number {
+  if (part < upload.partCount) return upload.partSize;
+  return Math.max(0, size - upload.partSize * (upload.partCount - 1));
 }
 
 /** The parts that arrived, by number; all of them once the whole is assembled. */
@@ -247,7 +269,13 @@ async function statusOf(
   const targets = await Promise.all(
     missing.map(async (part) => ({
       part,
-      url: await parts.signPart(key, multipartId, part, PART_URL_SECONDS),
+      url: await parts.signPart(
+        key,
+        multipartId,
+        part,
+        partBytesOf(upload, transfer.bytes, part),
+        PART_URL_SECONDS,
+      ),
     })),
   );
   const expiresAt = Instant.fromEpochMillis(Instant.now().epochMillis + PART_URL_SECONDS * 1000);
@@ -566,11 +594,38 @@ export class FinishUpload {
       );
     }
     if (!upload.multipartId) return err(DomainError.notFound('Upload not found'));
-    const versionId = await this.parts.completeMultipart(key, upload.multipartId);
+    const joined = await this.parts.completeMultipart(key, upload.multipartId);
+    if (joined.bytes !== transfer.bytes) {
+      // The whole is not the size declared at the start, which is what the
+      // room was reserved for (RN-SUB-025): it ends as failed, with nothing
+      // of it left in the store and its reservation given back.
+      const refused = DomainError.validation(
+        `The bytes that arrived are ${joined.bytes}, not the ${transfer.bytes} declared for the file, so nothing was kept`,
+        { reason: 'HASH_MISMATCH' },
+      );
+      await this.parts.destroy(key, joined.versionId).catch(() => undefined);
+      if (transfer.notebookId) {
+        await this.transfers.addTransitBytes(-transfer.bytes, transfer.notebookId);
+      }
+      await this.transfers.patch(this.userId, transfer.transferId, {
+        status: 'failed',
+        finishedAt: Instant.now().toISOString(),
+        failure: 'HASH_MISMATCH',
+        upload: {
+          ...upload,
+          parts: {},
+          assembled: null,
+          multipartId: null,
+          finishing: null,
+          refusal: refusalOf(refused),
+        },
+      });
+      return err(refused);
+    }
     await this.transfers.patch(this.userId, transfer.transferId, {
-      upload: { ...upload, parts: {}, multipartId: null, assembled: versionId },
+      upload: { ...upload, parts: {}, multipartId: null, assembled: joined.versionId },
     });
-    return ok(versionId);
+    return ok(joined.versionId);
   }
 }
 

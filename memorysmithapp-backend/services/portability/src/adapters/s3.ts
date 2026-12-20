@@ -585,7 +585,18 @@ export class S3PartStore implements PartStore {
     return started.UploadId;
   }
 
-  async signPart(key: string, multipartId: string, part: number, seconds: number): Promise<string> {
+  /**
+   * The length is signed with the address: S3 refuses a PUT whose body is
+   * longer or shorter than it, so a part cannot carry more than the declared
+   * size leaves for it, whatever the client sends.
+   */
+  async signPart(
+    key: string,
+    multipartId: string,
+    part: number,
+    bytes: number,
+    seconds: number,
+  ): Promise<string> {
     const signed = await getSignedUrl(
       this.signer,
       new UploadPartCommand({
@@ -593,6 +604,7 @@ export class S3PartStore implements PartStore {
         Key: key,
         UploadId: multipartId,
         PartNumber: part,
+        ContentLength: bytes,
       }),
       { expiresIn: seconds },
     );
@@ -631,7 +643,15 @@ export class S3PartStore implements PartStore {
     return listed;
   }
 
-  async completeMultipart(key: string, multipartId: string): Promise<string> {
+  /**
+   * Joins the parts, then reads back the size of the revision it wrote: the
+   * finish holds the whole to the size declared at the start, and only the
+   * store knows what the parts added up to.
+   */
+  async completeMultipart(
+    key: string,
+    multipartId: string,
+  ): Promise<{ versionId: string; bytes: number }> {
     const parts: Array<{ PartNumber: number; ETag: string }> = [];
     let marker: string | undefined;
     do {
@@ -661,7 +681,13 @@ export class S3PartStore implements PartStore {
     if (!completed.VersionId) {
       throw new Error(`Bucket ${this.bucket} returned no VersionId: versioning must be enabled`);
     }
-    return completed.VersionId;
+    const head = await this.s3.send(
+      new HeadObjectCommand({ Bucket: this.bucket, Key: key, VersionId: completed.VersionId }),
+    );
+    if (head.ContentLength === undefined) {
+      throw new Error(`Bucket ${this.bucket} answered no size for the joined upload`);
+    }
+    return { versionId: completed.VersionId, bytes: head.ContentLength };
   }
 
   async abortMultipart(key: string, multipartId: string): Promise<void> {

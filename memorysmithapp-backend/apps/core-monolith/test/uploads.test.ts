@@ -220,6 +220,45 @@ describe('an upload in parts', () => {
     ).toBe(204);
   });
 
+  it('ends as failed, keeping nothing, when the whole is larger than the size declared', async () => {
+    const notebookId = await notebook();
+    const whole = picture(9000);
+    const status = uploadStatusSchema.parse(
+      await (
+        await begin({
+          notebookId,
+          name: 'foto maior',
+          mimeType: 'image/png',
+          purpose: 'Uma foto',
+          // The room is asked for 1500 bytes, while the hash is of the 9000
+          // that are sent.
+          size: 1500,
+          sha256: sha(whole),
+        })
+      ).json(),
+    );
+    expect(new URL(status.targets[0]?.url ?? '').searchParams.get('bytes')).toBe('1500');
+    // A store that took a body of any length, as one signed for none did.
+    const multipartId = /uploadId=([^&]+)/.exec(status.targets[0]?.url ?? '')?.[1] ?? '';
+    harness.parts.receivePart(multipartId, 1, whole);
+
+    const finished = await call(`/portability/uploads/${status.transfer.transferId}/finish`, {
+      method: 'POST',
+    });
+    expect(finished.status).toBe(400);
+
+    const transfers = transferListSchema.parse(await (await call('/portability/transfers')).json());
+    expect(transfers.transfers[0]).toMatchObject({ status: 'failed', failure: 'HASH_MISMATCH' });
+    expect(transfers.transitBytes).toBe(0);
+    const files = fileListSchema.parse(
+      await (await call(`/knowledge/notebooks/${notebookId}/files`)).json(),
+    );
+    expect(files.files).toEqual([]);
+    expect([...harness.parts.objects.keys()]).toEqual([]);
+    const usage = subscriptionUsageSchema.parse(await (await call('/access/usage')).json());
+    expect(usage.byType.files).toEqual({ count: 0, bytes: 0 });
+  });
+
   it('refuses before a byte travels: a type it does not keep, no room, a name the notebook keeps', async () => {
     const notebookId = await notebook();
     const base = {
@@ -297,6 +336,13 @@ describe('an upload whose parts travel by URL', () => {
     // 8 MiB a part: three parts, an address for each.
     expect(status.transfer.upload?.partCount).toBe(3);
     expect(status.targets.map((each) => each.part)).toEqual([1, 2, 3]);
+    // Each address is signed for the exact length of its part, the last for
+    // what the declared size leaves.
+    expect(status.targets.map((each) => new URL(each.url).searchParams.get('bytes'))).toEqual([
+      String(8 * 1024 * 1024),
+      String(8 * 1024 * 1024),
+      String(4 * 1024 * 1024),
+    ]);
 
     const multipartId = /uploadId=([^&]+)/.exec(status.targets[0]?.url ?? '')?.[1] ?? '';
     const size = 8 * 1024 * 1024;
