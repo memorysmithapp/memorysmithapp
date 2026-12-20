@@ -106,6 +106,15 @@ export const PURGE_DELAY = Duration.minutes(1);
  */
 export const CATALOG_QUERY_STRINGS = ['q', 'language', 'tag', 'limit', 'cursor'] as const;
 
+/**
+ * Where the API writes an object wearing the tag the content bucket expires
+ * with every version in a day (`lifecycle=export`): the upload of an import,
+ * which a browser puts through a link the API signs and a kept export is
+ * copied to, and the draft of a preview. Tagging is granted there and nowhere
+ * else, so no revision of a note or a file can be tagged to expire (INV-08).
+ */
+export const API_TAGGED_OBJECTS = ['s/*/imports/*', 's/*/previews/*'] as const;
+
 export interface ApiStackProps extends StackProps {
   readonly environment: EnvironmentConfig;
   readonly data: DataStack;
@@ -279,7 +288,7 @@ export class ApiStack extends Stack {
      * (RN-KNW-047). The API writes revisions and never destroys one.
      */
     props.data.contentBucket.grantRead(api.function);
-    props.data.contentBucket.grantPut(api.function);
+    grantUntaggedPut(props.data.contentBucket, api.function, API_TAGGED_OBJECTS);
     /**
      * Deleting a kept export destroys its bytes (RN-PRT-020), and on a
      * versioned bucket that means deleting a VERSION. It is scoped to
@@ -593,7 +602,9 @@ export class ApiStack extends Stack {
     // Read alone: the projections are written by the projector, from events (#517).
     props.data.discoveryTable.table.grantReadData(transfers.function);
     props.data.contentBucket.grantRead(transfers.function);
-    props.data.contentBucket.grantPut(transfers.function);
+    // It tags nothing: an export is kept untagged (RN-PRT-020), and the copy
+    // of a model and the entries an import stages are discarded by revision.
+    grantUntaggedPut(props.data.contentBucket, transfers.function, []);
     /**
      * An import discards its upload once it ends, whichever way it ended
      * (RN-PRT-014). The API used to hold this, because the import used to run
@@ -677,8 +688,16 @@ export class ApiStack extends Stack {
     // `previews/` alone, and reads only the draft a preview draws (#260),
     // which the API kept under `previews/`: the page reads everything else
     // through the API, as the person who asked.
-    props.data.contentBucket.grantPut(printer.function, 's/*/prints/*');
-    props.data.contentBucket.grantPut(printer.function, 's/*/previews/*');
+    // Each of them tagged to expire in a day, and nothing it may tag but them.
+    printer.function.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:PutObject', 's3:PutObjectTagging'],
+        resources: [
+          props.data.contentBucket.arnForObjects('s/*/prints/*'),
+          props.data.contentBucket.arnForObjects('s/*/previews/*'),
+        ],
+      }),
+    );
     props.data.contentBucket.grantRead(printer.function, 's/*/previews/*');
 
     mandatoryAlarm(this, 'PrintDeadLetterDepth', {
@@ -1095,4 +1114,33 @@ function handler(event) {
     }
     return publicCatalog.function;
   }
+}
+
+/**
+ * Put on every object of the bucket, and nothing that changes an object
+ * already written: `grantPut` also carries `s3:PutObjectTagging` and
+ * `s3:PutObjectVersionTagging` on the whole bucket, and a tag is what the
+ * lifecycle rule of the bucket expires every version by, so a function holding
+ * them could have any revision destroyed (INV-08). S3 asks `s3:PutObjectTagging`
+ * of a write that carries tags too, so a tagged write is allowed only under
+ * `tagged`, and an untagged one everywhere.
+ */
+function grantUntaggedPut(
+  bucket: DataStack['contentBucket'],
+  fn: IFunction,
+  tagged: readonly string[],
+): void {
+  fn.addToRolePolicy(
+    new PolicyStatement({
+      actions: ['s3:PutObject', 's3:AbortMultipartUpload'],
+      resources: [bucket.arnForObjects('*')],
+    }),
+  );
+  if (tagged.length === 0) return;
+  fn.addToRolePolicy(
+    new PolicyStatement({
+      actions: ['s3:PutObjectTagging'],
+      resources: tagged.map((pattern) => bucket.arnForObjects(pattern)),
+    }),
+  );
 }

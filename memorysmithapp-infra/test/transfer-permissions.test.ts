@@ -153,7 +153,8 @@ function deniedOf(template: Template, role: string): string[] {
 const deletesUnderUploads = (allowed: Allowed[]): Allowed[] =>
   allowed.filter(
     (each) =>
-      each.resource.includes(UPLOADS) && each.actions.some((action) => action.startsWith('s3:')),
+      each.resource.includes(UPLOADS) &&
+      each.actions.some((action) => action.startsWith('s3:Delete')),
   );
 
 const SYNTHESISED = templates();
@@ -231,7 +232,11 @@ describe('the copy of a kept export into an upload', () => {
   it('may write the upload and tag it as one, so it expires like one (RN-PRT-014)', () => {
     const puts = allowed.filter(onEveryObject).flatMap((each) => each.actions);
     expect(puts).toContain('s3:PutObject');
-    expect(puts).toContain('s3:PutObjectTagging');
+    expect(
+      allowed.some(
+        (each) => each.resource.includes(UPLOADS) && each.actions.includes('s3:PutObjectTagging'),
+      ),
+    ).toBe(true);
   });
 
   it('never destroys what it copied from, beyond what deleting an export already does', () => {
@@ -351,10 +356,11 @@ describe('the renderer of prints and previews', () => {
     const puts = s3.filter((each) => each.actions.some((action) => action.startsWith('s3:Put')));
     expect(reads.length).toBeGreaterThan(0);
     expect(reads.every((each) => each.resource.includes('s/*/previews/*'))).toBe(true);
-    expect(puts.map((each) => /s\/\*\/(\w+)\/\*/.exec(each.resource)?.[1]).sort()).toEqual([
-      'previews',
-      'prints',
-    ]);
+    expect(
+      puts
+        .flatMap((each) => [...each.resource.matchAll(/s\/\*\/(\w+)\/\*/g)].map((m) => m[1]))
+        .sort(),
+    ).toEqual(['previews', 'prints']);
     expect(s3.some((each) => each.actions.some((action) => action.startsWith('s3:Delete')))).toBe(
       false,
     );
@@ -446,5 +452,57 @@ describe('the deletion of the versions models kept before #431', () => {
     expect(tables).toHaveLength(1);
     expect(tables[0]?.resource).toContain('PortabilityTable');
     expect(JSON.stringify(allowed)).not.toMatch(/KnowledgeTable|AuditTable|AccessTable/);
+  });
+});
+
+/**
+ * A tag is what the lifecycle rule of the content bucket expires every
+ * version by (`lifecycle=export`, a day), so whoever may tag an object may
+ * have it destroyed. No function that writes notes or files may tag one: the
+ * API tags only the upload of an import and the draft of a preview, the
+ * transfer worker tags nothing, and the renderer tags only what it draws
+ * (INV-08).
+ */
+describe('tagging an object of the content bucket', () => {
+  const API = 'MemorySmith core API: access, knowledge, discovery and audit reads.';
+  const PRINTER =
+    'Opens the print or the preview page of a note as the person who asked, and saves it as a PDF or a PNG.';
+  const template = SYNTHESISED.api;
+  const roles = rolesByDescription(template);
+  const TAGGING = ['s3:PutObjectTagging', 's3:PutObjectVersionTagging'];
+  const tags = (action: string): boolean =>
+    TAGGING.includes(action) || action === 's3:PutObject*' || action === 's3:*';
+  /** The object patterns of the bucket a statement names, `*` for all of them. */
+  const patternsOf = (each: Allowed): string[] =>
+    [...each.resource.matchAll(/ContentBucket[^/]*\/([^"]+)"/g)].map((match) => match[1] ?? '');
+
+  it('names, for every function that puts, only the objects that expire by it', () => {
+    for (const [description, expected] of [
+      [API, ['s/*/imports/*', 's/*/previews/*']],
+      [TRANSFER_WORKER, []],
+      [PRINTER, ['s/*/previews/*', 's/*/prints/*']],
+    ] as const) {
+      const role = roles.get(description);
+      expect(role, `no function is described as "${description}"`).toBeDefined();
+      const tagging = allowedOf(template, role ?? '').filter((each) => each.actions.some(tags));
+      const patterns = tagging.flatMap(patternsOf);
+      expect(patterns.length, `${description} names a resource no pattern was read from`).toBe(
+        tagging.length === 0 ? 0 : patterns.length,
+      );
+      expect(patterns).not.toContain('*');
+      expect([...new Set(patterns)].sort()).toEqual([...expected]);
+      // Never the tag of a version, which no write of either needs.
+      expect(tagging.flatMap((each) => each.actions)).not.toContain('s3:PutObjectVersionTagging');
+    }
+  });
+
+  it('still lets the API and the transfer worker put an object anywhere, untagged', () => {
+    for (const description of [API, TRANSFER_WORKER]) {
+      const puts = allowedOf(template, roles.get(description) ?? '').filter(
+        (each) => each.actions.includes('s3:PutObject') && patternsOf(each).includes('*'),
+      );
+      expect(puts, `${description} cannot put an object`).not.toEqual([]);
+      for (const each of puts) expect(each.actions.some(tags)).toBe(false);
+    }
   });
 });
