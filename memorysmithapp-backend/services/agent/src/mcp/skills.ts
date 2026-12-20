@@ -1540,7 +1540,10 @@ is accepted when tried again.
   the totals of each row and column unless \`options.totals\` is false. Rows
   and columns follow the \`enum\` of their column, and otherwise come in time
   or alphabetical order; \`options.rowOrder\` and \`columnOrder\` list the
-  values in an order of your own, as \`["alta", "média", "baixa"]\`.
+  values in an order of your own, as \`["alta", "média", "baixa"]\`. Every
+  value of the enum is a row or a column, empty where no row falls, so a risk
+  matrix keeps its shape; a value the \`where\` of the component filters away
+  on that column, as \`status:aberto\` does \`fechado\`, stays out.
 - **combo**: a group and two measures or more: bars, and lines for the measures
   in \`options.lines\`, the last one when it says none.
 - **waterfall**: one measure by group, each bar starting where the last one
@@ -1553,8 +1556,8 @@ is accepted when tried again.
 - **scatter**: a point per row, from the number columns \`options.x\` and
   \`y\`, with \`size\`, \`color\` and \`label\` when the table has them.
 - **heatmap**: a matrix in colour: its rows in \`source.group\`, one measure,
-  its columns in \`options.across\`, ordered as a matrix's, the first row on
-  top; each cell shows its value unless \`options.labels\` is false, and a
+  its columns in \`options.across\`, ordered and filled with the enum's values
+  as a matrix's, the first row on top; each cell shows its value unless \`options.labels\` is false, and a
   legend under it says what each shade means.
 - **calendar**: one measure grouped by day, \`data:day\`, as the days of the
   year coloured by value.

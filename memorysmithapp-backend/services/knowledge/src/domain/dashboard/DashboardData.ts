@@ -26,7 +26,7 @@ import {
   type Grouping,
   type MeasureValue,
 } from '../table/RowAggregate.js';
-import { compileFilter, pageOf } from '../table/RowQuery.js';
+import { compileFilter, mayKeep, pageOf } from '../table/RowQuery.js';
 import { type Column, presentCell, sameColumnName } from '../table/TableSchema.js';
 import type { DashboardComponent, Definition, TableShape } from './DashboardDefinition.js';
 
@@ -202,6 +202,20 @@ function crossedBy(
   return (row) => groupKeysOf(row, grouping.value).includes(cross.key);
 }
 
+/**
+ * The values of a column's \`enum\` a matrix draws as rows or as columns,
+ * a row or a column even with no row of the table in it (#725), as a Kanban
+ * draws every lane: all of them, but those the component's own \`where\`
+ * refuses on that column, so a matrix filtered to \`status:aberto\` is not
+ * filled with the rows it filtered away. A period has no enum.
+ */
+function enumKeys(grouping: Grouping, table: TableShape, where: string | null): string[] {
+  if (grouping.period !== null || !grouping.column.enum) return [];
+  return grouping.column.enum.filter((value) =>
+    mayKeep(table.columns, where, grouping.column, value),
+  );
+}
+
 /** A matrix (#369): a group of rows by a group of columns, with what each adds up to. */
 function matrixOf(
   component: DashboardComponent,
@@ -230,6 +244,9 @@ function matrixOf(
       else buckets.set(key, [row]);
     }
   }
+  for (const key of enumKeys(across.value, table, source.where)) {
+    if (!buckets.has(key)) buckets.set(key, []);
+  }
   if (buckets.size > MATRIX_COLUMNS) {
     return refused(`A matrix draws up to ${MATRIX_COLUMNS} columns: group them by a period`);
   }
@@ -257,9 +274,20 @@ function matrixOf(
     }
   }
   const grand = aggregate(kept, whole.value);
+  // What a row or a column with no row of the table adds up to: no count, no sum.
+  const none = aggregate([], whole.value);
+  const empty = none.ok ? (none.value[0]?.values[0] ?? null) : null;
   const byKey = new Map(totalsOf.value.map((group) => [group.key, group]));
-  const rowKeys = byRow.value.group
-    ? orderKeys([...byKey.keys()], byRow.value.group, component.options['rowOrder'])
+  const byRowGroup = byRow.value.group;
+  const rowKeys = byRowGroup
+    ? orderKeys(
+        [
+          ...byKey.keys(),
+          ...enumKeys(byRowGroup, table, source.where).filter((key) => !byKey.has(key)),
+        ],
+        byRowGroup,
+        component.options['rowOrder'],
+      )
     : [...byKey.keys()];
   return {
     id: component.id,
@@ -270,7 +298,7 @@ function matrixOf(
     rows: rowKeys.map((key) => ({
       key,
       cells: columns.map((column) => cells.get(key)?.get(column) ?? null),
-      total: byKey.get(key)?.values[0] ?? null,
+      total: byKey.has(key) ? (byKey.get(key)?.values[0] ?? null) : empty,
     })),
     totals,
     grand: grand.ok ? (grand.value[0]?.values[0] ?? null) : null,

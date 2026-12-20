@@ -683,5 +683,72 @@ describe('a dashboard of a notebook', () => {
         await refused(chart('errado', 'calendar', 'data:day', { order: ['2026-10-01'] })),
       ).toContain('not "order"');
     });
+
+    it("draws a row and a column of a matrix for every value of the column's enum, but those its where refuses (#725)", async () => {
+      await call(`/knowledge/notebooks/${notebookId}/tables`, {
+        method: 'POST',
+        body: {
+          name: 'riscos',
+          schema: {
+            type: 'object',
+            properties: {
+              probabilidade: { type: 'string', enum: ['baixa', 'media', 'alta'] },
+              impacto: { type: 'string', enum: ['baixo', 'medio', 'alto'] },
+              status: { type: 'string', enum: ['aberto', 'mitigado', 'fechado'] },
+            },
+          },
+        },
+      });
+      await call(`/knowledge/notebooks/${notebookId}/tables/riscos/rows`, {
+        method: 'POST',
+        body: {
+          rows: [
+            { probabilidade: 'baixa', impacto: 'alto', status: 'aberto' },
+            { probabilidade: 'media', impacto: 'baixo', status: 'fechado' },
+            { probabilidade: 'media', impacto: 'alto', status: 'aberto' },
+          ],
+        },
+      });
+      const matrix = (id: string, type: string, group: string, where?: string) => ({
+        id,
+        type,
+        source: { table: 'riscos', group, measures: ['count()'], ...(where ? { where } : {}) },
+        options: { across: 'impacto' },
+      });
+      const created = await call(dashboards(), {
+        method: 'POST',
+        body: {
+          name: 'Riscos',
+          definition: {
+            components: [
+              matrix('matriz', 'matrix', 'probabilidade'),
+              matrix('calor', 'heatmap', 'probabilidade'),
+              matrix('abertos', 'matrix', 'status', '-status:fechado'),
+              matrix('so-abertos', 'heatmap', 'status', 'status:aberto impacto:alto'),
+            ],
+          },
+        },
+      });
+      expect(created.status).toBe(201);
+      const [matriz, calor, abertos, soAbertos] = (await data('Riscos')).components as Array<
+        Record<string, unknown>
+      >;
+      type Line = { key: string | null; cells: unknown[]; total: unknown };
+      const rows = (component: Record<string, unknown> | undefined) =>
+        component?.['rows'] as Line[];
+      // No risk is likely, alta, and none has a medium impact: both are drawn, empty.
+      expect(rows(matriz).map((row) => row.key)).toEqual(['baixa', 'media', 'alta']);
+      expect(matriz?.['columns']).toEqual(['baixo', 'medio', 'alto']);
+      expect(rows(matriz)[1]).toEqual({ key: 'media', cells: [1, null, 1], total: 2 });
+      expect(rows(matriz)[2]).toEqual({ key: 'alta', cells: [null, null, null], total: 0 });
+      expect(matriz?.['totals']).toEqual([1, 0, 2]);
+      expect(matriz?.['grand']).toBe(3);
+      expect(rows(calor).map((row) => row.key)).toEqual(['baixa', 'media', 'alta']);
+      expect(calor?.['columns']).toEqual(['baixo', 'medio', 'alto']);
+      // What its where filters away on that column stays out; what it does not, comes in empty.
+      expect(rows(abertos).map((row) => row.key)).toEqual(['aberto', 'mitigado']);
+      expect(rows(soAbertos).map((row) => row.key)).toEqual(['aberto']);
+      expect(soAbertos?.['columns']).toEqual(['alto']);
+    });
   });
 });
