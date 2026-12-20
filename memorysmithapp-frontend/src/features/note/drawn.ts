@@ -6,8 +6,10 @@ import type { QueryClient } from '@tanstack/react-query';
  * agent to see, from ever being done.
  *
  * Drawn means: no request in flight (a link to a file, a transcluded note),
- * every picture decoded or failed, no diagram still drawing, and the fonts in.
- * It has to hold twice in a row, because a request that ends can start the
+ * every picture decoded or failed, no diagram still drawing, and the fonts in —
+ * also a face asked for only once its text arrived, as the one of a table
+ * block's sort marker, which loads when the rows are drawn (#722). It has to
+ * hold twice in a row, because a request that ends can start the
  * next one — a transclusion arrives and asks for the picture it embeds.
  *
  * The print page (#258) and the preview page (#260) both wait on it, so what
@@ -20,6 +22,7 @@ export async function whenDrawn(root: HTMLElement | null, client: QueryClient): 
   while (Date.now() < deadline) {
     const settled =
       client.isFetching() === 0 &&
+      document.fonts.status !== 'loading' &&
       // A `table` block marks itself busy until its rows arrive (§7.15).
       !root?.querySelector(
         '.mermaid-loading, .attachment-loading, .skeleton, [aria-busy="true"]',

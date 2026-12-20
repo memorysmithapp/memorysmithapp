@@ -45,6 +45,7 @@ issues each entry cites.
 
 ### Fixed
 
+- **The preview of a note an assistant asks for draws a table's sort marker.** The ▲ or ▼ beside the sorted column of a `table` block came out as an empty box in every preview and PDF, which are drawn on a server with no face holding those two characters; the page now loads a face for them alone, and the preview waits for it (#722).
 - **`pnpm tools onboard` works on an organization's installation.** It set the quota with a plan that named the type `individual`, which the platform now refuses for a member's storage of the enterprise subscription; it sets the quota alone (#707).
 - **`--help` after a report or any argument of a `pnpm tools` command prints the help.** `pnpm tools report costs --help` failed with an unknown option instead (#704).
 - **Signing out takes one click.** A screen that asked something of the API at the moment you signed out could send you back to the sign-in before the sign-out reached the sign-in page, which then took you straight back into the same account, and you had to sign out again (#705).

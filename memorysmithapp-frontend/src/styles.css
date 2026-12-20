@@ -101,10 +101,13 @@
        is whatever its system has, and the Chromium that prints the PDF has
        none, so code printed in Open Sans. */
     --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
-    --sans: 'Inter', 'Segoe UI', system-ui, sans-serif;
+    /* Each face is followed by the one that holds the sort marker of a table
+       block, ▲ and ▼, served for those two glyphs alone (#722): the Chromium
+       of a preview or a PDF has nothing else to draw them with. */
+    --sans: 'Inter', 'Noto Sans Symbols 2', 'Segoe UI', system-ui, sans-serif;
     /* The serif face a notebook's style may choose (#492, #493). */
-    --serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
-    --display: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
+    --serif: 'Source Serif 4', 'Noto Sans Symbols 2', Georgia, 'Times New Roman', serif;
+    --display: 'Space Grotesk', 'Noto Sans Symbols 2', 'Segoe UI', system-ui, sans-serif;
     /* The type scale (#544): every size the interface writes in is one of
      these. A size relative to its parent (`em`) and the size a note's style
      gives a heading stay what they are. */
