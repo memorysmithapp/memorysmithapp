@@ -801,6 +801,49 @@ describe('the rows of a table, added up (#368)', () => {
   });
 });
 
+describe('a group with no value of the column measured (#717)', () => {
+  it('sums to nothing, so a chart leaves a gap; a filter keeping no row still sums to zero', async () => {
+    const notebookId = await seedNotebook();
+    const created = await call(`/knowledge/notebooks/${notebookId}/tables`, {
+      method: 'POST',
+      body: {
+        name: 'readings',
+        schema: {
+          type: 'object',
+          properties: { month: { type: 'string', format: 'date' }, value: { type: 'number' } },
+          required: ['month'],
+        },
+      },
+    });
+    expect(created.status).toBe(201);
+    await call(rows(notebookId, 'readings'), {
+      method: 'POST',
+      body: {
+        rows: [
+          { month: '2026-01-01', value: 5 },
+          { month: '2026-02-01' },
+          { month: '2026-03-01', value: 7 },
+        ],
+      },
+    });
+
+    const monthly = await query(notebookId, 'readings', {
+      aggregate: { group: 'month:month', measures: ['sum(value)', 'avg(value)', 'count()'] },
+    });
+    expect(monthly.groups).toEqual([
+      { key: '2026-01', values: [5, 5, 1] },
+      { key: '2026-02', values: [null, null, 1] },
+      { key: '2026-03', values: [7, 7, 1] },
+    ]);
+
+    const none = await query(notebookId, 'readings', {
+      where: 'month:2025',
+      aggregate: { measures: ['sum(value)'] },
+    });
+    expect(none.groups).toEqual([{ key: null, values: [0] }]);
+  });
+});
+
 describe('the dashboards of a notebook in a transfer (RN-PRT-072)', () => {
   const dashboardOver = (table: string) => ({
     components: [{ type: 'kpi', source: { table, measure: 'count()' } }],
