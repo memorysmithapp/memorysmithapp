@@ -24,6 +24,7 @@ describe('pnpm tools', () => {
       'onboard',
       'free',
       'subscriptions',
+      'enterprise',
       'accounts',
       'data',
       'report',

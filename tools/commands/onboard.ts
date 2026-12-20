@@ -40,8 +40,12 @@
  * `--federated` PREPARES AN ACCOUNT FOR THE ORGANIZATION'S PROVIDER (#395):
  * no invitation and no password anybody learns. The person signs in through
  * the provider, and the first sign-in links that identity to this account,
- * subscription included (RN-ACC-039); under `IDP_FIRST_SIGN_IN=prepared` it
- * is the only way somebody gets in (RN-ACC-040).
+ * subscription included (RN-ACC-039).
+ *
+ * ON AN ENTERPRISE INSTALLATION THE SUBSCRIPTION IS A STORAGE (#707): asking
+ * for one gives the account a storage of its own in the enterprise
+ * subscription, already active, which the status and the quota chosen here
+ * then set like any other.
  */
 
 import {
@@ -352,12 +356,14 @@ if (!isAdmin) {
 
   // The status is set through the administrative override (RN-SUB-018), which is
   // what lets it be any of the six, a status the transition machine would refuse
-  // included.
+  // included; setting the status it already has, as a storage of the
+  // enterprise subscription is born active, changes nothing.
   await api.call('PUT', `/access/platform/subscriptions/${subscriptionId}/status`, adminToken, {
     status,
   });
+  // The quota alone: the type is the one asked for, or `enterprise` for a
+  // storage, which no plan moves a subscription out of (#707, RN-SUB-032).
   await api.call('PATCH', `/access/platform/subscriptions/${subscriptionId}/plan`, adminToken, {
-    type: 'individual',
     quota,
   });
   say(`Subscription ${subscriptionId}: ${status}, ${quota}.`);

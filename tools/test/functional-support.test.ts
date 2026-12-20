@@ -62,6 +62,8 @@ describe('the pages of the interface', () => {
       '/community/:publicId/versions/:version',
       '/profile',
       '/transfers',
+      // The members of the organization, to a member of it (#707).
+      '/members',
       // The models a person reads, and where a new one starts (#418).
       '/models',
       // A model shared as a model reader opens no notebook (#355).

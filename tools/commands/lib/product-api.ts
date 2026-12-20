@@ -11,6 +11,22 @@
 
 type Sleep = (milliseconds: number) => Promise<void>;
 
+/** An answer of the API that is not a success, with its status for whoever tells them apart. */
+export class ProductApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = 'ProductApiError';
+  }
+}
+
+/** Whether an error is the API answering 404: what does not exist, or may not be seen (INV-09). */
+export function isNotFound(error: unknown): boolean {
+  return error instanceof ProductApiError && error.status === 404;
+}
+
 const wait: Sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 export class ProductApi {
@@ -44,7 +60,10 @@ export class ProductApi {
 
       const retriable = response.status === 429 || response.status >= 500;
       if (!retriable || attempt >= 4) {
-        throw new Error(`${method} ${path} answered ${response.status}: ${content}`);
+        throw new ProductApiError(
+          `${method} ${path} answered ${response.status}: ${content}`,
+          response.status,
+        );
       }
       await this.sleep(1000 * 2 ** attempt);
     }

@@ -56,7 +56,7 @@ export const GROUPS: readonly Group[] = [
   {
     name: 'Platform',
     summary:
-      "What the platform administrator decides in an open installation, through the platform's routes (#705)",
+      "What the platform administrator decides, through the platform's routes: the free subscription of an open installation (#705), the enterprise subscription of an organization's (#707)",
     commands: [
       {
         name: 'free',
@@ -74,6 +74,23 @@ export const GROUPS: readonly Group[] = [
           '  [--approve <subscriptionId|e-mail>] [--status active|trial]',
         ],
         runner: { kind: 'tsx', entry: join(TOOLS, 'commands/subscriptions.ts') },
+      },
+      {
+        name: 'enterprise',
+        summary:
+          'The enterprise subscription: opening it, its members and their storages, the migration',
+        usage: [
+          'pnpm tools enterprise --environment acme [--open | --members | --suspend | --reactivate]',
+          'pnpm tools enterprise --environment acme --migrate [--apply]',
+          '  A dry run lists what would be linked, and the subscriptions of platform administrators',
+          '  left out, to cancel by hand; --apply links them.',
+          'pnpm tools enterprise --environment acme --member ana@example.com',
+          '  --suspend | --reactivate | --quota 500MB|1GB|2GB',
+          'pnpm tools enterprise --environment acme --remove ana@example.com',
+          '  Only with SIGN_IN=password: takes the member away, keeping the storage, and deletes',
+          "  the account. Through the organization's provider, leaving is the provider's act.",
+        ],
+        runner: { kind: 'tsx', entry: join(TOOLS, 'commands/enterprise.ts') },
       },
       {
         name: 'accounts',

@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { boundedDescription, readNotebookTree } from '../commands/lib/notebook-tree.js';
 import { workingPassword } from '../commands/lib/passwords.js';
-import { ProductApi } from '../commands/lib/product-api.js';
+import { isNotFound, ProductApi, ProductApiError } from '../commands/lib/product-api.js';
 
 describe('a notebook tree', () => {
   it('keeps a folder the structure declares even when it left no directory', () => {
@@ -83,5 +83,24 @@ describe('a call to the product API', () => {
       async () => undefined,
     );
     await expect(api.call('POST', '/knowledge/notebooks', 'token', {})).rejects.toThrow('400');
+  });
+
+  it('says the status of a refusal, so a 404 is told apart from any other', async () => {
+    const answering = (status: number) =>
+      new ProductApi(
+        'https://api.example.test',
+        (async () => new Response('{"code":"NOT_FOUND"}', { status })) as typeof fetch,
+        async () => undefined,
+      );
+    const missing = await answering(404)
+      .call('GET', '/access/platform/enterprise', 'token')
+      .catch((error: unknown) => error);
+    expect(missing).toBeInstanceOf(ProductApiError);
+    expect(isNotFound(missing)).toBe(true);
+    const refused = await answering(400)
+      .call('PATCH', '/access/platform/subscriptions/S/plan', 'token', {})
+      .catch((error: unknown) => error);
+    expect(isNotFound(refused)).toBe(false);
+    expect(isNotFound(new Error('404'))).toBe(false);
   });
 });
