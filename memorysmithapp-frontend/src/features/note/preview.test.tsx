@@ -140,6 +140,60 @@ describe('what the page cuts out of a note', () => {
   });
 });
 
+/** A note whose sections cite notes gathered at its end, one citing another (#723). */
+const CITED = [
+  '---',
+  'name: Manual',
+  '---',
+  '',
+  '## Install',
+  '',
+  'Run the installer[^setup] and then `[^not-a-reference]`.',
+  '',
+  '## Upgrade',
+  '',
+  'Read the notes[^NOTES] first.',
+  '',
+  '## Sources',
+  '',
+  '[^setup]: The installer of the release[^notes].',
+  '    It asks for nothing.',
+  '',
+  '[^notes]: The release notes.',
+  '',
+  '[^unused]: Cited nowhere.',
+  '',
+].join('\n');
+
+describe('a part that cites a footnote the note defines elsewhere (#723)', () => {
+  it('takes the definitions it cites with it, and those they cite, and no other', () => {
+    const install = page.previewOf(CITED, 'Install', null);
+    expect(install.kind).toBe('part');
+    const raw = install.kind === 'part' ? install.raw : '';
+    expect(raw).toContain('Run the installer[^setup]');
+    expect(raw).toContain(
+      '[^setup]: The installer of the release[^notes].\n    It asks for nothing.',
+    );
+    // A definition the carried one cites comes too, its label matched without regard to case.
+    expect(raw).toContain('[^notes]: The release notes.');
+    expect(raw).not.toContain('[^not-a-reference]:');
+    expect(raw).not.toContain('Cited nowhere');
+    expect(raw).not.toContain('Read the notes');
+  });
+
+  it('draws the reference as a footnote, not as its characters', () => {
+    const html = draw(CITED, 'Upgrade');
+    expect(html).toContain('data-footnote-ref');
+    expect(html).not.toContain('[^NOTES]');
+    expect(html).toContain('The release notes.');
+  });
+
+  it('leaves a part that defines what it cites as it was cut', () => {
+    const sources = page.previewOf(CITED, 'Sources', null);
+    expect(sources.kind === 'part' && sources.raw.match(/\[\^notes\]:/g)).toHaveLength(1);
+  });
+});
+
 describe('a draft, drawn by the reading surface of the note page', () => {
   it('draws a whole draft with its name, its properties, its callout and its table', () => {
     const html = draw(DRAFT, null);
