@@ -316,6 +316,9 @@ async function connectorWriteRefusal(
       ctx: request.ctx,
       sessionId,
       write: { tools: route?.tools ?? [], ...target },
+      // The profile the write is made as, which picks its intent when the
+      // intents that release it work as different ones (#710).
+      profile: c.req.header(WORK_PROFILE_HEADER)?.trim() || null,
     });
     if (!checked.ok) return checked.error;
   }

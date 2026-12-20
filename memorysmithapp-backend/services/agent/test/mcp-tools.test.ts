@@ -670,7 +670,7 @@ describe('an agent working from a stale list of tools is told so (#261, RN-AGT-0
     expect(answer).toContain('## Your list of tools');
     expect(answer).toContain(`\`${CATALOG_VERSION}\``);
     expect(answer).toContain(
-      '`update_note(notebook, note, content, baseRevision, message?, context?, session)`',
+      '`update_note(notebook, note, content, baseRevision, message?, context?, session, profile?)`',
     );
     expect(CATALOG_VERSION).toMatch(/^[0-9a-f]{8}$/);
   });
@@ -2213,7 +2213,7 @@ describe('a note moves to another folder, keeping its history (#265, RN-AGT-049)
     const tool = TOOL_CATALOG.find((each) => each.name === 'move_note');
     expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     expect(tool && toolSignature(tool)).toBe(
-      'move_note(notebook, note, folder, after?, context?, session)',
+      'move_note(notebook, note, folder, after?, context?, session, profile?)',
     );
     // What it keeps, and the one way it must never be done.
     expect(tool?.description).toContain('whole history');
@@ -2752,7 +2752,7 @@ describe('a folder changes after it exists (#278, RN-AGT-051)', () => {
     const tool = TOOL_CATALOG.find((each) => each.name === 'update_folder');
     expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     expect(tool && toolSignature(tool)).toBe(
-      'update_folder(notebook, folder, name?, description?, parent?, session)',
+      'update_folder(notebook, folder, name?, description?, parent?, session, profile?)',
     );
     expect(tool?.description).toContain('every link keeps working');
     expect(tool?.description).toContain('A name a sibling folder holds is refused');
@@ -2841,7 +2841,7 @@ describe('a notebook is renamed from the connector (#578, RN-AGT-074)', () => {
   it('declares a write that destroys nothing, taking the notebook and its new name', () => {
     const tool = TOOL_CATALOG.find((each) => each.name === 'update_notebook');
     expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
-    expect(tool && toolSignature(tool)).toBe('update_notebook(notebook, name, session)');
+    expect(tool && toolSignature(tool)).toBe('update_notebook(notebook, name, session, profile?)');
     expect(tool?.description).toContain('every link keeps working');
     expect(tool?.description).toContain('Only the owner of the subscription');
     expect(tool?.description).toContain('ALREADY_EXISTS');
@@ -4399,7 +4399,7 @@ describe('every write runs in a Work session (#577, RN-AGT-075)', () => {
       },
       {
         session: OWN,
-        call: { phase: 'done', tool: 'create_note', notebook: NOTEBOOK, folder: FOLDER },
+        call: { phase: 'done', tool: 'create_note', notebook: NOTEBOOK, folder: FOLDER, intent: 0 },
       },
     ]);
   });
@@ -4415,6 +4415,7 @@ describe('every write runs in a Work session (#577, RN-AGT-075)', () => {
     expect(calls.at(-1)?.call).toEqual({
       phase: 'done',
       tool: 'create_notebook',
+      intent: 0,
       createdNotebook: '01JBQ2X00000000000000000V2',
     });
   });
@@ -4802,7 +4803,7 @@ describe('the agent profiles of a notebook (#586, RN-AGT-082, RN-AGT-083)', () =
           caller,
         )
       ).content[0]?.text ?? '';
-    expect(said).toContain('Works as the agent profile **Smith**.');
+    expect(said).toContain('Works as the agent profile **Smith**: pass `profile: "Smith"`');
     expect(said).toContain('## You work as Smith');
     expect(said).toContain('A financial auditor.');
     expect(said).toContain('[x] Read the agent profile the intent works as');
@@ -4850,6 +4851,90 @@ describe('the agent profiles of a notebook (#586, RN-AGT-082, RN-AGT-083)', () =
       caller,
     );
     expect(seen).toMatchObject({ workSession: OWN, agentProfile: 'Smith' });
+  });
+
+  it('asks the gate for the intent of the profile a write names, and credits its step to it (#710)', async () => {
+    const recorded: Array<Record<string, unknown>> = [];
+    let seen: AgentCaller | null = null;
+    const adapter = gateways({
+      inSession: false,
+      work: {
+        record: async (_who: AgentCaller, session: string, call: Record<string, unknown>) => {
+          recorded.push(call);
+          return {
+            sessionId: session,
+            intent: 1,
+            profile: call['phase'] === 'check' ? 'Sommelier' : null,
+          };
+        },
+      },
+      knowledge: {
+        createNote: async (who: AgentCaller) => {
+          seen = who;
+          return {
+            noteId: '01JBQ2X00000000000000000N2',
+            name: 'Nova',
+            content: '# Nova',
+            revision: 'v1',
+            updatedAt: 'now',
+          };
+        },
+      },
+    });
+    await adapter.call(
+      'create_note',
+      {
+        notebook: NOTEBOOK,
+        folder: '01JBQ2X00000000000000000F1',
+        content: '---\nname: Nova\n---\n',
+        session: OWN,
+        profile: 'sommelier',
+      },
+      caller,
+    );
+    expect(recorded).toEqual([
+      expect.objectContaining({ phase: 'check', tool: 'create_note', profile: 'sommelier' }),
+      expect.objectContaining({
+        phase: 'done',
+        tool: 'create_note',
+        profile: 'Sommelier',
+        intent: 1,
+      }),
+    ]);
+    expect(seen).toMatchObject({ workSession: OWN, agentProfile: 'Sommelier' });
+  });
+
+  it('answers a write that names no profile, among intents of several, with the profiles to name (#710)', async () => {
+    const adapter = gateways({
+      inSession: false,
+      work: {
+        record: async () => {
+          throw new GatewayError('PRECONDITION_FAILED', 'create_note is released by several.', {
+            reason: 'profile-required',
+            tool: 'create_note',
+            profiles: ['Enologo', 'Sommelier'],
+          });
+        },
+      },
+    });
+    const said =
+      (
+        await adapter.call(
+          'create_note',
+          { notebook: NOTEBOOK, folder: '01JBQ2X00000000000000000F1', content: 'x', session: OWN },
+          caller,
+        )
+      ).content[0]?.text ?? '';
+    expect(said).toContain('`profile: "Enologo"` or `profile: "Sommelier"`');
+    expect(said).toContain('Nothing was done.');
+  });
+
+  it('takes the profile on every write (#710)', () => {
+    for (const tool of TOOL_CATALOG.filter((each) => SESSION_WRITES.has(each.name))) {
+      const { names, required } = argumentsOf(tool);
+      expect(names, tool.name).toContain('profile');
+      expect(required.has('profile'), tool.name).toBe(false);
+    }
   });
 
   it('says a session is the work of the assistant that opened it (#711)', () => {

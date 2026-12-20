@@ -31,15 +31,21 @@ const CREATES_NOTEBOOK = new Set([
   'create_notebook_from_community_model',
 ]);
 
-/** What the core is asked about a call, from the arguments of the tool. */
+/**
+ * What the core is asked about a call, from the arguments of the tool. A
+ * write names the agent profile it is made as in `profile` (#710), and its
+ * step names the intent the gate let it through by.
+ */
 export function workCallOf(
   phase: WorkCallRequest['phase'],
   tool: string,
   args: Record<string, unknown>,
   createdNotebook?: string,
+  intent?: number | null,
 ): WorkCallRequest {
   const named = (key: string): string | undefined =>
     typeof args[key] === 'string' && args[key] !== '' ? (args[key] as string) : undefined;
+  const writes = phase !== 'read';
   return {
     phase,
     tool,
@@ -48,6 +54,8 @@ export function workCallOf(
     ...(named('note') ? { note: named('note') } : {}),
     ...(tool === 'get_skill' && named('name') ? { skill: named('name') } : {}),
     ...(tool === 'get_agent_profile' && named('name') ? { profile: named('name') } : {}),
+    ...(writes && named('profile') ? { profile: named('profile') } : {}),
+    ...(writes && typeof intent === 'number' ? { intent } : {}),
     ...(createdNotebook ? { createdNotebook } : {}),
   };
 }
@@ -120,7 +128,9 @@ export function profileBlock(name: string, notebook: string, content: string): s
     `This intent works as the agent profile **${name}** of the notebook \`${notebook}\`.`,
     'Its definition is how you work for the rest of the intent; the guidance of the notebook',
     'still holds beside it. Its limits are yours to keep: the server enforces none of them.',
-    'Every write of the intent is recorded as made by the person, through you, as this profile.',
+    'Every write of the intent is recorded as made by the person, through you, as this profile:',
+    `pass \`profile: "${name}"\` with each of them, which is how the session tells this intent`,
+    'from another that works as another profile.',
     '',
     content.trim(),
   ];
@@ -144,6 +154,9 @@ interface Refusal {
   readonly reason?: string;
   readonly missing?: readonly string[];
   readonly tool?: string;
+  /** The profile the write named, or the profiles to choose from (#710). */
+  readonly profile?: string;
+  readonly profiles?: readonly (string | null)[];
 }
 
 /**
@@ -168,8 +181,19 @@ export function gateRefusal(
     lines.push(
       '',
       `${tool} is released by an intent of the kind ${kinds.map((kind) => `\`${kind}\``).join(' or ')}.` +
-        ` If the person asked for it, add that intent with add_intent(session: "${session}", kind, description, notebooks);` +
+        ` If the person asked for it, add that intent with add_intent(session: "${session}", kind, description, notebooks${
+          refusal.profile ? `, profile: "${refusal.profile}"` : ''
+        });` +
         ' if not, it is not yours to do.',
+    );
+  }
+  if (refusal.reason === 'profile-required' && refusal.profiles?.length) {
+    const named = refusal.profiles.filter((profile): profile is string => profile !== null);
+    lines.push(
+      '',
+      `Call ${tool} again with \`profile\` set to the agent profile you write it as: ` +
+        named.map((profile) => `\`profile: "${profile}"\``).join(' or ') +
+        '. It is recorded as made by that profile.',
     );
   }
   if (refusal.reason === 'abandoned' || refusal.reason === 'closed') {
@@ -201,7 +225,12 @@ function intentBlock(
     ...(intent.notebooks.length > 0
       ? [`Notebooks: ${intent.notebooks.map((notebook) => `\`${notebook}\``).join(', ')}`, '']
       : []),
-    ...(intent.profile ? [`Works as the agent profile **${intent.profile}**.`, ''] : []),
+    ...(intent.profile
+      ? [
+          `Works as the agent profile **${intent.profile}**: pass \`profile: "${intent.profile}"\` with each of its writes.`,
+          '',
+        ]
+      : []),
     ...intent.steps.map((step) => `- ${stepLine(step)}`),
     '',
     ...(reads.length > 0

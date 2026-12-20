@@ -2066,9 +2066,10 @@ function writesInANotebook(tool: ToolDefinition): boolean {
  * optional, added here so no write tool can be added without it.
  */
 const SESSION_WRITE =
-  ' It runs in a Work session: pass the session begin_work answered as `session`. A write ' +
-  'outside the plan of the session, or before the reads it waits on, is refused saying what to ' +
-  'do, and nothing is written.';
+  ' It runs in a Work session: pass the session begin_work answered as `session`, and the ' +
+  'agent profile you write as in `profile` when its intent works as one. A write outside the ' +
+  'plan of the session, or before the reads it waits on, is refused saying what to do, and ' +
+  'nothing is written.';
 const SESSION_READ =
   ' Given the `session` you are working in, the session records the read, which its writes ' +
   'wait on; it needs none to read.';
@@ -2095,6 +2096,19 @@ function withSession(tool: ToolDefinition, required: boolean): ToolDefinition {
             ? 'The Work session this write runs in, as begin_work answered it.'
             : 'The Work session this read is made for, when you are working in one.',
         },
+        // The profile a write is made as picks its intent (#710, RN-AGT-083).
+        ...(required
+          ? {
+              profile: {
+                type: 'string',
+                description:
+                  'The agent profile you make this write as, by name, as the intent of the ' +
+                  'session that works as it declared it. Required when intents of the session ' +
+                  'that release this write work as different profiles; left out otherwise, it ' +
+                  'is the profile of the intent that releases it.',
+              },
+            }
+          : {}),
       },
       ...(required ? { required: [...(schema.required ?? []), 'session'] } : {}),
     },

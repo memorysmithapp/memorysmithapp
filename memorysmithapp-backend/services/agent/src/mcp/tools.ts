@@ -1075,9 +1075,11 @@ export class McpToolAdapter {
   ): Promise<ToolResult> {
     const work = this.gateways.work;
     let profile: string | null;
+    let intent: number | null;
     try {
       const checked = await work.record(caller, session, workCallOf('check', name, args));
       profile = checked.profile ?? null;
+      intent = checked.intent;
     } catch (error) {
       if (error instanceof GatewayError) {
         return text(gateRefusal(error.code, error.message, error.details, session, name), true);
@@ -1091,11 +1093,18 @@ export class McpToolAdapter {
       workSession: session,
       ...(profile ? { agentProfile: profile } : {}),
     };
-    const result = await this.recorded(name, args, inside, () => this.dispatch(name, args, inside));
+    // The profile named the intent; the operation itself takes none.
+    const { profile: _madeAs, ...operation } = args;
+    const result = await this.recorded(name, operation, inside, () =>
+      this.dispatch(name, operation, inside),
+    );
     if (!result.isError) {
       const created = createdNotebookOf(name, answerOf(result));
+      // The step is credited to the intent the gate matched (#710), as the
+      // profile it matched, not to whichever intent comes first.
+      const step = { ...operation, ...(profile ? { profile } : {}) };
       await work
-        .record(caller, session, workCallOf('done', name, args, created))
+        .record(caller, session, workCallOf('done', name, step, created, intent))
         .catch(() => undefined);
     }
     return result;

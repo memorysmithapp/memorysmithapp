@@ -253,7 +253,8 @@ writes in it. Write it for that reader, and state each convention once.
 An agent profile is a role an assistant takes in this notebook: the assistant
 is the client the person uses, and the profile is who it is here. An intent of
 a Work session works as one, reads it first, and every write it makes is
-recorded as the person's, through the assistant, as that profile.
+recorded as the person's, through the assistant, as that profile, which the
+write names in \`profile\` when another intent works as another one.
 
 - **Declare one per role the person named**, with \`set_agent_profile\`: a name
   of one word the person calls it by (\`Smith\`, \`Alfred\`), a description of

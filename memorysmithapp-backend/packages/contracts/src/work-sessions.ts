@@ -291,8 +291,19 @@ export const workCallRequestSchema = z.object({
   note: z.string().min(1).max(64).optional(),
   /** The skill a `get_skill` read. */
   skill: z.string().min(1).max(64).optional(),
-  /** The agent profile a `get_agent_profile` read (#586). */
+  /**
+   * The agent profile a `get_agent_profile` read (#586), or the one a write
+   * is made as, which picks its intent when the intents that release it work
+   * as different ones (#710, RN-KNW-107).
+   */
   profile: z.string().min(1).max(40).optional(),
+  /** The intent the gate let a write through by, which the step after it is credited to (#710). */
+  intent: z
+    .number()
+    .int()
+    .min(0)
+    .max(WORK_SESSION_INTENT_LIMIT - 1)
+    .optional(),
   /** The notebook a write created, which joins the intent that created it. */
   createdNotebook: z.string().min(1).max(64).optional(),
 });

@@ -69,8 +69,13 @@ export interface WorkCallInput {
   readonly folder?: string | undefined;
   readonly note?: string | undefined;
   readonly skill?: string | undefined;
-  /** The agent profile a `get_agent_profile` read (#586). */
+  /**
+   * The agent profile a `get_agent_profile` read (#586), or the one a write
+   * is made as (#710).
+   */
   readonly profile?: string | undefined;
+  /** The intent the gate let a write through by, which its step is credited to (#710). */
+  readonly intent?: number | undefined;
   readonly createdNotebook?: string | undefined;
 }
 
@@ -306,6 +311,7 @@ export class RecordWorkCall {
         notebook && rules.noteWrites.includes(call.tool)
           ? await folderOf(this.deps, notebook, call)
           : null,
+      profile: call.profile ?? null,
     };
     if (call.phase === 'check') {
       const done = await changed(this.deps, input.ctx, input.sessionId, (session) =>
@@ -315,7 +321,7 @@ export class RecordWorkCall {
     }
     const createdNotebook = call.createdNotebook ? call.createdNotebook.trim().toUpperCase() : null;
     const done = await changed(this.deps, input.ctx, input.sessionId, (session) => {
-      session.done(rules, { ...work, createdNotebook }, now);
+      session.done(rules, { ...work, createdNotebook, intent: call.intent ?? null }, now);
       return ok(undefined);
     });
     return done.ok ? ok({ session: done.value.session, intent: null }) : done;
@@ -382,6 +388,8 @@ export class CheckWorkWrite {
     /** The session the write names, or null when it names none. */
     sessionId: string | null;
     write: WorkWrite;
+    /** The agent profile the write is made as, as the connector names it beside the session (#710). */
+    profile?: string | null;
     now?: Instant;
   }): Promise<Result<{ intent: number; tool: string }, DomainError>> {
     const now = input.now ?? Instant.now();
@@ -413,10 +421,12 @@ export class CheckWorkWrite {
     }
     const session = await owned(this.deps, input.ctx, input.sessionId);
     if (!session.ok) return session;
-    // The reads still missing say more than an operation outside the plan,
-    // when one of the operations of the route is in it.
-    const missing = (error: DomainError): boolean =>
-      (error.details as { reason?: unknown } | undefined)?.reason === 'reads-missing';
+    // The reads still missing, or the profile to name, say more than an
+    // operation outside the plan, when one of the operations of the route is in it.
+    const missing = (error: DomainError): boolean => {
+      const reason = (error.details as { reason?: unknown } | undefined)?.reason;
+      return reason === 'reads-missing' || reason === 'profile-required';
+    };
     let refusal: DomainError | null = null;
     for (const tool of tools) {
       const call: WorkCall = {
@@ -426,6 +436,7 @@ export class CheckWorkWrite {
           notebook && rules.noteWrites.includes(tool)
             ? await folderOf(this.deps, notebook, input.write)
             : null,
+        profile: input.profile ?? null,
       };
       const checked = session.value.check(rules, call, now);
       if (checked.ok) return ok({ intent: checked.value, tool });
