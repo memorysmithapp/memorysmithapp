@@ -77,6 +77,8 @@ export async function beginSignIn(
   config: AuthConfig,
   options: { readonly chooseAccount?: boolean } = {},
 ): Promise<void> {
+  // A sign-in started while the page leaves for the logout would replace it.
+  if (leaving) return;
   const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
   sessionStorage.setItem(VERIFIER_KEY, verifier);
 
@@ -267,7 +269,25 @@ export function claimsOf(token: string): TokenClaims | null {
   }
 }
 
+/**
+ * Whether this page is on its way to the logout of the pool.
+ *
+ * Between `signOut()` and the page going away, the screens are still alive:
+ * a poll or a query leaves, finds no token, and the session that "expired"
+ * sent the browser to the sign-in, replacing the navigation to `/logout`.
+ * The pool's session was never ended, so the sign-in that followed took the
+ * same account straight back, and signing out took two tries. Nothing may
+ * navigate once this is raised; it is never lowered, because the page is
+ * leaving.
+ */
+let leaving = false;
+
+export function signingOut(): boolean {
+  return leaving;
+}
+
 export function signOut(config: AuthConfig): void {
+  leaving = true;
   clearTokens();
   const url = new URL(`${config.domain}/logout`);
   url.searchParams.set('client_id', config.clientId);

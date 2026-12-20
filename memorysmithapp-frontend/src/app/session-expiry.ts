@@ -6,7 +6,7 @@
 // HTTP client at bootstrap is what keeps every screen out of the business of
 // noticing that a session died.
 
-import { clearTokens } from '../shared/auth/oauth';
+import { clearTokens, signingOut } from '../shared/auth/oauth';
 import { useLiveSession } from '../shared/auth/session';
 import { markSessionExpired } from '../features/auth/LoginPage';
 
@@ -22,7 +22,9 @@ let ending = false;
  * ever ends in a page load.
  */
 export function endExpiredSession(): void {
-  if (ending) return;
+  // A request that finds no token because the person is signing out is not a
+  // session that died: following it would cancel the logout of the pool.
+  if (ending || signingOut()) return;
   ending = true;
 
   markSessionExpired();

@@ -28,6 +28,10 @@ issues each entry cites.
 
 - **On an installation that signs in with Google and Microsoft, your name and picture come from that account.** MemorySmith no longer offers editing your name, uploading a picture, choosing Gravatar or changing a password there, and the API refuses them.
 
+### Fixed
+
+- **Signing out takes one click.** A screen that asked something of the API at the moment you signed out could send you back to the sign-in before the sign-out reached the sign-in page, which then took you straight back into the same account, and you had to sign out again (#705).
+
 ### Security
 
 - **A member no longer reads the addresses of the other members of a subscription.** The list of members, with each one's e-mail and role, now answers the subscription's owner alone; anybody else gets a refusal.
