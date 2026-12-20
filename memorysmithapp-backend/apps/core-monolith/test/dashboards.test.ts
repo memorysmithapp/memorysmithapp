@@ -497,4 +497,63 @@ describe('a dashboard of a notebook', () => {
       ).toContain('options.names');
     });
   });
+
+  describe('what the examples of the staging cycle found (#714, #716)', () => {
+    const refused = async (component: Record<string, unknown>) => {
+      const answer = await call(dashboards(), {
+        method: 'POST',
+        body: { name: 'Errado', definition: { components: [component] } },
+      });
+      expect(answer.status).toBe(400);
+      return ((await answer.json()) as { message: string }).message;
+    };
+
+    it('tells a component that draws rows the enum of each column, in its order (#714)', async () => {
+      await call(dashboards(), { method: 'POST', body: { name: 'Mês', definition: DEFINITION } });
+      const kanban = (await data('Mês')).components[2] as Record<string, unknown>;
+      const columns = kanban['columns'] as Array<{ name: string; enum?: string[] }>;
+      expect(columns.find((column) => column.name === 'status')?.enum).toEqual([
+        'pendente',
+        'pago',
+      ]);
+      expect(columns.find((column) => column.name === 'categoria')).not.toHaveProperty('enum');
+    });
+
+    it("orders a heatmap's rows by the enum of their column, and by the order the definition lists (#716)", async () => {
+      const heatmap = (options: Record<string, unknown>) => ({
+        id: 'calor',
+        type: 'heatmap',
+        source: { table: 'gastos', group: 'status', measures: ['sum(valor)'] },
+        options: { across: 'categoria', ...options },
+      });
+      const created = await call(dashboards(), {
+        method: 'POST',
+        body: {
+          name: 'Calor',
+          definition: {
+            components: [
+              heatmap({}),
+              { ...heatmap({ rowOrder: ['pago'], columnOrder: ['saúde'] }), id: 'listado' },
+            ],
+          },
+        },
+      });
+      expect(created.status).toBe(201);
+      const read = await data('Calor');
+      const [byEnum, listed] = read.components as Array<Record<string, unknown>>;
+      const keys = (matrix: Record<string, unknown> | undefined) =>
+        (matrix?.['rows'] as Array<{ key: string }>).map((row) => row.key);
+      // The enum says pendente, pago, where the alphabet says pago, pendente.
+      expect(keys(byEnum)).toEqual(['pendente', 'pago']);
+      expect(byEnum?.['columns']).toEqual(['casa', 'mercado', 'saúde']);
+      const pendente = (byEnum?.['rows'] as Array<{ key: string; cells: unknown[] }>)[0];
+      expect(pendente).toMatchObject({ key: 'pendente', cells: [null, 79.5, 30], total: 109.5 });
+      // What the definition lists comes first; the rest keeps its order.
+      expect(keys(listed)).toEqual(['pago', 'pendente']);
+      expect(listed?.['columns']).toEqual(['saúde', 'casa', 'mercado']);
+
+      expect(await refused(heatmap({ rowOrder: 'pago, pendente' }))).toContain('options.rowOrder');
+      expect(await refused(heatmap({ columnOrder: [1, 2] }))).toContain('options.columnOrder');
+    });
+  });
 });

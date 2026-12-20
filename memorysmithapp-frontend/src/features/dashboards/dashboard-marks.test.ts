@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 /**
  * What the components of a dashboard draw, as the example notebooks of the
- * staging cycle showed them wrong (#713, #717, #718): the bar of a table's
- * smallest value, a line diving to zero where there is no data, a combo's
- * second axis unformatted, and a donut's labels cut and its decimals in en-US.
+ * staging cycle showed them wrong (#713, #714, #716, #717, #718): the bar of
+ * a table's smallest value, the order of a Kanban's lanes, a heatmap with no
+ * values and upside down, a line diving to zero where there is no data, a
+ * combo's second axis unformatted, and a donut's labels cut and its decimals
+ * in en-US.
  */
 
 import { describe, expect, it } from 'vitest';
-import { chartOption, ruleStyle, type ChartInput } from './components';
+import { chartOption, heatmapOption, kanbanLanes, ruleStyle, type ChartInput } from './components';
 
 const t = (key: string) => key;
 
@@ -29,6 +31,77 @@ describe("a table's bar rule (#713)", () => {
     expect(barLength(0, 0, 4)).toBe(0);
     expect(barLength(2, 2, 2)).toBe(100);
     expect(barLength(0, 0, 0)).toBe(0);
+  });
+});
+
+describe('the lanes of a Kanban (#714)', () => {
+  const allowed = ['todo', 'doing', 'review', 'done'];
+
+  it("follow the column's enum, whatever order the rows came in, each value a lane", () => {
+    // The first tasks written were done ones, and "done" came first.
+    expect(kanbanLanes({ values: ['done', 'done', 'todo', 'doing'], named: [], allowed })).toEqual(
+      allowed,
+    );
+  });
+
+  it('put a value outside the enum last', () => {
+    expect(kanbanLanes({ values: ['blocked', 'done', 'todo'], named: [], allowed })).toEqual([
+      ...allowed,
+      'blocked',
+    ]);
+  });
+
+  it('follow the lanes the definition names, then the rest by the enum', () => {
+    expect(
+      kanbanLanes({ values: ['done', 'review', 'todo'], named: ['todo', 'doing'], allowed }),
+    ).toEqual(['todo', 'doing', 'review', 'done']);
+  });
+
+  it('come as they first appear when the column has no enum', () => {
+    expect(kanbanLanes({ values: ['b', 'a', 'b', 'c'], named: [], allowed: null })).toEqual([
+      'b',
+      'a',
+      'c',
+    ]);
+  });
+});
+
+describe('a heatmap (#716)', () => {
+  const data = {
+    columns: ['low', 'high'],
+    rows: [
+      { key: 'high', cells: [1, 1200.5] },
+      { key: 'medium', cells: [3, null] },
+      { key: 'low', cells: [2, 4] },
+    ],
+  };
+  const option = (options: Record<string, unknown> = {}) =>
+    heatmapOption({ data, options, locale: 'pt-BR', still: true, none: '—' }) as {
+      yAxis: { inverse: boolean; data: string[] };
+      visualMap: { show: boolean; text: string[] };
+      series: Array<{
+        label: { show: boolean; formatter: (mark: { value: number[] }) => string };
+        data: Array<{ value: number[] }>;
+      }>;
+    };
+
+  it('draws its rows in the order it is given, the first on top', () => {
+    expect(option().yAxis.data).toEqual(['high', 'medium', 'low']);
+    expect(option().yAxis.inverse).toBe(true);
+  });
+
+  it("writes each cell's value in the reader's language, and a legend of its scale", () => {
+    const drawn = option();
+    const series = drawn.series[0];
+    expect(series?.label.show).toBe(true);
+    expect(series?.label.formatter({ value: [1, 0, 1200.5] })).toBe('1.200,5');
+    expect(series?.data).toHaveLength(5);
+    expect(drawn.visualMap.show).toBe(true);
+    expect(drawn.visualMap.text).toEqual(['1.200,5', '0']);
+  });
+
+  it('leaves the values out when the definition says labels: false', () => {
+    expect(option({ labels: false }).series[0]?.label.show).toBe(false);
   });
 });
 

@@ -199,19 +199,22 @@ const OPTION_NAMES: Readonly<Record<ComponentType, readonly string[]>> = {
   kanban: ['lane', 'card', 'detail', 'color', 'lanes'],
   text: ['markdown'],
   wbs: ['code', 'title', 'progress', 'weight'],
-  matrix: ['format', 'currency', 'decimals', 'across', 'totals'],
+  matrix: ['format', 'currency', 'decimals', 'across', 'totals', 'rowOrder', 'columnOrder'],
   combo: ['format', 'currency', 'decimals', 'legend', 'labels', 'names', 'lines', 'smooth'],
   waterfall: ['format', 'currency', 'decimals', 'labels', 'total'],
   funnel: ['format', 'currency', 'decimals', 'legend', 'labels'],
   treemap: ['format', 'currency', 'decimals', 'labels'],
   scatter: ['x', 'y', 'size', 'color', 'label', 'format', 'currency', 'decimals'],
-  heatmap: ['format', 'currency', 'decimals', 'across'],
+  heatmap: ['format', 'currency', 'decimals', 'across', 'labels', 'rowOrder', 'columnOrder'],
   calendar: ['format', 'currency', 'decimals'],
   gauge: ['format', 'currency', 'decimals', 'goal'],
   timeline: ['date', 'title', 'detail', 'group'],
 };
 
 const FORMATS = ['number', 'currency', 'percent'];
+
+/** The most values a matrix or a heatmap lists in the order of its rows or columns, each of up to 500 characters. */
+const ORDER_VALUES = 500;
 
 /**
  * Reads a definition as an agent wrote it, against the tables of the notebook,
@@ -499,6 +502,20 @@ function readComponent(
     }
     const across = readGrouping(table.columns, options['across']);
     if (!across.ok) return invalid(`${named}: ${across.error.message}`);
+    // The order of its rows and of its columns, when the enum of the column does not give the one wanted (#716).
+    for (const option of ['rowOrder', 'columnOrder']) {
+      const order = options[option];
+      if (order === undefined) continue;
+      if (
+        !Array.isArray(order) ||
+        order.length > ORDER_VALUES ||
+        !order.every((value) => typeof value === 'string' && value.length <= 500)
+      ) {
+        return invalid(
+          `${named} lists in options.${option} the values in the order they are drawn, as ["high", "medium", "low"]`,
+        );
+      }
+    }
   } else {
     if (measures.length > 0 || group)
       return invalid(`${named} is a ${kind}, which draws rows and adds nothing up`);

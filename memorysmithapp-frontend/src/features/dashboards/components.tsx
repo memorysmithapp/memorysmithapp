@@ -58,7 +58,8 @@ export interface ComponentDefinition {
 
 type Groups = Array<{ key: string | null; values: Array<number | string | null> }>;
 type Rows = Array<{ rowId: string; values: Record<string, unknown> }>;
-type Columns = Array<{ name: string; type: string }>;
+/** The columns of rows, each with the values its `enum` allows, in their order, when it has one (#714). */
+type Columns = Array<{ name: string; type: string; enum?: string[] }>;
 
 /**
  * Where a row leads, when a row is a note: a component drawn from
@@ -758,6 +759,86 @@ export function Scatter({
   return <Plot option={option} label={`${String(options['x'])}, ${String(options['y'])}`} />;
 }
 
+/** What a heatmap draws: the matrix the server added up. */
+export interface HeatmapData {
+  columns?: Array<string | null>;
+  rows?: Array<{ key: string | null; cells: Array<number | string | null> }>;
+}
+
+/**
+ * The ECharts option of a heatmap (#370). Its rows and columns come in the
+ * order the server answers — the enum of their column, or the order the
+ * definition lists — the first row on top, where ECharts draws a category
+ * axis from the bottom up; each cell writes its value, and a legend under the
+ * matrix says what a shade means (#716).
+ */
+export function heatmapOption(input: {
+  data: HeatmapData;
+  options: Record<string, unknown>;
+  locale: string;
+  still: boolean;
+  none: string;
+}): Record<string, unknown> {
+  const { data, options, locale, still, none } = input;
+  const text = token('--text-soft');
+  const format = (value: unknown) => formatValue(value, options, locale);
+  const columns = (data.columns ?? []).map((column) => column ?? none);
+  const rows = data.rows ?? [];
+  const cells = rows.flatMap((row, y) =>
+    row.cells.flatMap((cell, x) => (cell === null ? [] : [[x, y, Number(cell)] as const])),
+  );
+  const values = cells.map((cell) => cell[2]);
+  const min = Math.min(0, ...values);
+  const max = Math.max(1, ...values);
+  // A dark cell writes its value in the colour drawn on the accent, a light one in the text's.
+  const onDark = token('--on-accent');
+  const onLight = token('--text');
+  const labels = options['labels'] !== false;
+  return {
+    animation: !still,
+    tooltip: {
+      formatter: (mark: { value: number[] }) =>
+        cellTooltip(
+          rows[mark.value[1] as number]?.key ?? '',
+          columns[mark.value[0] as number] ?? '',
+          formatValue(mark.value[2], options, locale),
+        ),
+    },
+    grid: { left: 8, right: 8, top: 8, bottom: 40, containLabel: true },
+    xAxis: { type: 'category', data: columns, axisLabel: { color: text } },
+    yAxis: {
+      type: 'category',
+      inverse: true,
+      data: rows.map((row) => row.key ?? none),
+      axisLabel: { color: text },
+    },
+    visualMap: {
+      show: true,
+      orient: 'horizontal',
+      left: 'center',
+      bottom: 0,
+      itemWidth: 10,
+      itemHeight: 120,
+      calculable: false,
+      text: [format(max), format(min)],
+      textStyle: { color: text },
+      min,
+      max,
+      inRange: { color: [token('--track'), palette()[0]] },
+    },
+    series: [
+      {
+        type: 'heatmap',
+        label: { show: labels, formatter: (mark: { value: number[] }) => format(mark.value[2]) },
+        data: cells.map(([x, y, value]) => ({
+          value: [x, y, value],
+          label: { color: (value - min) / (max - min || 1) > 0.5 ? onDark : onLight },
+        })),
+      },
+    ],
+  };
+}
+
 /** A heatmap (#370): a matrix in colour, from what the matrix adds up. */
 export function Heatmap({
   data,
@@ -765,49 +846,16 @@ export function Heatmap({
   locale,
   still,
 }: {
-  data: {
-    columns?: Array<string | null>;
-    rows?: Array<{ key: string | null; cells: Array<number | string | null> }>;
-  };
+  data: HeatmapData;
   options: Record<string, unknown>;
   locale: string;
   still: boolean;
 }) {
   const { t } = useTranslation();
-  const option = useMemo(() => {
-    const text = token('--text-soft');
-    const columns = (data.columns ?? []).map((column) => column ?? t('dashboards.none'));
-    const rows = data.rows ?? [];
-    const cells = rows.flatMap((row, y) =>
-      row.cells.flatMap((cell, x) => (cell === null ? [] : [[x, y, Number(cell)]])),
-    );
-    const values = cells.map((cell) => cell[2] as number);
-    return {
-      animation: !still,
-      tooltip: {
-        formatter: (mark: { value: number[] }) =>
-          cellTooltip(
-            rows[mark.value[1] as number]?.key ?? '',
-            columns[mark.value[0] as number] ?? '',
-            formatValue(mark.value[2], options, locale),
-          ),
-      },
-      grid: { left: 8, right: 8, top: 8, bottom: 8, containLabel: true },
-      xAxis: { type: 'category', data: columns, axisLabel: { color: text } },
-      yAxis: {
-        type: 'category',
-        data: rows.map((row) => row.key ?? t('dashboards.none')),
-        axisLabel: { color: text },
-      },
-      visualMap: {
-        show: false,
-        min: Math.min(0, ...values),
-        max: Math.max(1, ...values),
-        inRange: { color: [token('--track'), palette()[0]] },
-      },
-      series: [{ type: 'heatmap', data: cells }],
-    };
-  }, [data, options, locale, still, t]);
+  const option = useMemo(
+    () => heatmapOption({ data, options, locale, still, none: t('dashboards.none') }),
+    [data, options, locale, still, t],
+  );
   if ((data.rows ?? []).length === 0) return <p className="dash-empty">{t('dashboards.noRows')}</p>;
   return <Plot option={option} label={t('dashboards.total')} />;
 }
@@ -1199,26 +1247,55 @@ export function Matrix({
   );
 }
 
-/** A Kanban (#368): a lane per value of a column, a card per row, in the order the lanes are named. */
+/**
+ * The lanes of a Kanban, in order (#714): those the definition names in
+ * `options.lanes`, or else every value of the column's `enum`, a lane even with
+ * no card; then the values outside them, in the enum's order and then as they
+ * first appear, so a value the enum does not hold comes last.
+ */
+export function kanbanLanes(input: {
+  /** The lane of each row, in the order of the rows. */
+  values: readonly string[];
+  named: readonly string[];
+  allowed: readonly string[] | null;
+}): string[] {
+  const allowed = input.allowed ?? [];
+  const lanes = input.named.length > 0 ? [...input.named] : [...allowed];
+  const rest = [...new Set(input.values)].filter((value) => !lanes.includes(value));
+  const rank = (value: string) => {
+    const at = allowed.indexOf(value);
+    return at === -1 ? allowed.length : at;
+  };
+  return [...lanes, ...rest.sort((a, b) => rank(a) - rank(b))];
+}
+
+/** A Kanban (#368): a lane per value of a column, a card per row, in the order of its lanes. */
 export function Kanban({
   rows,
+  columns,
   total,
   options,
   noteOf,
 }: {
   rows: Rows;
+  columns: Columns;
   total: number;
   options: Record<string, unknown>;
   noteOf?: NoteOf;
 }) {
   const { t } = useTranslation();
-  const lane = String(options['lane']);
+  const written = String(options['lane']);
+  // The column as the table names it, however the definition wrote its case.
+  const column =
+    columns.find((each) => each.name === written) ??
+    columns.find((each) => each.name.toLowerCase() === written.toLowerCase());
+  const lane = column?.name ?? written;
   const named = Array.isArray(options['lanes']) ? (options['lanes'] as unknown[]).map(String) : [];
-  const lanes = [...named];
-  for (const row of rows) {
-    const value = String(row.values[lane] ?? t('dashboards.none'));
-    if (!lanes.includes(value)) lanes.push(value);
-  }
+  const lanes = kanbanLanes({
+    values: rows.map((row) => String(row.values[lane] ?? t('dashboards.none'))),
+    named,
+    allowed: column?.type === 'string' ? (column.enum ?? null) : null,
+  });
   const colors = palette();
   const colorColumn = typeof options['color'] === 'string' ? options['color'] : null;
   const shades = new Map<string, string>();

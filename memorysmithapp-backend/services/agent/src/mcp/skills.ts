@@ -1495,14 +1495,19 @@ is accepted when tried again.
 - **gantt**: \`options.title\`, \`start\`, \`end\`, and \`progress\` (0 to 100) and
   \`group\` when the table has them.
 - **kanban**: \`options.lane\`, the column whose values are the lanes — an
-  \`enum\` gives them their order — and \`card\`, \`detail\` and \`color\`.
+  \`enum\` gives them their order, each of its values a lane even with no card,
+  and a value outside it comes last — and \`card\`, \`detail\` and \`color\`;
+  \`options.lanes\` lists the lanes in an order of your own instead.
 - **text**: \`options.markdown\`, to title, explain or close the panel.
 - **wbs**: a tree from an outline code column, \`options.code\` as \`1\`,
   \`1.2\`, \`1.2.3\`, with \`title\`; \`progress\` (0 to 100) on the rows
   rolls up from child to parent, weighted by \`weight\` when the table has it.
 - **matrix**: a pivot table: its rows in \`source.group\`, one measure, its
   columns in \`options.across\` (a column or a period, \`data:month\`), with
-  the totals of each row and column unless \`options.totals\` is false.
+  the totals of each row and column unless \`options.totals\` is false. Rows
+  and columns follow the \`enum\` of their column, and otherwise come in time
+  or alphabetical order; \`options.rowOrder\` and \`columnOrder\` list the
+  values in an order of your own, as \`["alta", "média", "baixa"]\`.
 - **combo**: a group and two measures or more: bars, and lines for the measures
   in \`options.lines\`, the last one when it says none.
 - **waterfall**: one measure by group, each bar starting where the last one
@@ -1513,7 +1518,9 @@ is accepted when tried again.
 - **scatter**: a point per row, from the number columns \`options.x\` and
   \`y\`, with \`size\`, \`color\` and \`label\` when the table has them.
 - **heatmap**: a matrix in colour: its rows in \`source.group\`, one measure,
-  its columns in \`options.across\`.
+  its columns in \`options.across\`, ordered as a matrix's, the first row on
+  top; each cell shows its value unless \`options.labels\` is false, and a
+  legend under it says what each shade means.
 - **calendar**: one measure grouped by day, \`data:day\`, as the days of the
   year coloured by value.
 - **gauge**: one measure against \`options.goal\`.
