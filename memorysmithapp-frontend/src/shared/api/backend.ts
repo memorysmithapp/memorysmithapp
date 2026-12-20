@@ -7,11 +7,7 @@
 // call names the notebook it reads with the identifier the address carried and
 // never goes through the listing to find it.
 
-import {
-  notebookStyleOf,
-  type NotebookStyle,
-  type NotebookStylePatch,
-} from '@memorysmithapp/contracts';
+import type { NotebookStyle, NotebookStylePatch } from '@memorysmithapp/contracts';
 import type {
   AgentProfileDto,
   AgentProfileSummaryDto,
@@ -580,11 +576,22 @@ export async function deleteNotebookFile(notebookId: string, fileId: string): Pr
   await request<void>(`/knowledge/notebooks/${notebookId}/files/${fileId}`, { method: 'DELETE' });
 }
 
+/**
+ * The reader of a notebook's style, from the contracts, which bring zod with
+ * them: imported when a notebook is first read, never by the entry, which
+ * every screen downloads before it draws, the sign-in included (#547).
+ */
+async function readStyle(value: unknown): Promise<NotebookStyle> {
+  const { notebookStyleOf } = await import('@memorysmithapp/contracts');
+  return notebookStyleOf(value);
+}
+
 export async function getNotebookStructure(notebookId: string): Promise<NotebookStructure> {
   const [detail, notes] = await Promise.all([
     request<NotebookDetailDto>(`/knowledge/notebooks/${notebookId}`),
     request<NoteSummaryDto[]>(`/knowledge/notebooks/${notebookId}/notes`),
   ]);
+  const style = await readStyle(detail.style);
 
   return {
     notebook: toSummary(detail),
@@ -593,7 +600,7 @@ export async function getNotebookStructure(notebookId: string): Promise<Notebook
     structureRevision: detail.structureRevision,
     permissions: detail.permissions,
     // An API older than the style answers none, which is the default (#493).
-    style: notebookStyleOf(detail.style),
+    style,
     effectiveRole: detail.effectiveRole,
     folders: nest(detail.folders, notes),
   };
@@ -937,7 +944,7 @@ export async function setNotebookStyle(
     method: 'PATCH',
     body: style,
   });
-  return notebookStyleOf(answered.style);
+  return readStyle(answered.style);
 }
 
 /**
