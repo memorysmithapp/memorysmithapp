@@ -45,6 +45,8 @@ issues each entry cites.
 
 ### Fixed
 
+- **Exporting or importing a notebook keeps a dashboard drawn over its notes.** A dashboard that draws from `system-notes`, the table of the notes themselves, was counted as one whose table stays out: the whole notebook said one dashboard fewer than it carried, and part of it kept Export off until the dashboard was unticked. It now goes like any other, since the notebook that receives the notes has their table (#727).
+
 - **The preview of a note an assistant asks for draws a table's sort marker.** The ▲ or ▼ beside the sorted column of a `table` block came out as an empty box in every preview and PDF, which are drawn on a server with no face holding those two characters; the page now loads a face for them alone, and the preview waits for it (#722).
 - **The preview of one section or block of a note resolves the footnotes it cites.** `preview_note` with `part` drew a footnote the note defines in another section, at its end most often, as the literal text `[^name]`; the part now carries the definitions it cites, and those they cite in turn, and draws them as the note page does (#723).
 - **`pnpm tools onboard` works on an organization's installation.** It set the quota with a plan that named the type `individual`, which the platform now refuses for a member's storage of the enterprise subscription; it sets the quota alone (#707).
