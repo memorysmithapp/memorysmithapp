@@ -70,6 +70,7 @@ issues each entry cites.
 ### Security
 
 - **A member no longer reads the addresses of the other members of a subscription.** The list of members, with each one's e-mail and role, now answers the subscription's owner alone; anybody else gets a refusal.
+- **The Work sessions a notebook lists show only that notebook.** In the notebook's *Work sessions* tab and on the Audit page, a session that also worked in other notebooks shows only the intents that named this one, each naming this notebook alone, the reads made in it and of the skills, and the agent's closing summary only when every intent worked in this notebook and no other. The agent profile of an intent is shown only when this notebook declares it. The owner sees the same view as anybody who reads the notebook.
 
 ## [0.30.0] - 2026-12-17
 

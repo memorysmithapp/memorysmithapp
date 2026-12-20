@@ -398,6 +398,55 @@ describe('closing a Work session (RN-KNW-102)', () => {
   });
 });
 
+describe('the sessions a notebook lists show only that notebook (RN-KNW-103)', () => {
+  it('leaves out the intents, the reads and the summary of the other notebooks', async () => {
+    const mine = await place('Achados');
+    const other = await place('Outro');
+    const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [mine.notebookId]));
+    for (const [description, notebooks] of [
+      ['Across both', [mine.notebookId, other.notebookId]],
+      ['Only the other one', [other.notebookId]],
+    ] as const) {
+      const added = await call(`/knowledge/work-sessions/${sessionId}/intents`, {
+        method: 'POST',
+        body: { kind: 'write-notes', description, notebooks },
+      });
+      expect(added.status).toBe(200);
+    }
+    await record(sessionId, { phase: 'read', tool: 'get_skill', skill: 'write-notes' });
+    for (const notebook of [mine.notebookId, other.notebookId]) {
+      await record(sessionId, { phase: 'read', tool: 'get_notebook_context', notebook });
+    }
+    await call(`/knowledge/work-sessions/${sessionId}/finish`, {
+      method: 'POST',
+      body: { result: 'done', summary: 'Wrote in the other one too' },
+    });
+
+    const listed = await json<{ sessions: WorkSessionDto[] }>(
+      call(`/knowledge/notebooks/${mine.notebookId}/work-sessions`, { token: OWNER }),
+    );
+    const [session] = listed.sessions;
+    expect(session?.intents.map((intent) => [intent.description, intent.notebooks])).toEqual([
+      ['What the person asked', [mine.notebookId]],
+      ['Across both', [mine.notebookId]],
+    ]);
+    expect(session?.reads).toEqual(['skill:write-notes', `context:${mine.notebookId}`]);
+    expect(session?.summary).toBeNull();
+    expect(JSON.stringify(session)).not.toContain(other.notebookId);
+
+    // A session that worked in this notebook alone keeps its summary.
+    const alone = await designing(mine.notebookId);
+    await call(`/knowledge/work-sessions/${alone}/finish`, {
+      method: 'POST',
+      body: { result: 'done', summary: 'Designed it' },
+    });
+    const again = await json<{ sessions: WorkSessionDto[] }>(
+      call(`/knowledge/notebooks/${mine.notebookId}/work-sessions`, { token: OWNER }),
+    );
+    expect(again.sessions.find((each) => each.sessionId === alone)?.summary).toBe('Designed it');
+  });
+});
+
 describe('the agent profiles of a notebook (#586)', () => {
   const SMITH = [
     '## Role',

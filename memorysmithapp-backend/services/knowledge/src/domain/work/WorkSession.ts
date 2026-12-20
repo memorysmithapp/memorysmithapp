@@ -551,6 +551,54 @@ export class WorkSession {
     };
   }
 
+  /**
+   * The session as one notebook shows it (RN-KNW-103): the intents that
+   * touched that notebook, each naming it alone and keeping its profile only
+   * when that notebook declares it; the reads of that notebook and of the
+   * skills, which belong to none; and the agent's closing summary only when
+   * every intent touched that notebook and no other, since it may speak of
+   * them. Whoever reads the notebook reads this, the owner included. It is a
+   * view and is never saved.
+   */
+  narrowedTo(notebookId: string): WorkSession {
+    const only = (list: readonly string[]): string[] =>
+      list.includes(notebookId) ? [notebookId] : [];
+    const intents = this._intents
+      .filter(
+        (intent) => intent.notebooks.includes(notebookId) || intent.created.includes(notebookId),
+      )
+      .map((intent) => ({
+        ...intent,
+        notebooks: only(intent.notebooks),
+        created: only(intent.created),
+        profile: intent.profile?.notebook === notebookId ? intent.profile : null,
+      }));
+    const reads = this._reads.filter(
+      (key) =>
+        key.startsWith(skillRead('')) ||
+        key === contextRead(notebookId) ||
+        key.startsWith(templateRead(notebookId, '')) ||
+        key.startsWith(profileRead(notebookId, '')),
+    );
+    const alone = this._intents.every((intent) => {
+      const touched = new Set([...intent.notebooks, ...intent.created]);
+      return touched.size === 1 && touched.has(notebookId);
+    });
+    return new WorkSession(
+      this.sessionId,
+      this.userId,
+      this.agent,
+      intents,
+      reads,
+      this.startedAt,
+      this._lastCallAt,
+      this._finishedAt,
+      this._result,
+      alone ? this._summary : null,
+      this.version,
+    );
+  }
+
   private mustBeOpen(rules: WorkRules, now: Instant): Result<void, DomainError> {
     const status = this.statusAt(rules, now);
     if (status === 'open') return ok(undefined);

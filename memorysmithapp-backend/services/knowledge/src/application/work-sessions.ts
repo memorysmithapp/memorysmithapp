@@ -524,7 +524,11 @@ export class GetWorkSession {
   }
 }
 
-/** The sessions that touched a notebook, for whoever reads it, as its history is (RN-KNW-103). */
+/**
+ * The sessions that touched a notebook, for whoever reads it, as its history
+ * is (RN-KNW-103), each narrowed to what concerns that notebook: a session
+ * may have worked in other notebooks, which the reader may not reach.
+ */
 export class ListNotebookWorkSessions {
   constructor(private readonly deps: WorkDependencies) {}
 
@@ -534,6 +538,7 @@ export class ListNotebookWorkSessions {
   }): Promise<Result<WorkSession[], DomainError>> {
     const notebook = await loadAuthorized(this.deps, input.ctx, input.notebookId, 'read');
     if (!notebook.ok) return notebook;
-    return ok(await this.deps.work.ofNotebook(input.notebookId.value, 50));
+    const id = input.notebookId.value;
+    return ok((await this.deps.work.ofNotebook(id, 50)).map((session) => session.narrowedTo(id)));
   }
 }
