@@ -214,289 +214,10 @@ export function Chart({
   // Kept from one render to the next, so a read that brings the same groups
   // builds the same option and leaves the chart alone (#489).
   const keys = useMemo(() => drawn.map((group) => group.key ?? t('dashboards.none')), [drawn, t]);
-  const option = useMemo(() => {
-    const colors = palette();
-    const text = token('--text-soft');
-    const border = token('--border');
-    const format = (value: unknown) => formatValue(value, options, locale);
-    const faint = (index: number) =>
-      selected !== null && drawn[index]?.key !== selected ? { itemStyle: { opacity: 0.3 } } : {};
-    const legend =
-      options['legend'] !== false && (measures.length > 1 || type === 'pie' || type === 'donut');
-    if (type === 'pie' || type === 'donut') {
-      return {
-        animation: !still,
-        color: colors,
-        tooltip: { trigger: 'item', valueFormatter: format },
-        legend: legend ? { bottom: 0, textStyle: { color: text } } : undefined,
-        series: [
-          {
-            type: 'pie',
-            radius: type === 'donut' ? ['48%', '72%'] : '72%',
-            center: ['50%', legend ? '44%' : '50%'],
-            label: { show: options['labels'] !== false, color: text, formatter: '{b}: {d}%' },
-            data: drawn.map((group, index) => ({
-              name: keys[index],
-              value: Number(group.values[0] ?? 0),
-              ...faint(index),
-            })),
-          },
-        ],
-      };
-    }
-    if (type === 'funnel') {
-      return {
-        animation: !still,
-        color: colors,
-        tooltip: { trigger: 'item', valueFormatter: format },
-        legend: options['legend'] === false ? undefined : { bottom: 0, textStyle: { color: text } },
-        series: [
-          {
-            type: 'funnel',
-            left: '8%',
-            right: '8%',
-            top: 8,
-            bottom: options['legend'] === false ? 8 : 36,
-            sort: 'none',
-            label: { show: options['labels'] !== false, color: text },
-            data: drawn.map((group, index) => ({
-              name: keys[index],
-              value: Number(group.values[0] ?? 0),
-              ...faint(index),
-            })),
-          },
-        ],
-      };
-    }
-    if (type === 'treemap') {
-      return {
-        animation: !still,
-        color: colors,
-        tooltip: { valueFormatter: format },
-        series: [
-          {
-            type: 'treemap',
-            roam: false,
-            nodeClick: false,
-            breadcrumb: { show: false },
-            top: 0,
-            bottom: 0,
-            left: 0,
-            right: 0,
-            label: {
-              show: options['labels'] !== false,
-              lineHeight: 18,
-              formatter: (mark: { name: string; value: number }) =>
-                `${mark.name}\n${format(mark.value)}`,
-            },
-            data: drawn.map((group, index) => ({
-              name: keys[index],
-              value: Number(group.values[0] ?? 0),
-              itemStyle: {
-                color: colors[index % Math.max(1, colors.length)],
-                ...(faint(index).itemStyle ?? {}),
-              },
-            })),
-          },
-        ],
-      };
-    }
-    if (type === 'calendar') {
-      const days = drawn.flatMap((group) => (group.key ? [group.key] : [])).sort();
-      const values = drawn.map((group) => Number(group.values[0] ?? 0));
-      return {
-        animation: false,
-        tooltip: {
-          formatter: (mark: { value: [string, number] }) =>
-            labelledTooltip(mark.value[0], format(mark.value[1])),
-        },
-        visualMap: {
-          show: false,
-          min: Math.min(...values),
-          max: Math.max(...values),
-          inRange: { color: [border, colors[0]] },
-        },
-        calendar: {
-          range: [days[0], days[days.length - 1]],
-          top: 28,
-          left: 36,
-          right: 8,
-          bottom: 8,
-          cellSize: ['auto', 'auto'],
-          splitLine: { show: false },
-          itemStyle: { borderColor: token('--surface'), color: 'transparent' },
-          dayLabel: {
-            color: text,
-            firstDay: 1,
-            nameMap: [0, 1, 2, 3, 4, 5, 6].map((day) =>
-              new Intl.DateTimeFormat(locale, { weekday: 'narrow', timeZone: 'UTC' }).format(
-                Date.UTC(2023, 0, 1 + day),
-              ),
-            ),
-          },
-          monthLabel: {
-            color: text,
-            nameMap: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((month) =>
-              new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }).format(
-                Date.UTC(2023, month, 1),
-              ),
-            ),
-          },
-          yearLabel: { show: false },
-        },
-        series: [
-          {
-            type: 'heatmap',
-            coordinateSystem: 'calendar',
-            data: drawn.map((group) => [group.key, Number(group.values[0] ?? 0)]),
-          },
-        ],
-      };
-    }
-    if (type === 'waterfall') {
-      // Each bar starts where the last ended, on an invisible bar under it.
-      let running = 0;
-      const steps = drawn.map((group) => {
-        const value = Number(group.values[0] ?? 0);
-        const from = running;
-        running += value;
-        return { value, base: Math.min(from, running) };
-      });
-      const closed = options['total'] === true;
-      const names = closed ? [...keys, t('dashboards.total')] : keys;
-      const barOf = (kept: (value: number) => boolean) => [
-        ...steps.map((step, index) =>
-          kept(step.value)
-            ? { value: Math.abs(step.value), ...faint(index) }
-            : { value: 0, itemStyle: { opacity: 0 } },
-        ),
-        ...(closed ? [{ value: 0, itemStyle: { opacity: 0 } }] : []),
-      ];
-      return {
-        animation: !still,
-        tooltip: {
-          trigger: 'item',
-          formatter: (mark: { dataIndex: number; name: string }) =>
-            labelledTooltip(mark.name, format(steps[mark.dataIndex]?.value ?? running)),
-        },
-        grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
-        xAxis: {
-          type: 'category',
-          data: names,
-          // Each step is a part of the sentence, so none of them is skipped.
-          axisLabel: { color: text, interval: 0 },
-          axisLine: { lineStyle: { color: border } },
-        },
-        yAxis: {
-          type: 'value',
-          axisLabel: { color: text, formatter: (value: number) => format(value) },
-          splitLine: { lineStyle: { color: border } },
-        },
-        series: [
-          {
-            type: 'bar',
-            stack: 'flow',
-            silent: true,
-            itemStyle: { color: 'transparent' },
-            data: [...steps.map((step) => step.base), ...(closed ? [0] : [])],
-          },
-          {
-            type: 'bar',
-            stack: 'flow',
-            itemStyle: { color: colors[0] },
-            label: {
-              show: options['labels'] === true,
-              color: text,
-              formatter: (mark: { value: number }) => (mark.value ? format(mark.value) : ''),
-            },
-            data: barOf((value) => value >= 0),
-          },
-          {
-            type: 'bar',
-            stack: 'flow',
-            itemStyle: { color: colors[1] },
-            data: barOf((value) => value < 0),
-          },
-          ...(closed
-            ? [
-                {
-                  type: 'bar',
-                  stack: 'flow',
-                  itemStyle: { color: colors[2] },
-                  data: [...steps.map(() => 0), Math.max(running, 0)],
-                },
-              ]
-            : []),
-        ],
-      };
-    }
-    const lines =
-      type === 'combo'
-        ? Array.isArray(options['lines'])
-          ? (options['lines'] as string[])
-          : measures.slice(-1)
-        : [];
-    const horizontal = type === 'bar' && options['horizontal'] === true;
-    const percent = type === 'bar' && options['percent'] === true;
-    const stacked = options['stacked'] === true || percent;
-    const totals = groups.map((group) =>
-      group.values.reduce<number>((sum, value) => sum + Number(value ?? 0), 0),
-    );
-    const category = {
-      type: 'category',
-      data: keys,
-      axisLabel: { color: text },
-      axisLine: { lineStyle: { color: border } },
-    };
-    const values = {
-      type: 'value',
-      axisLabel: {
-        color: text,
-        formatter: percent ? '{value}%' : (value: number) => format(value),
-      },
-      splitLine: { lineStyle: { color: border } },
-      ...(percent ? { max: 100 } : {}),
-    };
-    return {
-      color: colors,
-      tooltip: {
-        trigger: 'axis',
-        valueFormatter: percent ? (value: number) => `${value.toFixed(1)}%` : format,
-      },
-      legend: legend ? { bottom: 0, textStyle: { color: text } } : undefined,
-      grid: { left: 8, right: 16, top: 16, bottom: legend ? 36 : 8, containLabel: true },
-      xAxis: horizontal ? values : category,
-      // The lines of a combo measure something else, on an axis of their own.
-      yAxis: horizontal
-        ? category
-        : type === 'combo'
-          ? [
-              values,
-              {
-                type: 'value',
-                axisLabel: { color: text },
-                splitLine: { show: false },
-              },
-            ]
-          : values,
-      series: measures.map((measure, index) => ({
-        name: measureName(measure, options, t('dashboards.count')),
-        type: type === 'bar' || (type === 'combo' && !lines.includes(measure)) ? 'bar' : 'line',
-        ...(lines.includes(measure) ? { yAxisIndex: 1 } : {}),
-        smooth: options['smooth'] === true,
-        ...(type === 'area' ? { areaStyle: { opacity: 0.25 } } : {}),
-        ...(stacked ? { stack: 'all' } : {}),
-        label: { show: options['labels'] === true, color: text },
-        data: groups.map((group, at) => {
-          const value = Number(group.values[index] ?? 0);
-          return {
-            value: percent ? (totals[at] ? (value / (totals[at] as number)) * 100 : 0) : value,
-            ...faint(at),
-          };
-        }),
-      })),
-    };
-  }, [type, groups, drawn, measures, options, locale, keys, still, selected, t]);
+  const option = useMemo(
+    () => chartOption({ type, groups, drawn, keys, measures, options, locale, still, selected, t }),
+    [type, groups, drawn, measures, options, locale, keys, still, selected, t],
+  );
 
   if (groups.length === 0) return <p className="dash-empty">{t('dashboards.noRows')}</p>;
   return (
@@ -513,6 +234,355 @@ export function Chart({
       }
     />
   );
+}
+
+/** What a chart's option is built from: the chart's type, its groups and how the component formats them. */
+export interface ChartInput {
+  type: string;
+  groups: Groups;
+  /** The groups in the order they are drawn. */
+  drawn: Groups;
+  /** The name of each group drawn. */
+  keys: string[];
+  measures: string[];
+  options: Record<string, unknown>;
+  locale: string;
+  still: boolean;
+  selected: string | null;
+  t: (key: string) => string;
+}
+
+/**
+ * The value a chart draws for a measure: `null` where the group has none, so a
+ * line leaves a gap there instead of diving to zero (#717).
+ */
+export function drawnValue(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+/** The share of a slice in the reader's language (#718): "16,6%" in pt-BR, "16.6%" in en-US. */
+export function shareText(value: number, whole: number, locale: string): string {
+  return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(
+    whole ? value / whole : 0,
+  );
+}
+
+/** The ECharts option of a chart drawn from groups. */
+export function chartOption(input: ChartInput): Record<string, unknown> {
+  const { type, groups, drawn, keys, measures, options, locale, still, selected, t } = input;
+  const colors = palette();
+  const text = token('--text-soft');
+  const border = token('--border');
+  const format = (value: unknown) => formatValue(value, options, locale);
+  const faint = (index: number) =>
+    selected !== null && drawn[index]?.key !== selected ? { itemStyle: { opacity: 0.3 } } : {};
+  const legend =
+    options['legend'] !== false && (measures.length > 1 || type === 'pie' || type === 'donut');
+  if (type === 'pie' || type === 'donut') {
+    // The share of each slice, in the reader's language, where ECharts' own
+    // `{d}` writes it with a point in every language (#718).
+    const values = drawn.map((group) => Number(group.values[0] ?? 0));
+    const whole = values.reduce((sum, value) => sum + value, 0);
+    const shares = new Map(
+      keys.map((key, index) => [key, shareText(values[index] ?? 0, whole, locale)]),
+    );
+    const named = (name: string) => `${name}: ${shares.get(name) ?? ''}`;
+    return {
+      animation: !still,
+      color: colors,
+      tooltip: { trigger: 'item', valueFormatter: format },
+      // The legend names each slice with its share, so the name is read whole
+      // however narrow the card is; around the slices, where a name was cut to
+      // "assistent…" at four or five units wide, only the share is written (#718).
+      legend: legend
+        ? { type: 'scroll', bottom: 0, textStyle: { color: text }, formatter: named }
+        : undefined,
+      series: [
+        {
+          type: 'pie',
+          radius: type === 'donut' ? ['48%', '72%'] : '72%',
+          center: ['50%', legend ? '44%' : '50%'],
+          label: {
+            show: options['labels'] !== false,
+            color: text,
+            // With no legend the label carries the name, broken onto lines rather than cut.
+            overflow: 'break',
+            formatter: (mark: { name: string }) =>
+              legend ? (shares.get(mark.name) ?? '') : named(mark.name),
+          },
+          data: values.map((value, index) => ({
+            name: keys[index],
+            value,
+            ...faint(index),
+          })),
+        },
+      ],
+    };
+  }
+  if (type === 'funnel') {
+    return {
+      animation: !still,
+      color: colors,
+      tooltip: { trigger: 'item', valueFormatter: format },
+      legend: options['legend'] === false ? undefined : { bottom: 0, textStyle: { color: text } },
+      series: [
+        {
+          type: 'funnel',
+          left: '8%',
+          right: '8%',
+          top: 8,
+          bottom: options['legend'] === false ? 8 : 36,
+          sort: 'none',
+          label: { show: options['labels'] !== false, color: text },
+          data: drawn.map((group, index) => ({
+            name: keys[index],
+            value: Number(group.values[0] ?? 0),
+            ...faint(index),
+          })),
+        },
+      ],
+    };
+  }
+  if (type === 'treemap') {
+    return {
+      animation: !still,
+      color: colors,
+      tooltip: { valueFormatter: format },
+      series: [
+        {
+          type: 'treemap',
+          roam: false,
+          nodeClick: false,
+          breadcrumb: { show: false },
+          top: 0,
+          bottom: 0,
+          left: 0,
+          right: 0,
+          label: {
+            show: options['labels'] !== false,
+            lineHeight: 18,
+            formatter: (mark: { name: string; value: number }) =>
+              `${mark.name}\n${format(mark.value)}`,
+          },
+          data: drawn.map((group, index) => ({
+            name: keys[index],
+            value: Number(group.values[0] ?? 0),
+            itemStyle: {
+              color: colors[index % Math.max(1, colors.length)],
+              ...(faint(index).itemStyle ?? {}),
+            },
+          })),
+        },
+      ],
+    };
+  }
+  if (type === 'calendar') {
+    const days = drawn.flatMap((group) => (group.key ? [group.key] : [])).sort();
+    const values = drawn.map((group) => Number(group.values[0] ?? 0));
+    return {
+      animation: false,
+      tooltip: {
+        formatter: (mark: { value: [string, number] }) =>
+          labelledTooltip(mark.value[0], format(mark.value[1])),
+      },
+      visualMap: {
+        show: false,
+        min: Math.min(...values),
+        max: Math.max(...values),
+        inRange: { color: [border, colors[0]] },
+      },
+      calendar: {
+        range: [days[0], days[days.length - 1]],
+        top: 28,
+        left: 36,
+        right: 8,
+        bottom: 8,
+        cellSize: ['auto', 'auto'],
+        splitLine: { show: false },
+        itemStyle: { borderColor: token('--surface'), color: 'transparent' },
+        dayLabel: {
+          color: text,
+          firstDay: 1,
+          nameMap: [0, 1, 2, 3, 4, 5, 6].map((day) =>
+            new Intl.DateTimeFormat(locale, { weekday: 'narrow', timeZone: 'UTC' }).format(
+              Date.UTC(2023, 0, 1 + day),
+            ),
+          ),
+        },
+        monthLabel: {
+          color: text,
+          nameMap: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((month) =>
+            new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }).format(
+              Date.UTC(2023, month, 1),
+            ),
+          ),
+        },
+        yearLabel: { show: false },
+      },
+      series: [
+        {
+          type: 'heatmap',
+          coordinateSystem: 'calendar',
+          data: drawn.map((group) => [group.key, Number(group.values[0] ?? 0)]),
+        },
+      ],
+    };
+  }
+  if (type === 'waterfall') {
+    // Each bar starts where the last ended, on an invisible bar under it.
+    let running = 0;
+    const steps = drawn.map((group) => {
+      const value = Number(group.values[0] ?? 0);
+      const from = running;
+      running += value;
+      return { value, base: Math.min(from, running) };
+    });
+    const closed = options['total'] === true;
+    const names = closed ? [...keys, t('dashboards.total')] : keys;
+    const barOf = (kept: (value: number) => boolean) => [
+      ...steps.map((step, index) =>
+        kept(step.value)
+          ? { value: Math.abs(step.value), ...faint(index) }
+          : { value: 0, itemStyle: { opacity: 0 } },
+      ),
+      ...(closed ? [{ value: 0, itemStyle: { opacity: 0 } }] : []),
+    ];
+    return {
+      animation: !still,
+      tooltip: {
+        trigger: 'item',
+        formatter: (mark: { dataIndex: number; name: string }) =>
+          labelledTooltip(mark.name, format(steps[mark.dataIndex]?.value ?? running)),
+      },
+      grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
+      xAxis: {
+        type: 'category',
+        data: names,
+        // Each step is a part of the sentence, so none of them is skipped.
+        axisLabel: { color: text, interval: 0 },
+        axisLine: { lineStyle: { color: border } },
+      },
+      yAxis: {
+        type: 'value',
+        axisLabel: { color: text, formatter: (value: number) => format(value) },
+        splitLine: { lineStyle: { color: border } },
+      },
+      series: [
+        {
+          type: 'bar',
+          stack: 'flow',
+          silent: true,
+          itemStyle: { color: 'transparent' },
+          data: [...steps.map((step) => step.base), ...(closed ? [0] : [])],
+        },
+        {
+          type: 'bar',
+          stack: 'flow',
+          itemStyle: { color: colors[0] },
+          label: {
+            show: options['labels'] === true,
+            color: text,
+            formatter: (mark: { value: number }) => (mark.value ? format(mark.value) : ''),
+          },
+          data: barOf((value) => value >= 0),
+        },
+        {
+          type: 'bar',
+          stack: 'flow',
+          itemStyle: { color: colors[1] },
+          data: barOf((value) => value < 0),
+        },
+        ...(closed
+          ? [
+              {
+                type: 'bar',
+                stack: 'flow',
+                itemStyle: { color: colors[2] },
+                data: [...steps.map(() => 0), Math.max(running, 0)],
+              },
+            ]
+          : []),
+      ],
+    };
+  }
+  const lines =
+    type === 'combo'
+      ? Array.isArray(options['lines'])
+        ? (options['lines'] as string[])
+        : measures.slice(-1)
+      : [];
+  const horizontal = type === 'bar' && options['horizontal'] === true;
+  const percent = type === 'bar' && options['percent'] === true;
+  const stacked = options['stacked'] === true || percent;
+  const totals = groups.map((group) =>
+    group.values.reduce<number>((sum, value) => sum + Number(value ?? 0), 0),
+  );
+  const category = {
+    type: 'category',
+    data: keys,
+    axisLabel: { color: text },
+    axisLine: { lineStyle: { color: border } },
+  };
+  const values = {
+    type: 'value',
+    axisLabel: {
+      color: text,
+      formatter: percent ? '{value}%' : (value: number) => format(value),
+    },
+    splitLine: { lineStyle: { color: border } },
+    ...(percent ? { max: 100 } : {}),
+  };
+  return {
+    color: colors,
+    tooltip: {
+      trigger: 'axis',
+      valueFormatter: percent
+        ? (value: number | null) => (value === null ? '—' : shareText(value, 100, locale))
+        : format,
+    },
+    legend: legend ? { bottom: 0, textStyle: { color: text } } : undefined,
+    grid: { left: 8, right: 16, top: 16, bottom: legend ? 36 : 8, containLabel: true },
+    xAxis: horizontal ? values : category,
+    // The lines of a combo measure something else, on an axis of their own.
+    yAxis: horizontal
+      ? category
+      : type === 'combo'
+        ? [
+            values,
+            {
+              type: 'value',
+              // Formatted as the series it carries, a currency as a currency (#717).
+              axisLabel: { color: text, formatter: (value: number) => format(value) },
+              splitLine: { show: false },
+            },
+          ]
+        : values,
+    series: measures.map((measure, index) => ({
+      name: measureName(measure, options, t('dashboards.count')),
+      type: type === 'bar' || (type === 'combo' && !lines.includes(measure)) ? 'bar' : 'line',
+      ...(lines.includes(measure) ? { yAxisIndex: 1 } : {}),
+      smooth: options['smooth'] === true,
+      ...(type === 'area' ? { areaStyle: { opacity: 0.25 } } : {}),
+      ...(stacked ? { stack: 'all' } : {}),
+      label: { show: options['labels'] === true, color: text },
+      data: groups.map((group, at) => {
+        const value = drawnValue(group.values[index]);
+        return {
+          value:
+            value === null
+              ? null
+              : percent
+                ? totals[at]
+                  ? (value / (totals[at] as number)) * 100
+                  : 0
+                : value,
+          ...faint(at),
+        };
+      }),
+    })),
+  };
 }
 
 /**
@@ -788,21 +858,29 @@ export function Timeline({
   );
 }
 
-/** The formatting a table component asks of a number column: a bar, a colour scale or icons. */
-function ruleStyle(
+/**
+ * The formatting a table component asks of a number column: a bar, a colour
+ * scale or icons. A bar is as long as its value from zero, against the column's
+ * largest, so the smallest value still draws one and only a zero draws none;
+ * from the column's minimum, the smallest drew nothing, as if it were empty
+ * (#713). A scale and icons place a value between the column's least and most.
+ */
+export function ruleStyle(
   rule: Record<string, unknown>,
   value: number,
   min: number,
   max: number,
 ): { style?: React.CSSProperties; icon?: string } {
-  const share = max === min ? 1 : (value - min) / (max - min);
   if (rule['kind'] === 'bar') {
+    const reach = Math.max(Math.abs(min), Math.abs(max));
+    const length = reach === 0 ? 0 : (Math.abs(value) / reach) * 100;
     return {
       style: {
-        backgroundImage: `linear-gradient(90deg, var(--chart-bar) ${share * 100}%, transparent ${share * 100}%)`,
+        backgroundImage: `linear-gradient(90deg, var(--chart-bar) ${length}%, transparent ${length}%)`,
       },
     };
   }
+  const share = max === min ? 1 : (value - min) / (max - min);
   if (rule['kind'] === 'scale') {
     return {
       style: {

@@ -46,6 +46,10 @@ issues each entry cites.
 - **`pnpm tools onboard` works on an organization's installation.** It set the quota with a plan that named the type `individual`, which the platform now refuses for a member's storage of the enterprise subscription; it sets the quota alone (#707).
 - **`--help` after a report or any argument of a `pnpm tools` command prints the help.** `pnpm tools report costs --help` failed with an unknown option instead (#704).
 - **Signing out takes one click.** A screen that asked something of the API at the moment you signed out could send you back to the sign-in before the sign-out reached the sign-in page, which then took you straight back into the same account, and you had to sign out again (#705).
+- **A dashboard table's bar draws the column's smallest value too.** A bar rule measured each value from the column's minimum, so its smallest value, such as a wine with 1 bottle beside others with 2 to 5, had an empty cell as if it were zero. A bar is now as long as its value from zero, and only a zero draws none (#713).
+- **A Gantt names the year of its months in full.** Its scale wrote the year in two digits, "Feb 49", which read as a day; it now writes "Feb 2049", "fev. de 2049" in Portuguese, on the first month and where the year changes (#715).
+- **A line or a combo leaves a gap where there is no value, and a combo's second axis is formatted.** A month not yet closed, or a sprint with no points, was drawn as zero and the line dove to the axis; it is now left out. The axis on the right of a combo shows its numbers as the component formats them, a currency as a currency, as the axis on the left and the tooltip already did (#717).
+- **A donut's or a pie's labels are no longer cut, and their decimals follow your language.** At four or five units wide a slice's label was cut to "assistent…" or "n…". The legend now names each slice with its share, and around the slices only the share is written; with the legend off, the label carries the name and breaks onto lines rather than being cut. A share reads "16,6%" in Portuguese and "16.6%" in English (#718).
 
 ### Security
 

@@ -3,8 +3,10 @@
  * span, and a label on as many of them as the width it is drawn at holds.
  *
  * A label says the month, and the year only on the first one and where the
- * year changes, so "nov. 26 · dez. · jan. 27" reads as one line in the width of
- * half a dashboard. When the labels would still run into one another, every
+ * year changes, so "nov. de 2026 · dez. · jan. de 2027" reads as one line in
+ * the width of half a dashboard. The year is written whole, in the form of the
+ * reader's language: "Feb 49" read as a day of February, and on a Gantt
+ * spanning decades did not say which century (#715). When the labels would still run into one another, every
  * second, third… month keeps its label, counted from the first, and a year
  * that changes on a month without a label moves to the next one shown.
  */
@@ -33,7 +35,11 @@ export function ganttScale(input: {
   const span = input.to - input.from;
   if (!(span > 0)) return [];
   const month = new Intl.DateTimeFormat(input.locale, { month: 'short', timeZone: 'UTC' });
-  const year = new Intl.DateTimeFormat(input.locale, { year: '2-digit', timeZone: 'UTC' });
+  const monthOfYear = new Intl.DateTimeFormat(input.locale, {
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
 
   const ticks: Array<{ at: number; left: number }> = [];
   const cursor = new Date(input.from);
@@ -47,7 +53,7 @@ export function ganttScale(input: {
   if (ticks.length === 0) return [];
 
   const named = (at: number, withYear: boolean): string =>
-    withYear ? `${month.format(at)} ${year.format(at)}` : month.format(at);
+    withYear ? monthOfYear.format(at) : month.format(at);
   const longest = Math.max(...ticks.map((tick) => named(tick.at, true).length));
   const room = longest * CHARACTER_PX + GAP_PX;
   // Unmeasured, every month is labelled, as the scale always was.
