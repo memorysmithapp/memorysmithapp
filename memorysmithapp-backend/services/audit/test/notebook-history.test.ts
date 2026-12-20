@@ -151,4 +151,33 @@ describe('the history of a notebook (#431, #446)', () => {
     ]);
     expect(history.changes).toHaveLength(2);
   });
+
+  it('starts at an instant when asked, a session it cuts keeping only its later saves (RN-PRT-068)', () => {
+    const trail = [
+      entry('00', 'NoteCreated', 'n1', { name: 'Rascunho secreto' }),
+      entry('01', 'NoteDeleted', 'n1', { name: 'Rascunho secreto', message: 'Before' }),
+      entry('02', 'NoteUpdated', 'n2', { name: 'Ata', session: 's1', message: 'Early line' }),
+      entry('04', 'NoteUpdated', 'n2', { name: 'Ata', session: 's1' }),
+      entry('05', 'NoteUpdated', 'n2', { name: 'Ata', session: 's1' }),
+      entry('06', 'NoteCreated', 'n3', { name: 'Edital' }),
+    ];
+    const history = notebookHistoryOf(trail, 200, '2026-11-10T10:03:00.000Z');
+    expect(
+      history.changes.map((change) => [
+        change.subjectId,
+        change.saves,
+        change.since,
+        change.message,
+      ]),
+    ).toEqual([
+      ['n3', 1, '2026-11-10T10:06:00.000Z', null],
+      ['n2', 2, '2026-11-10T10:04:00.000Z', null],
+    ]);
+    expect(JSON.stringify(history)).not.toContain('Rascunho secreto');
+    expect(JSON.stringify(history)).not.toContain('Early line');
+    expect(history.truncated).toBe(false);
+    // What was left before the instant never says older changes were left out.
+    expect(notebookHistoryOf(trail, 2, '2026-11-10T10:03:00.000Z').truncated).toBe(false);
+    expect(notebookHistoryOf(trail, 200).changes).toHaveLength(4);
+  });
 });

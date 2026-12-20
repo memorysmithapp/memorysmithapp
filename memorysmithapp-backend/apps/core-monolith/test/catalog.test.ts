@@ -59,6 +59,27 @@ async function onboard(input: { token: string; sub: string; email: string }): Pr
   return subscriptionId;
 }
 
+/** Hands what the writes published to the trail, as the bus would. */
+async function drainTrail(): Promise<void> {
+  await harness.auditConsumer.consume(
+    harness.events.published.map((event) => ({
+      eventId: event.eventId,
+      type: event.type,
+      occurredAt: event.occurredAt.toISOString(),
+      subscriptionId: event.subscriptionId.value,
+      subject: event.subject,
+      subjectId: event.subjectId,
+      authorship: event.authorship.toJSON(),
+      contentRef: event.contentRef ? event.contentRef.toJSON() : null,
+      payload: event.payload,
+    })),
+  );
+  harness.events.published.length = 0;
+}
+
+/** Lets the clock move on, so what comes next happens at a later instant. */
+const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
+
 async function named(email: string, name: string): Promise<void> {
   const account = Email.create(email);
   const person = PersonName.create(name);
@@ -292,6 +313,67 @@ describe('publishing a model to the community (#360)', () => {
       await call(STRANGER.token, '/knowledge/notebooks'),
     );
     expect(still.map((each) => each.name)).toContain('Licitações Prefeitura');
+  });
+
+  it('shows in its history only what changed since it was published (RN-PRT-068)', async () => {
+    const { folderId } = await json<{ folderId: string }>(
+      await call(OWNER.token, `/knowledge/notebooks/${notebookId}/folders`, {
+        method: 'POST',
+        body: { name: 'Rascunhos', description: 'Antes de publicar.' },
+      }),
+    );
+    const { noteId } = await json<{ noteId: string }>(
+      await call(OWNER.token, `/knowledge/notebooks/${notebookId}/notes`, {
+        method: 'POST',
+        body: { folderId, content: '---\nname: Rascunho interno\n---\n\nNão publicar.\n' },
+      }),
+    );
+    await call(OWNER.token, `/knowledge/notebooks/${notebookId}/notes/${noteId}`, {
+      method: 'DELETE',
+    });
+    await drainTrail();
+    await tick();
+
+    const { publicId } = await json<{ publicId: string }>(await publish(OWNER.token, notebookId));
+    type History = { changes: Array<{ type: string; name: string | null }>; truncated: boolean };
+    const read = async () => json<History>(await call(null, `/public/catalog/${publicId}/history`));
+    // Just published, nothing changed yet.
+    expect((await read()).changes).toEqual([]);
+
+    await tick();
+    await call(OWNER.token, `/knowledge/notebooks/${notebookId}/notes`, {
+      method: 'POST',
+      body: { folderId, content: '---\nname: Contrato publicado\n---\n\nDepois.\n' },
+    });
+    await drainTrail();
+    const after = await read();
+    expect(after.changes.map((change) => [change.type, change.name])).toEqual([
+      ['NoteCreated', 'Contrato publicado'],
+    ]);
+    expect(after.truncated).toBe(false);
+    expect(JSON.stringify(after)).not.toContain('Rascunho');
+
+    // The owner still reads the whole history of the notebook.
+    const own = await json<History>(
+      await call(OWNER.token, `/portability/models/${notebookId}/history`),
+    );
+    expect(own.changes.map((change) => change.name)).toEqual(
+      expect.arrayContaining(['Rascunho interno', 'Contrato publicado']),
+    );
+
+    // Published again while published, the history still starts at the first publication.
+    await tick();
+    await publish(OWNER.token, notebookId);
+    expect((await read()).changes).toHaveLength(1);
+
+    // Withdrawn and published again: a new entry, whose history starts then.
+    await call(OWNER.token, `/portability/models/${notebookId}/publication`, { method: 'DELETE' });
+    await tick();
+    const again = await json<{ publicId: string }>(await publish(OWNER.token, notebookId));
+    expect(again.publicId).not.toBe(publicId);
+    expect(
+      (await json<History>(await call(null, `/public/catalog/${again.publicId}/history`))).changes,
+    ).toEqual([]);
   });
 
   it('reaches the catalog with every change its owner makes, with nothing published again (#431)', async () => {

@@ -349,7 +349,13 @@ export class ReadCatalogContents {
   }
 }
 
-/** The history of a published model: when and what, never who (#431). */
+/**
+ * The history of a published model: when and what, never who (#431), and only
+ * from its publication (RN-PRT-068). The instant is the entry's `publishedAt`:
+ * publishing again while published keeps it, and withdrawing removes the
+ * entry, so a model published again after a withdrawal starts a new entry, and
+ * a new history, at that publication.
+ */
 export class ReadCatalogHistory {
   constructor(private readonly deps: CatalogReading & { readonly readingOf: ReadingOf }) {}
 
@@ -363,7 +369,9 @@ export class ReadCatalogHistory {
   > {
     const entry = await visible(this.deps, publicId);
     if (!entry) return err(DomainError.notFound('Model not found'));
-    const history = await this.deps.readingOf(entry).history(entry.notebookId);
+    // An entry that says no instant shows nothing rather than everything.
+    if (!entry.publishedAt) return ok({ changes: [], truncated: false });
+    const history = await this.deps.readingOf(entry).history(entry.notebookId, entry.publishedAt);
     return ok({
       // Nor the profile the connector wrote as, which says who as much (#586).
       changes: history.changes.map(

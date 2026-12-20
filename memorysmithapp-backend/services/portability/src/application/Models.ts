@@ -60,8 +60,12 @@ export interface ModelCaller {
  */
 export interface ModelReading {
   readonly source: ExportSource;
-  /** The history of the model notebook, summarized from its trail by Audit (#446). */
-  history(notebookId: string): Promise<ModelHistory>;
+  /**
+   * The history of the model notebook, summarized from its trail by Audit
+   * (#446); with `since`, an ISO instant, only what happened at it or after
+   * (RN-PRT-068).
+   */
+  history(notebookId: string, since?: string | null): Promise<ModelHistory>;
 }
 
 export interface ModelDependencies {

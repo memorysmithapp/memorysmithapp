@@ -1776,7 +1776,8 @@
       "es": "Spanish"
     },
     "help": "Models other people published, free to use (CC0). Open one to read it as it stands, and its history, and create a notebook of your own from it. To find one by name, use the search at the top.",
-    "historyHint": "Every change of this model, the newest first, and the line its author left."
+    "historyEmpty": "Nothing changed since it was published.",
+    "historyHint": "Every change of this model since it was published, the newest first, and the line its author left."
   },
   "globalSearch": {
     "clear": "Clear the search",

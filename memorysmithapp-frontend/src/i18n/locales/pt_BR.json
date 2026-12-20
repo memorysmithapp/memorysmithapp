@@ -1779,7 +1779,8 @@
       "es": "Espanhol"
     },
     "help": "Modelos que outras pessoas publicaram, livres para usar (CC0). Abra um para lê-lo como está, e o histórico dele, e criar um caderno seu a partir dele. Para achar um pelo nome, use a pesquisa do topo.",
-    "historyHint": "Cada mudança deste modelo, da mais recente para a mais antiga, e a linha que o autor deixou."
+    "historyEmpty": "Nada mudou desde que foi publicado.",
+    "historyHint": "Cada mudança deste modelo desde que foi publicado, da mais recente para a mais antiga, e a linha que o autor deixou."
   },
   "globalSearch": {
     "clear": "Limpar a pesquisa",

@@ -352,7 +352,10 @@ function CommunityContents({ publicId }: { publicId: string }) {
   return <ModelContents contents={contents.data} withParameters={false} />;
 }
 
-/** The history of a published model: when, what and the line left, never who (#431). */
+/**
+ * The history of a published model: when, what and the line left, never who
+ * (#431), from its publication (RN-PRT-068).
+ */
 function CommunityHistory({ publicId }: { publicId: string }) {
   const { t } = useTranslation();
   const history = useQuery({
@@ -373,6 +376,7 @@ function CommunityHistory({ publicId }: { publicId: string }) {
           truncated={history.data.truncated}
           withAuthor={false}
           pageSize={10}
+          emptyKey="community.historyEmpty"
         />
       )}
     </section>

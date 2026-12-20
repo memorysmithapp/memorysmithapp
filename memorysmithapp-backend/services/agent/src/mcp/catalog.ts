@@ -1989,8 +1989,8 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'is for, its author and credit, its parameters, then `contents`, the model whole as it ' +
       'stands now — its Guidance, every folder with its Template, every note, the files it ' +
       'keeps, its tables and dashboards, with `{{name}}` where a value goes — and `history`, ' +
-      'the changes of its notebook, the newest first: when and what, never who. Read it with ' +
-      'the person before creating a notebook from it.',
+      'the changes of its notebook since it was published, the newest first: when and what, ' +
+      'never who. Read it with the person before creating a notebook from it.',
     inputSchema: object(
       { model: { type: 'string', description: 'The public identifier of the model.' } },
       ['model'],

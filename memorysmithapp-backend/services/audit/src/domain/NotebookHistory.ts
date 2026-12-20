@@ -11,7 +11,10 @@
  * saves of one edit session past the first, which become one change saying how
  * many saves it held and since when, as the history of a note groups them, and
  * what an import wrote as it created the notebook from a model, which is its
- * creation.
+ * creation. The community's history of a published model starts at its
+ * publication (RN-PRT-068): a save made before it is left out before the
+ * saves are grouped, so an edit session the publication cut keeps only the
+ * saves made after it, and nothing before it is counted or named.
  */
 
 /** An entry of the trail of a notebook, as its history reads it. */
@@ -130,11 +133,14 @@ function stampOf(entry: TrailEntry): string | null {
  * The history of a notebook from its trail, the newest change first: only
  * what the notebook holds, an edit session as one change, what an import wrote
  * as it created the notebook from a model folded into its creation, and at most `limit`
- * changes, saying whether older ones were left.
+ * changes, saying whether older ones were left. With `since`, an ISO instant,
+ * only what happened at it or after: whether older changes were left says
+ * nothing of those before it.
  */
 export function notebookHistoryOf(
   trail: readonly TrailEntry[],
   limit: number = HISTORY_LIMIT,
+  since: string | null = null,
 ): { changes: NotebookChange[]; truncated: boolean } {
   // A notebook created from a model is written by its import under one
   // authorship: everything stamped as its NotebookCreated was is that
@@ -152,6 +158,10 @@ export function notebookHistoryOf(
       const stamp = stampOf(entry);
       return entry.type === 'NotebookCreated' || stamp === null || !creations.has(stamp);
     })
+    // Cut before the saves are grouped, so a session the cut crosses counts,
+    // dates and quotes only its saves after it. The creations above are read
+    // from the whole trail, so what an import wrote stays folded either way.
+    .filter((entry) => since === null || entry.occurredAt >= since)
     .slice()
     .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
 

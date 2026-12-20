@@ -72,7 +72,7 @@ import { DynamoStorageMeter } from '@memorysmithapp/svc-knowledge/adapters/stora
 import type { StorageState } from '@memorysmithapp/svc-knowledge/domain';
 import { DynamoAuditTrail } from '@memorysmithapp/svc-audit/adapters/trail';
 import { S3RevisionReader } from '@memorysmithapp/svc-audit/adapters/content';
-import { notebookHistoryOf } from '@memorysmithapp/svc-audit/domain';
+import { HISTORY_LIMIT, notebookHistoryOf } from '@memorysmithapp/svc-audit/domain';
 import {
   DynamoContentIndex,
   DynamoFacetIndex,
@@ -174,7 +174,7 @@ export function parseNotebookDocument(json: string): NotebookDocument {
 export function modelHistoryFrom(
   trail: Pick<DynamoAuditTrail, 'activityOf'>,
 ): ModelReading['history'] {
-  return async (notebookId) => {
+  return async (notebookId, since = null) => {
     const { changes, truncated } = notebookHistoryOf(
       (await trail.activityOf(notebookId, null, null)).map((event) => ({
         occurredAt: event.occurredAt.toISOString(),
@@ -186,6 +186,8 @@ export function modelHistoryFrom(
         agentProfile: event.authorship.agentProfile,
         at: event.authorship.at.toISOString(),
       })),
+      HISTORY_LIMIT,
+      since,
     );
     return { changes, truncated };
   };
