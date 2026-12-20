@@ -26,6 +26,7 @@ import { refreshSteps } from './refresh.js';
 import { COMMUNITY_TOOLS, withoutCommunityTools } from './community.js';
 import { DESIGN_NOTEBOOK_SKILL, KEEP_FILES_SKILL, SKILLS, skillIndex } from './skills.js';
 import {
+  ENTERPRISE_SUBSCRIPTION_ID,
   UPLOAD_PROBE,
   WORK_KIND_SPECS,
   WORK_KINDS,
@@ -48,7 +49,11 @@ function writes(tool: ToolDefinition): boolean {
  * when there is none it is said to be unidentified: naming it by anything else
  * the token carries is how a user identifier used to appear here as a connector.
  */
-function identity(caller: AgentCaller, connector: ConnectorIdentity | null): string {
+function identity(
+  caller: AgentCaller,
+  connector: ConnectorIdentity | null,
+  inEnterprise = false,
+): string {
   return [
     '## Who is acting',
     '',
@@ -56,7 +61,15 @@ function identity(caller: AgentCaller, connector: ConnectorIdentity | null): str
     connector
       ? `- **Connector**: ${connector.clientName} (\`${connector.clientId}\`)`
       : '- **Connector**: not identified',
-    `- **Subscription**: \`${caller.subscriptionId}\``,
+    ...(inEnterprise
+      ? [
+          // A member writes in a storage of their own inside the organization's
+          // subscription (#707): the storage is what the token carries.
+          `- **Subscription**: the enterprise subscription of the organization (\`${ENTERPRISE_SUBSCRIPTION_ID}\`)`,
+          `- **Storage**: \`${caller.subscriptionId}\`, this person's own. Everything you write lands`,
+          '  here, and no other member of the organization reaches it but through a share.',
+        ]
+      : [`- **Subscription**: \`${caller.subscriptionId}\``]),
     '',
     ...(connector
       ? [
@@ -294,11 +307,13 @@ export function whoAmI(
   uploadsOrigin: string | null = null,
   /** The tools this installation serves: without the community's where it is off. */
   catalogue: Catalogue = catalogueOf(true),
+  /** Whether the session is of a member's storage of the enterprise subscription (#707). */
+  inEnterprise = false,
 ): string {
   const community = catalogue.tools.some((tool) => COMMUNITY_TOOLS.has(tool.name));
   const said = [
     where(deployment),
-    identity(caller, connector),
+    identity(caller, connector, inEnterprise),
     list(connector, catalogue),
     reach(notebooks),
     path(),

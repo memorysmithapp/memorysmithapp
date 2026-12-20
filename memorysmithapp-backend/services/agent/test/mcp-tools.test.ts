@@ -585,6 +585,25 @@ describe('whoami answers who is acting and how to write here', () => {
     expect(answer).not.toMatch(/Connector\*\*: user-1/);
   });
 
+  it('names the enterprise subscription, and says the member writes in their own storage (#707)', async () => {
+    const member = gateways({
+      access: {
+        connector: async () => ({ clientId: 'https://claude.ai/mcp', clientName: 'Claude' }),
+        inEnterprise: async () => true,
+      },
+    });
+    const answer = (await member.call('whoami', {}, caller)).content[0]?.text ?? '';
+    expect(answer).toContain(
+      '- **Subscription**: the enterprise subscription of the organization (`00000000000000000000000ENT`)',
+    );
+    expect(answer).toContain(`- **Storage**: \`${caller.subscriptionId}\`, this person's own.`);
+    expect(answer).toContain('no other member of the organization reaches it but through a share');
+
+    const alone = (await gateways().call('whoami', {}, caller)).content[0]?.text ?? '';
+    expect(alone).not.toContain('enterprise subscription');
+    expect(alone).toContain(`- **Subscription**: \`${caller.subscriptionId}\``);
+  });
+
   it('falls back to the identifier when the token carries no e-mail', async () => {
     const result = await gateways().call('whoami', {}, caller);
     expect(result.content[0]?.text ?? '').toContain('user-1');

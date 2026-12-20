@@ -327,6 +327,11 @@ export interface FolderListing {
 export interface AccessGateway {
   /** The connector behind this session, or null when none was recorded. */
   connector(caller: AgentCaller): Promise<ConnectorIdentity | null>;
+  /**
+   * Whether the subscription of this session is a member's storage of the
+   * enterprise subscription (#707), which `whoami` says. Absent, it is not.
+   */
+  inEnterprise?(caller: AgentCaller): Promise<boolean>;
 }
 
 /** Everything a tool can ask of the Knowledge context. */

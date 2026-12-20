@@ -253,6 +253,20 @@ export class HttpAccessGateway implements AccessGateway {
       throw error;
     }
   }
+
+  /** What the session says of the storage (#707); a session that cannot be read says no. */
+  async inEnterprise(caller: AgentCaller): Promise<boolean> {
+    try {
+      const session = await callApi<{ inEnterprise?: unknown }>(
+        this.origin,
+        caller,
+        '/access/session',
+      );
+      return session.inEnterprise === true;
+    } catch {
+      return false;
+    }
+  }
 }
 
 export class HttpKnowledgeGateway implements KnowledgeGateway {

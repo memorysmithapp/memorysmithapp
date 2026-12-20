@@ -1360,12 +1360,22 @@ export class McpToolAdapter {
         // actually open would be a help that lies on its first step.
         // So is the connector: the one the proxy recorded for this token, and
         // never a guess from what else the token carries.
-        const [connector, notebooks] = await Promise.all([
+        const [connector, notebooks, inEnterprise] = await Promise.all([
           access.connector(caller),
           knowledge.listNotebooks(caller),
+          // Whether this is a member's storage of the enterprise subscription (#707).
+          access.inEnterprise?.(caller).catch(() => false) ?? Promise.resolve(false),
         ]);
         return text(
-          whoAmI(caller, connector, notebooks, this.deployment, this.uploadsOrigin, this.catalogue),
+          whoAmI(
+            caller,
+            connector,
+            notebooks,
+            this.deployment,
+            this.uploadsOrigin,
+            this.catalogue,
+            inEnterprise,
+          ),
         );
       }
 

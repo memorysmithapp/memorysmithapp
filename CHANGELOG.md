@@ -24,6 +24,7 @@ issues each entry cites.
 - **You see who else is in your organization.** A member of the enterprise subscription reads the list of the other members, with each one's name, address and picture, from `GET /access/enterprise/members`; the platform administrators and the members taken away are not on it (#707).
 - **An installation that ran individual subscriptions moves them into the enterprise subscription.** After delivering, the platform administrator lists what would move with a dry run, which writes nothing, and then applies it: each subscription becomes the storage of its owner, keeping every notebook, member, share and connector where it is. The subscriptions a platform administrator owns are listed and left out, and running it again moves nothing twice (#707).
 - **An installation says how long a person stays signed in.** `SESSION_DAYS`, from 1 to 365 days, 30 when left out, is how long a person stays signed in, in MemorySmith and through every assistant they connected, before signing in again (#707).
+- **`whoami` tells an assistant it writes in the person's own storage.** For a member of an enterprise subscription it names the organization's subscription and says that everything written lands in the person's storage, which no other member reaches but through a share (#707).
 
 ### Changed
 
