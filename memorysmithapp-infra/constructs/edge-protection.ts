@@ -219,7 +219,10 @@ export class ApiEdge extends Construct {
         ? { domainNames: [props.domainName], certificate: props.certificate }
         : {}),
       httpVersion: HttpVersion.HTTP2_AND_3,
-      priceClass: PriceClass.PRICE_CLASS_100,
+      // A flat-rate plan takes only a distribution on every edge location:
+      // one on PriceClass_100 is "not eligible", as staging found (#709).
+      priceClass:
+        props.waf.plan === 'free' ? PriceClass.PRICE_CLASS_ALL : PriceClass.PRICE_CLASS_100,
       webAclId: this.webAcl.attrArn,
       defaultBehavior: {
         origin: new HttpOrigin(hostOf(props.httpApi.apiEndpoint), {

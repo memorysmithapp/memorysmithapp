@@ -104,6 +104,18 @@ describe('a delivery that puts the WAF in front, on the Free plan', () => {
     });
   });
 
+  it('serves the API and the connector from every edge location, which a plan requires', () => {
+    // A distribution on PriceClass_100 is "not eligible" for a flat-rate plan.
+    for (const template of [api, agent]) {
+      template.hasResourceProperties('AWS::CloudFront::Distribution', {
+        DistributionConfig: Match.objectLike({
+          PriceClass: 'PriceClass_All',
+          WebACLId: Match.anyValue(),
+        }),
+      });
+    }
+  });
+
   it('names each web ACL only in what AWS WAF accepts', () => {
     // WAF refuses a description outside this pattern, parentheses included,
     // and the stack rolls back: the first delivery of #709 did.
