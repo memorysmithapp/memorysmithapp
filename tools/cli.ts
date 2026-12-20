@@ -2,7 +2,7 @@
  * `pnpm tools`: the tools that operate and evaluate the product from outside.
  *
  *   pnpm tools --help
- *   pnpm tools <command> --help
+ *   pnpm tools <command> [subcommand] --help
  *   pnpm tools <command> [arguments]
  *
  * Delivering an environment is not one of them: it belongs to the
@@ -13,7 +13,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { commandNamed, helpOf, invocationOf, overview } from './cli/registry.js';
+import { asksForHelp, commandNamed, helpOf, invocationOf, overview } from './cli/registry.js';
 
 const [name, ...args] = process.argv.slice(2);
 
@@ -27,7 +27,7 @@ if (!command) {
   console.error(`There is no command called "${name}".\n\n${overview()}`);
   process.exit(1);
 }
-if (args[0] === '--help' || args[0] === '-h') {
+if (asksForHelp(args)) {
   process.stdout.write(`${helpOf(command)}\n`);
   process.exit(0);
 }

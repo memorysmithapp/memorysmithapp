@@ -113,7 +113,7 @@ export const GROUPS: readonly Group[] = [
     commands: [
       {
         name: 'report',
-        summary: 'What the account costs, or the accounts of an environment and what each one uses',
+        summary: 'What the accounts cost, or the accounts of an environment and what each one uses',
         usage: [
           'pnpm tools report costs [--month 2026-11] [--months 3] [--environment production] [--json]',
           'pnpm tools report subscriptions [--environment production] [--json]',
@@ -122,7 +122,7 @@ export const GROUPS: readonly Group[] = [
         subcommandsHeading: 'Reports',
         subcommands: {
           costs:
-            'Cost Explorer by app:environment, app:project and service, and per person of the environment',
+            'Cost Explorer by member account, app:environment, app:project and service; per person, staging aside',
           subscriptions:
             'Per account: password, last activity, writes, clients, subscription, notebook counts',
         },
@@ -187,6 +187,16 @@ export function helpOf(command: Command): string {
     }
   }
   return lines.join('\n');
+}
+
+/**
+ * Whether the arguments of a command ask for its help: `--help` or `-h`
+ * anywhere after the command or its subcommand (#704), up to a `--` that hands
+ * the rest on untouched.
+ */
+export function asksForHelp(args: readonly string[]): boolean {
+  const end = args.indexOf('--');
+  return (end === -1 ? args : args.slice(0, end)).some((arg) => arg === '--help' || arg === '-h');
 }
 
 /** The process a command runs as: an executable and its arguments, with no shell. */

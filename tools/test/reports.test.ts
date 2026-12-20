@@ -1,11 +1,22 @@
 /**
- * The reports of `pnpm tools report` (#580): what the account costs, and who
- * uses an environment, read from plain records and writing nothing.
+ * The reports of `pnpm tools report` (#580, #704): what the accounts cost, and
+ * who uses an environment, read from plain records and from a Cost Explorer
+ * answered by fixtures, and writing nothing.
  */
 
+import type {
+  GetCostAndUsageCommandInput,
+  GetCostAndUsageCommandOutput,
+} from '@aws-sdk/client-cost-explorer';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import {
+  accountName,
+  readCosts,
+  readsByMemberAccount,
+  type CostQuery,
+} from '../commands/lib/cost-explorer.js';
 import {
   costLines,
   costsByMonth,
@@ -19,6 +30,7 @@ import {
   peopleTotals,
   periodOf,
   refreshedAt,
+  servesPeople,
   tagValue,
   usd,
   type AccountRecord,
@@ -111,6 +123,312 @@ describe('the costs', () => {
     expect(usd(0.0008)).toBe('0.0008');
     expect(usd(0)).toBe('0.00');
     expect(usd(15.4712)).toBe('15.47');
+  });
+});
+
+describe('the costs of an environment that serves no people (#704)', () => {
+  const months = costsByMonth({
+    months: ['2026-12'],
+    estimated: new Set(['2026-12']),
+    services: [
+      { month: '2026-12', environment: 'staging', key: 'Amazon DynamoDB', amount: 4.2 },
+      { month: '2026-12', environment: '', key: 'Tax', amount: 0.8 },
+    ],
+    projects: [{ month: '2026-12', environment: 'staging', key: 'memorysmith', amount: 4.2 }],
+    people: new Map([['2026-12', { accounts: 40, active: 30 }]]),
+  });
+
+  it('gives staging no cost per person, and says so', () => {
+    expect(servesPeople('staging')).toBe(false);
+    expect(servesPeople('production')).toBe(true);
+    const text = costLines({ account: '123', requests: 2, months, peopleOf: 'staging' }).join('\n');
+    expect(text).not.toContain('Per person');
+    expect(text).toContain('staging serves no people of its own');
+    expect(text).toMatch(/Amazon DynamoDB\s+4\.20/);
+  });
+
+  it('keeps the cost per person of production', () => {
+    const text = costLines({ account: '123', requests: 2, months, peopleOf: 'production' }).join(
+      '\n',
+    );
+    expect(text).toContain('Per person of production: production and untagged, 0.80');
+    expect(text).not.toContain('serves no people');
+  });
+});
+
+describe('the notice of inactive tags (#704)', () => {
+  it('says the tags are inactive in the paying account when every amount is untagged', () => {
+    const months = costsByMonth({
+      months: ['2026-12'],
+      estimated: new Set(),
+      services: [
+        { month: '2026-12', environment: '', key: 'Amazon CloudFront', amount: 2.1 },
+        { month: '2026-12', environment: '', key: 'Amazon Route 53', amount: 0.5 },
+      ],
+      projects: [{ month: '2026-12', environment: '', key: '', amount: 2.6 }],
+    });
+    expect(months[0]!.untaggedOnly).toBe(true);
+    const text = costLines({ account: '123', requests: 2, months }).join('\n');
+    expect(text).toContain('the tags app:environment and app:project are inactive');
+    expect(text).toContain('activate-cost-tags');
+  });
+
+  it('says nothing of the tags when some cost carries them, or nothing costs', () => {
+    const tagged = costsByMonth({
+      months: ['2026-11'],
+      estimated: new Set(),
+      services: [
+        { month: '2026-11', environment: 'production', key: 'Amazon S3', amount: 1 },
+        { month: '2026-11', environment: '', key: 'Tax', amount: 1 },
+      ],
+      projects: [],
+    });
+    const empty = costsByMonth({
+      months: ['2026-11'],
+      estimated: new Set(),
+      services: [],
+      projects: [],
+    });
+    expect(tagged[0]!.untaggedOnly).toBe(false);
+    expect(empty[0]!.untaggedOnly).toBe(false);
+  });
+});
+
+/**
+ * A Cost Explorer that answers `GetCostAndUsage` from fixtures: the amounts of
+ * each account, read alone or filtered by `LINKED_ACCOUNT`, and the accounts
+ * themselves when grouped by it. The services come in two pages.
+ */
+function fakeCostExplorer(
+  caller: string,
+  fixtures: Record<
+    string,
+    { description?: string; services: CostAmount[]; projects: CostAmount[] }
+  >,
+): { query: CostQuery; asked: GetCostAndUsageCommandInput[] } {
+  const asked: GetCostAndUsageCommandInput[] = [];
+  const byMonth = (amounts: CostAmount[], keys: (amount: CostAmount) => string[]) =>
+    [...new Set(amounts.map((amount) => amount.month))].map((month) => ({
+      TimePeriod: { Start: `${month}-01`, End: '' },
+      Estimated: false,
+      Groups: amounts
+        .filter((amount) => amount.month === month)
+        .map((amount) => ({
+          Keys: keys(amount),
+          Metrics: { UnblendedCost: { Amount: String(amount.amount), Unit: 'USD' } },
+        })),
+    }));
+  const query: CostQuery = async (input) => {
+    asked.push(input);
+    const answer = (value: object): GetCostAndUsageCommandOutput =>
+      ({ $metadata: {}, ...value }) as GetCostAndUsageCommandOutput;
+    if (input.GroupBy?.[0]?.Key === 'LINKED_ACCOUNT') {
+      const totals = Object.entries(fixtures).flatMap(([account, fixture]) =>
+        fixture.services.map((amount) => ({ ...amount, key: account })),
+      );
+      return answer({
+        ResultsByTime: byMonth(totals, (amount) => [amount.key]),
+        DimensionValueAttributes: Object.entries(fixtures).map(([account, fixture]) => ({
+          Value: account,
+          Attributes: fixture.description ? { description: fixture.description } : {},
+        })),
+      });
+    }
+    const account = input.Filter?.Dimensions?.Values?.[0] ?? caller;
+    const fixture = fixtures[account] ?? { services: [], projects: [] };
+    const tag = (amount: CostAmount) => `app:environment$${amount.environment}`;
+    if (input.GroupBy?.[1]?.Key === 'SERVICE') {
+      const half = Math.ceil(fixture.services.length / 2);
+      return input.NextPageToken
+        ? answer({ ResultsByTime: byMonth(fixture.services.slice(half), (a) => [tag(a), a.key]) })
+        : answer({
+            ResultsByTime: byMonth(fixture.services.slice(0, half), (a) => [tag(a), a.key]),
+            NextPageToken: 'next',
+          });
+    }
+    return answer({
+      ResultsByTime: byMonth(fixture.projects, (a) => [tag(a), `app:project$${a.key}`]),
+    });
+  };
+  return { query, asked };
+}
+
+describe('reading Cost Explorer (#704)', () => {
+  const production = {
+    services: [
+      { month: '2026-11', environment: 'staging', key: 'Amazon DynamoDB', amount: 6.5 },
+      { month: '2026-11', environment: 'staging', key: 'Amazon S3', amount: 3.04 },
+      { month: '2026-11', environment: 'production', key: 'AWS Secrets Manager', amount: 0.4 },
+      { month: '2026-11', environment: 'production', key: 'Amazon S3', amount: 0.93 },
+      { month: '2026-11', environment: '', key: 'Tax', amount: 1.88 },
+      { month: '2026-11', environment: '', key: 'Amazon Route 53', amount: 2.72 },
+    ],
+    projects: [
+      { month: '2026-11', environment: 'staging', key: 'memorysmith', amount: 9.54 },
+      { month: '2026-11', environment: 'production', key: 'memorysmith', amount: 1.33 },
+      { month: '2026-11', environment: '', key: '', amount: 4.6 },
+    ],
+  };
+  const people = new Map([['2026-11', { accounts: 26, active: 12 }]]);
+
+  it('reads the account of the credentials alone, and keeps the cost per person of production', async () => {
+    const { query, asked } = fakeCostExplorer('PROD', { PROD: production });
+    const reading = await readCosts({
+      query,
+      months: ['2026-11'],
+      caller: 'PROD',
+      byMemberAccount: false,
+      declared: new Map([['PROD', 'production']]),
+      people,
+      peopleAccount: 'PROD',
+    });
+    expect(reading.requests).toBe(3);
+    expect(asked.every((input) => !input.Filter)).toBe(true);
+    const [month] = reading.accounts[0]!.months;
+    expect(month!.total).toBeCloseTo(15.47, 2);
+    expect(month!.environments.map((e) => [e.environment, Number(e.total.toFixed(2))])).toEqual([
+      ['staging', 9.54],
+      ['production', 1.33],
+      ['', 4.6],
+    ]);
+    const text = costLines({
+      account: 'PROD',
+      requests: reading.requests,
+      months: reading.accounts[0]!.months,
+      peopleOf: 'production',
+    }).join('\n');
+    expect(text).toMatch(/2026-11 \(closed\)\s+15\.47/);
+    expect(text).toContain('over 26 accounts 0.23, over 12 active 0.49');
+  });
+
+  it('reads by member account from the management account, naming each by its environment or its name', async () => {
+    const { query, asked } = fakeCostExplorer('MGMT', {
+      STG: {
+        description: 'workload-stg',
+        services: [
+          { month: '2026-12', environment: 'staging', key: 'Amazon DynamoDB', amount: 5 },
+          { month: '2026-12', environment: '', key: 'Tax', amount: 1 },
+        ],
+        projects: [{ month: '2026-12', environment: 'staging', key: 'memorysmith', amount: 5 }],
+      },
+      SITE: {
+        description: 'the-site',
+        services: [{ month: '2026-12', environment: '', key: 'Amazon CloudFront', amount: 2 }],
+        projects: [{ month: '2026-12', environment: '', key: '', amount: 2 }],
+      },
+      CHAT: {
+        services: [{ month: '2026-12', environment: '', key: 'AWS Lambda', amount: 0.5 }],
+        projects: [],
+      },
+      MGMT: {
+        description: 'the-management',
+        services: [{ month: '2026-12', environment: '', key: 'Tax', amount: 0 }],
+        projects: [],
+      },
+    });
+    const reading = await readCosts({
+      query,
+      months: ['2026-12'],
+      caller: 'MGMT',
+      byMemberAccount: true,
+      declared: new Map([['STG', 'staging']]),
+    });
+    expect(reading.byMemberAccount).toBe(true);
+    expect(reading.accounts.map((a) => [a.name, Number(a.months[0]!.total.toFixed(2))])).toEqual([
+      ['staging', 6],
+      ['the-site', 2],
+      ['CHAT', 0.5],
+      ['the-management', 0],
+    ]);
+    // One request for the accounts, then three for each that costs something.
+    expect(reading.requests).toBe(1 + 3 * 3);
+    expect(
+      asked.filter((input) => input.Filter).map((input) => input.Filter?.Dimensions?.Values),
+    ).toEqual([
+      ['STG'],
+      ['STG'],
+      ['STG'],
+      ['SITE'],
+      ['SITE'],
+      ['SITE'],
+      ['CHAT'],
+      ['CHAT'],
+      ['CHAT'],
+    ]);
+
+    const text = costLines({
+      account: 'MGMT',
+      requests: reading.requests,
+      accounts: reading.accounts,
+      peopleOf: 'staging',
+    }).join('\n');
+    expect(text).toContain(
+      'Costs of the organization of management account MGMT, by member account',
+    );
+    expect(text).toMatch(/2026-12 \(closed\)\s+8\.50/);
+    expect(text).toMatch(/ {2}staging \(STG\)\s+6\.00\s+71%/);
+    expect(text).toMatch(/ {2}the-site \(SITE\)\s+2\.00\s+24%/);
+    expect(text).toMatch(/ {4}staging\s+5\.00/);
+    expect(text).toMatch(/ {6}Amazon DynamoDB\s+5\.00/);
+    expect(text).not.toContain('Per person');
+    // The site and the chat report only untagged cost; staging carries its tag.
+    expect(text.match(/are inactive in the/g)).toHaveLength(2);
+  });
+
+  it('keeps the cost per person under the account of the environment, read by member account', async () => {
+    const { query } = fakeCostExplorer('PROD', { PROD: production });
+    const reading = await readCosts({
+      query,
+      months: ['2026-11'],
+      caller: 'PROD',
+      byMemberAccount: true,
+      declared: new Map([['PROD', 'production']]),
+      people,
+      peopleAccount: 'PROD',
+    });
+    const text = costLines({
+      account: 'PROD',
+      requests: reading.requests,
+      accounts: reading.accounts,
+      peopleOf: 'production',
+    }).join('\n');
+    expect(text).toMatch(/ {2}production \(PROD\)\s+15\.47/);
+    expect(text).toContain('    Per person of production: production and untagged, 5.93');
+  });
+
+  it('names an account by its environment, else its name in the organization, else its id', () => {
+    const declared = new Map([['A', 'production']]);
+    expect(accountName('A', declared, 'whatever')).toBe('production');
+    expect(accountName('B', declared, 'the-site')).toBe('the-site');
+    expect(accountName('C', declared)).toBe('C');
+  });
+});
+
+describe('grouping by member account (#704)', () => {
+  const refused = (name: string) => async () => {
+    throw Object.assign(new Error(name), { name });
+  };
+
+  it('groups only from the management account of an organization', async () => {
+    expect(await readsByMemberAccount('M', async () => ({ MasterAccountId: 'M' }))).toEqual({
+      byMemberAccount: true,
+    });
+    expect(await readsByMemberAccount('X', async () => ({ MasterAccountId: 'M' }))).toEqual({
+      byMemberAccount: false,
+    });
+    expect(await readsByMemberAccount('', async () => ({}))).toEqual({ byMemberAccount: false });
+  });
+
+  it('reads an account in no organization alone, and says so when Organizations refuses', async () => {
+    expect(await readsByMemberAccount('X', refused('AWSOrganizationsNotInUseException'))).toEqual({
+      byMemberAccount: false,
+    });
+    const denied = await readsByMemberAccount('X', refused('AccessDeniedException'));
+    expect(denied.byMemberAccount).toBe(false);
+    expect(denied.notice).toContain('not grouped by member account');
+    await expect(readsByMemberAccount('X', refused('ThrottlingException'))).rejects.toThrow(
+      'ThrottlingException',
+    );
   });
 });
 

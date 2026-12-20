@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  declaredAccounts,
   declaredEnvironment,
   editionOf,
   physicalNameOf,
@@ -20,6 +21,16 @@ describe('an environment a tool reaches', () => {
   it('is the one cdk.json declares', () => {
     expect(declaredEnvironment('staging')?.hostedZoneName).toBe('stg.memorysmith.app');
     expect(declaredEnvironment('nowhere')).toBeUndefined();
+  });
+
+  it('names each account cdk.json declares by its environment, and an installation by the one named (#704)', () => {
+    const accounts = declaredAccounts('production');
+    for (const name of ['production', 'staging']) {
+      expect(accounts.get(declaredEnvironment(name)!.account!)).toBe(name);
+    }
+    vi.stubEnv('INSTALLATION', 'acme');
+    vi.stubEnv('AWS_ACCOUNT_ID', '000000000000');
+    expect([...declaredAccounts('nowhere')]).toEqual([['000000000000', 'nowhere']]);
   });
 
   it('names its stacks as the infrastructure does', () => {

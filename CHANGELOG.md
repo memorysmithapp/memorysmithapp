@@ -27,9 +27,11 @@ issues each entry cites.
 - **The page where you allow an assistant looks like the sign-in you just left.** It wears the MemorySmith.app signature, the type, the colors and the buttons of the sign-in page, in English and Portuguese, on a computer and on a phone, and still loads nothing from anywhere (#708).
 
 - **On an installation that signs in with Google and Microsoft, your name and picture come from that account.** MemorySmith no longer offers editing your name, uploading a picture, choosing Gravatar or changing a password there, and the API refuses them.
+- **`pnpm tools report costs` reads an organization by member account, and gives staging no cost per person.** With credentials of an organization's management account, the report shows a line per member account, named by the environment it holds or its name in the organization, and inside each its cost by environment tag, project and service; any other account is read alone, as before. An account whose cost is all untagged is told that the cost allocation tags are inactive in the account that pays the bill. `--environment staging` gives no cost per person, and says why; production's figure is unchanged (#704).
 
 ### Fixed
 
+- **`--help` after a report or any argument of a `pnpm tools` command prints the help.** `pnpm tools report costs --help` failed with an unknown option instead (#704).
 - **Signing out takes one click.** A screen that asked something of the API at the moment you signed out could send you back to the sign-in before the sign-out reached the sign-in page, which then took you straight back into the same account, and you had to sign out again (#705).
 
 ### Security

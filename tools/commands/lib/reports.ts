@@ -1,7 +1,8 @@
 /**
  * The reports of `pnpm tools report`: what the account costs, and who uses an
- * environment (#580). Everything here is pure: `report.ts` reads AWS and hands
- * these functions plain records, so what a report says is tested without AWS.
+ * environment (#580, #704). Everything here is pure: `report.ts` reads AWS,
+ * through `cost-explorer.ts` for the costs, and hands these functions plain
+ * records, so what a report says is tested without AWS.
  *
  * Neither report reads customer content, which the operator of the platform
  * does not reach: the people report counts notebooks by their keys and never
@@ -76,7 +77,30 @@ export interface MonthCost {
   readonly environments: readonly EnvironmentCost[];
   /** Production and the untagged share, which serve the people of production. */
   readonly serving: number;
+  /**
+   * Whether the month has a cost and every amount of it is untagged: what Cost
+   * Explorer shows while the tags are inactive in the account that pays the bill.
+   */
+  readonly untaggedOnly: boolean;
   readonly people?: MonthPeople;
+}
+
+/** The costs of one member account of an organization, month by month. */
+export interface AccountCost {
+  readonly account: string;
+  /** The environment declared for it, or its name in the organization. */
+  readonly name: string;
+  readonly months: readonly MonthCost[];
+}
+
+/**
+ * Whether an environment serves people, so that its cost per person means
+ * something (#704): production, or an installation of somebody else. Staging's
+ * people are the maintainers and the accounts of the functional suite, and its
+ * cost follows the deliveries and the test runs, not them.
+ */
+export function servesPeople(environment: string): boolean {
+  return environment !== 'staging';
 }
 
 /** A value of a tag as Cost Explorer groups it, `app:environment$staging`, without its key. */
@@ -128,6 +152,10 @@ export function costsByMonth(input: {
       total,
       environments,
       serving,
+      untaggedOnly:
+        environments.length > 0 &&
+        environments.every((environment) => environment.environment === '') &&
+        Math.abs(total) >= 0.005,
       ...(people ? { people } : {}),
     };
   });
@@ -155,51 +183,104 @@ function percent(part: number, whole: number): string {
   return whole > 0 ? `${Math.round((part / whole) * 100)}%` : '';
 }
 
-/** The costs as a person reads them in a terminal. */
+/**
+ * The costs as a person reads them in a terminal: of the account of the
+ * credentials, or, given `accounts`, of each member account of the
+ * organization whose management account the credentials are of (#704).
+ */
 export function costLines(input: {
   readonly account: string;
   readonly requests: number;
-  readonly months: readonly MonthCost[];
+  readonly months?: readonly MonthCost[];
+  readonly accounts?: readonly AccountCost[];
   readonly peopleOf?: string;
 }): string[] {
+  const cost = `in US$, from Cost Explorer (${input.requests} requests, US$ ${(input.requests * 0.01).toFixed(2)}).`;
   const lines = [
-    `Costs of account ${input.account}, in US$, from Cost Explorer ` +
-      `(${input.requests} requests, US$ ${(input.requests * 0.01).toFixed(2)}).`,
+    input.accounts
+      ? `Costs of the organization of management account ${input.account}, by member account, ${cost}`
+      : `Costs of account ${input.account}, ${cost}`,
   ];
-  for (const month of input.months) {
+  const peopleOf = input.peopleOf ?? 'production';
+  const perPerson = servesPeople(peopleOf);
+  if (!perPerson) {
+    lines.push(
+      `${peopleOf} serves no people of its own: its cost follows the deliveries and the test runs, ` +
+        'so there is no cost per person.',
+    );
+  }
+  const heading = (month: { month: string; estimated: boolean }): string =>
+    `${month.month}${month.estimated ? ' (estimate, still open)' : ' (closed)'}`;
+
+  if (!input.accounts) {
+    for (const month of input.months ?? []) {
+      lines.push('', row(heading(month), month.total));
+      lines.push(...monthLines(month, '  ', perPerson ? peopleOf : undefined));
+    }
+    return lines;
+  }
+
+  const accounts = input.accounts;
+  for (const [at, name] of (accounts[0]?.months ?? []).map(
+    (month, at) => [at, month.month] as const,
+  )) {
+    const ofAccounts = accounts.map((account) => ({ account, month: account.months[at]! }));
+    const total = sum(ofAccounts.map(({ month }) => month.total));
     lines.push('');
     lines.push(
       row(
-        `${month.month}${month.estimated ? ' (estimate, still open)' : ' (closed)'}`,
-        month.total,
+        heading({ month: name, estimated: ofAccounts.some(({ month }) => month.estimated) }),
+        total,
       ),
     );
-    for (const environment of month.environments) {
+    for (const { account, month } of ofAccounts) {
       lines.push(
         row(
-          `  ${environment.environment || 'untagged'}`,
-          environment.total,
-          percent(environment.total, month.total),
+          `  ${account.name === account.account ? account.name : `${account.name} (${account.account})`}`,
+          month.total,
+          percent(month.total, total),
         ),
       );
-      if (environment.projects.length > 1) {
-        for (const project of environment.projects) {
-          lines.push(row(`    project ${project.name}`, project.amount));
-        }
-      }
-      for (const service of environment.services) {
-        if (Math.abs(service.amount) >= 0.005)
-          lines.push(row(`    ${service.name}`, service.amount));
+      lines.push(...monthLines(month, '    ', perPerson ? peopleOf : undefined));
+    }
+  }
+  return lines;
+}
+
+/** The environments of a month, its notice of inactive tags and its cost per person. */
+function monthLines(month: MonthCost, indent: string, peopleOf: string | undefined): string[] {
+  const lines: string[] = [];
+  for (const environment of month.environments) {
+    lines.push(
+      row(
+        `${indent}${environment.environment || 'untagged'}`,
+        environment.total,
+        percent(environment.total, month.total),
+      ),
+    );
+    if (environment.projects.length > 1) {
+      for (const project of environment.projects) {
+        lines.push(row(`${indent}  project ${project.name}`, project.amount));
       }
     }
-    if (month.people) {
-      const { accounts, active } = month.people;
-      lines.push(
-        `  Per person of ${input.peopleOf ?? 'production'}: production and untagged, ${usd(month.serving)}, ` +
-          `over ${accounts} accounts ${accounts ? usd(month.serving / accounts) : '-'}, ` +
-          `over ${active} active ${active ? usd(month.serving / active) : '-'}.`,
-      );
+    for (const service of environment.services) {
+      if (Math.abs(service.amount) >= 0.005)
+        lines.push(row(`${indent}  ${service.name}`, service.amount));
     }
+  }
+  if (month.untaggedOnly) {
+    lines.push(
+      `${indent}Every amount is untagged: the tags app:environment and app:project are inactive in the`,
+      `${indent}account that pays the bill (pnpm -C memorysmithapp-infra activate-cost-tags, run there).`,
+    );
+  }
+  if (month.people && peopleOf) {
+    const { accounts, active } = month.people;
+    lines.push(
+      `${indent}Per person of ${peopleOf}: production and untagged, ${usd(month.serving)}, ` +
+        `over ${accounts} accounts ${accounts ? usd(month.serving / accounts) : '-'}, ` +
+        `over ${active} active ${active ? usd(month.serving / active) : '-'}.`,
+    );
   }
   return lines;
 }
