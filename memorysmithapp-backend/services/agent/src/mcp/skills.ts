@@ -1394,7 +1394,7 @@ the answer, so the note is always as current as its rows:
 \`\`\`\`markdown
 \`\`\`table
 table: gastos
-columns: data, descricao, valor, status
+columns: data "Data", descricao "Descrição", valor "Valor", status
 where: status:pendente data:2026-10
 sort: data desc
 page: 20
@@ -1402,10 +1402,17 @@ total: valor
 \`\`\`
 \`\`\`\`
 
-Only \`table\` is required. \`where\` is the language of \`query_table\`, \`sort\`
-is columns each with \`asc\` or \`desc\`, \`page\` goes up to 100 rows, and
-\`total\` sums a number column that is drawn, over every row the filter
-returns. The answer of a write says, as \`notices\`, what the block got wrong.
+Only \`table\` is required. \`columns\` names the columns drawn, in order, each
+optionally followed by the label the reader sees, in double quotes — a comma
+inside the quotes included — which the header, the sort button and the row
+opened whole use; a column with no label shows its name. \`where\` is the
+language of \`query_table\`, \`sort\` is columns each with \`asc\` or \`desc\`,
+\`page\` goes up to 100 rows, and \`total\` sums a number column that is
+drawn, over every row the filter returns. \`format\` writes a number column
+that is drawn as its digits, with no separator between thousands —
+\`format: safra plain\` — so a year reads 2023 and not 2,023 or 2.023; \`plain\`
+is the only format. The answer of a write says, as \`notices\`, what the block
+got wrong.
 
 The notes themselves are shown the same way, from \`system-notes\`: a note that
 lists the tasks not done yet, nearest deadline first, is

@@ -113,8 +113,8 @@ importers:
   memorysmithapp-backend/packages/contracts:
     dependencies:
       '@memorysmithapp/markdown-spec':
-        specifier: '>=0.15.1 <1.0.0'
-        version: 0.15.1
+        specifier: '>=0.16.0 <1.0.0'
+        version: 0.16.0
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -188,8 +188,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/contracts
       '@memorysmithapp/markdown-renderer':
-        specifier: '>=0.15.1 <1.0.0'
-        version: 0.15.1(@types/react@19.2.18)(katex@0.18.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)
+        specifier: '>=0.16.0 <1.0.0'
+        version: 0.16.0(@types/react@19.2.18)(katex@0.18.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)
       '@memorysmithapp/observability':
         specifier: workspace:*
         version: link:../../packages/observability
@@ -345,8 +345,8 @@ importers:
         specifier: workspace:*
         version: link:../memorysmithapp-backend/packages/contracts
       '@memorysmithapp/markdown-renderer':
-        specifier: '>=0.15.1 <1.0.0'
-        version: 0.15.1(@types/react@19.2.18)(katex@0.18.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)
+        specifier: '>=0.16.0 <1.0.0'
+        version: 0.16.0(@types/react@19.2.18)(katex@0.18.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)
       '@tanstack/react-query':
         specifier: ^5.0.0
         version: 5.101.4(react@19.2.8)
@@ -1448,15 +1448,15 @@ packages:
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
 
-  '@memorysmithapp/markdown-renderer@0.15.1':
-    resolution: {integrity: sha512-YBlUwY+UFRs68g1Q3chN1TOW49OTUDCnaqkX7f6ahro/fVQ74eGDgizl5/ptJtSlnJTUKyiTdLEtFdq/rH5yYQ==}
+  '@memorysmithapp/markdown-renderer@0.16.0':
+    resolution: {integrity: sha512-lPFX+/+dVjFx26hgWqvYyVwtVu7JBGkrLkhnU4oD/KuACepyBgzaUQONJkPuwCre/ELq+toz4UbCC2SWin3Rcg==}
     peerDependencies:
       katex: ^0.18.5
       react: ^19.0.0
       react-dom: ^19.0.0
 
-  '@memorysmithapp/markdown-spec@0.15.1':
-    resolution: {integrity: sha512-tbAkrmwrkCpQI+9CD8ZZ8A3myQj1NKfAtCxLs3fEa15ojpUgexGdTwcujAXBi+YGDkMtP1VgNDvvVzsPPPyT/Q==}
+  '@memorysmithapp/markdown-spec@0.16.0':
+    resolution: {integrity: sha512-Sj0qerbXC0tXNYsKp3d5ii9DCWS/oeKzp98EezeXKq2rKxeWN308H0ppDoCKUG4aqKEFOMPpEcIm1/9pUWCVVA==}
 
   '@mermaid-js/parser@1.2.1':
     resolution: {integrity: sha512-n12NohV3mrUyUL2o93IgG/ifeW9FTyeJn3zDxkhwa8MJ9Fxg3HQMlA3RiGmD/3UnJvheztkjjQAjA2T4LmUcpw==}
@@ -3670,10 +3670,6 @@ packages:
     resolution: {integrity: sha512-b/8GRMdnY4cqkfCLyaFpTGIv1qwfi3oT0mWaepwT++6Z/ZrYehNfZZ2JDKVLKGhNoEkS3IIB1ELtCT0XS5DtOA==}
     engines: {node: '>=20.0.0'}
 
-  tinyexec@1.3.0:
-    resolution: {integrity: sha512-QKAl9m8gWWGHV8jZcPeym6j+XULi6tOf1mT83WYJ4Lk2ytW/uwAWkrP0uFsdoYMdueVJ0qs26wZ+23xeB4ibNQ==}
-    engines: {node: '>=18'}
-
   tinyexec@1.5.1:
     resolution: {integrity: sha512-ncVVchJeBcLMSNzA59tp8kx2Z6KYoQxMexzwWxBAA5NctPBN2iJxAlfRAgIGAnnTCevY3MPO0MA2aPE070LYfw==}
     engines: {node: '>=18'}
@@ -4036,7 +4032,7 @@ snapshots:
   '@antfu/install-pkg@1.1.0':
     dependencies:
       package-manager-detector: 1.8.0
-      tinyexec: 1.3.0
+      tinyexec: 1.5.1
 
   '@aws-cdk/asset-awscli-v1@2.2.292': {}
 
@@ -5167,7 +5163,7 @@ snapshots:
 
   '@marijn/find-cluster-break@1.0.4': {}
 
-  '@memorysmithapp/markdown-renderer@0.15.1(@types/react@19.2.18)(katex@0.18.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)':
+  '@memorysmithapp/markdown-renderer@0.16.0(@types/react@19.2.18)(katex@0.18.5)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@7.2.0)':
     dependencies:
       '@codemirror/autocomplete': 6.20.3
       '@codemirror/commands': 6.11.1
@@ -5195,7 +5191,7 @@ snapshots:
       - '@types/react'
       - supports-color
 
-  '@memorysmithapp/markdown-spec@0.15.1': {}
+  '@memorysmithapp/markdown-spec@0.16.0': {}
 
   '@mermaid-js/parser@1.2.1':
     dependencies:
@@ -7841,8 +7837,6 @@ snapshots:
   tapable@2.3.3: {}
 
   tinybench@6.2.5: {}
-
-  tinyexec@1.3.0: {}
 
   tinyexec@1.5.1: {}
 

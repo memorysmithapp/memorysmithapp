@@ -25,7 +25,7 @@
 import { tableNameKey } from '@memorysmithapp/kernel';
 import type { NoteRef } from './ports.js';
 
-/** What a notebook answers to: its names, its aliases and its attachments. */
+/** What a notebook answers to: its names, its aliases, its attachments and its dashboards. */
 export interface NotebookNames {
   /** Note identifiers by the name they carry. Several notes may share one. */
   readonly byName: ReadonlyMap<string, readonly string[]>;
@@ -33,9 +33,38 @@ export interface NotebookNames {
   readonly byAlias: ReadonlyMap<string, readonly string[]>;
   /** The names of the files that are not notes, extension included (§5.8). */
   readonly attachments: ReadonlySet<string>;
+  /**
+   * The names of the notebook's dashboards, compared after NFC with case
+   * folded (§5.10), or `null` when whoever resolves does not know them: then a
+   * `[[dashboard:Name]]` no note answers is pending, as it was before 0.16 of
+   * the specification. The link graph keeps no dashboard, since a dashboard
+   * is never an edge; whoever answers what a link reaches tells the dashboard
+   * a pending target names apart, with `dashboardNamed`.
+   */
+  readonly dashboards: ReadonlySet<string> | null;
 }
 
-export type ResolutionKind = 'note' | 'attachment' | 'pending';
+export type ResolutionKind = 'note' | 'attachment' | 'dashboard' | 'pending';
+
+/** The prefix of a link to a dashboard, lower case and English in every notebook (§5.10). */
+const DASHBOARD_PREFIX = 'dashboard:';
+
+/** A dashboard's name as it is compared: after NFC, with case folded (§5.10). */
+export function dashboardKey(name: string): string {
+  return name.normalize('NFC').toLowerCase();
+}
+
+/**
+ * The dashboard a wikilink target names (§5.10): what follows the prefix,
+ * trimmed and in NFC, or `null` when the target writes no prefix, writes it in
+ * another case, or writes nothing after it. It says what the target WOULD name
+ * once no note answers it; whether one does is `resolveTarget`'s question.
+ */
+export function dashboardNamed(target: string): string | null {
+  if (!target.startsWith(DASHBOARD_PREFIX)) return null;
+  const name = target.slice(DASHBOARD_PREFIX.length).trim().normalize('NFC');
+  return name.length === 0 ? null : name;
+}
 
 export interface Resolution {
   readonly target: string;
@@ -62,6 +91,8 @@ export function notebookNames(
     readonly aliases?: readonly string[];
   }>,
   attachments: readonly string[] = [],
+  /** The names of the notebook's dashboards, when they are known (§5.10). */
+  dashboards: readonly string[] | null = null,
 ): NotebookNames {
   const byName = new Map<string, string[]>();
   const byAlias = new Map<string, string[]>();
@@ -82,7 +113,12 @@ export function notebookNames(
     }
   }
 
-  return { byName, byAlias, attachments: new Set(attachments.map(asName)) };
+  return {
+    byName,
+    byAlias,
+    attachments: new Set(attachments.map(asName)),
+    dashboards: dashboards === null ? null : new Set(dashboards.map(dashboardKey)),
+  };
 }
 
 /**
@@ -108,7 +144,7 @@ export function spellingsLost(
 /**
  * One target, resolved by the order the specification fixes: every note whose
  * NAME matches, then — only if none did — every note whose ALIAS matches,
- * then an attachment, then nothing.
+ * then an attachment, then a dashboard, then nothing.
  *
  * An attachment reference renders and is never an edge (RN-DSC-044): the graph
  * is between notes, and a name matching nothing is reported as pending rather
@@ -155,6 +191,14 @@ export function resolveTarget(
 
   if (embed && names.attachments.has(key)) {
     return { target: key, kind: 'attachment', by: null, noteIds: [] };
+  }
+
+  // A target no note answers that names a dashboard the notebook keeps is the
+  // dashboard's, and never an edge (§5.10, step 9 of §5.2); a link and an embed
+  // alike, since an embed of a dashboard is drawn as its link.
+  const dashboard = dashboardNamed(key);
+  if (dashboard !== null && names.dashboards?.has(dashboardKey(dashboard))) {
+    return { target: key, kind: 'dashboard', by: null, noteIds: [] };
   }
 
   return { target: key, kind: 'pending', by: null, noteIds: [] };

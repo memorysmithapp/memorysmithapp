@@ -222,6 +222,7 @@ export function noteStrings(t: TFunction, locale: string): NoteStrings {
         .filter(Boolean)
         .join(' · '),
     pendingLink: t('note.pendingLink'),
+    pendingDashboard: t('note.pendingDashboard'),
     refusedLink: t('note.refusedLink'),
     parameter: t('note.parameter'),
     parameterLink: t('note.parameterLink'),

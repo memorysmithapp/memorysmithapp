@@ -269,6 +269,7 @@
     "footnotes": "Notes",
     "footnoteBack": "Back to reference {{number}}",
     "pendingLink": "Pending link: the target note does not exist yet.",
+    "pendingDashboard": "Pending link: the notebook keeps no dashboard of this name yet.",
     "remoteImages_one": "Opening this note fetched an image from {{hosts}}, so that site was told your address and the moment you read this.",
     "remoteImages_other": "Opening this note fetched images from {{count}} other sites — {{hosts}} — so each of them was told your address and the moment you read this.",
     "refusedLink": "This address is not one the reading surface follows, so the text stays and the link does not.",

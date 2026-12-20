@@ -1389,7 +1389,9 @@ export class DynamoLinkGraph implements LinkGraph {
     const byId = new Map(items.map((item) => [String(item['noteId']), item]));
     return {
       target: answer.target,
-      kind: answer.kind,
+      // The graph keeps no dashboard (§5.10), so it resolves none: a target
+      // that names one is pending here, and the page tells it apart itself.
+      kind: answer.kind === 'dashboard' ? 'pending' : answer.kind,
       by: answer.by,
       notes: answer.noteIds.flatMap((noteId) => {
         const item = byId.get(noteId);
