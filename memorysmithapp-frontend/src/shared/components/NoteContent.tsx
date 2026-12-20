@@ -67,7 +67,7 @@ import { useWriteStatus } from '../store/write-status';
 import { fileKindKey } from './file-kind';
 import { useTaskWrite, type TaskWriter } from './TaskListWriter';
 import { chosenProperties, PropertiesBox, type NoteHeaderParts } from './PropertiesBox';
-import { TableRowDialog } from './TableRowDialog';
+import { TableRowDialog, type TableRowField } from './TableRowDialog';
 
 /** What the page draws where the renderer draws the frontmatter (#300). */
 const NoteHeader = createContext<NoteHeaderParts | null>(null);
@@ -715,10 +715,7 @@ export function NoteContent({
       {row ? (
         <TableRowDialog
           table={row.table}
-          fields={row.columns.map((column, index) => ({
-            name: column.name,
-            value: row.values[index] ?? '',
-          }))}
+          fields={tableRowFields(row)}
           note={
             namesSystemNotesTable(row.table) && typeof row.row['note'] === 'string'
               ? noteAddress(notebookId, row.row['note'])
@@ -772,6 +769,18 @@ function RouterFreeLink({
       {children}
     </a>
   );
+}
+
+/**
+ * A row of a `table` block shown whole: each column drawn under the label the
+ * block gives it, else its name (§7.15), with its value as the block draws it,
+ * in its format.
+ */
+export function tableRowFields(view: TableRowView): TableRowField[] {
+  return view.columns.map((column, index) => ({
+    name: column.label,
+    value: view.values[index] ?? '',
+  }));
 }
 
 /** How many names `[[` offers at most. */
