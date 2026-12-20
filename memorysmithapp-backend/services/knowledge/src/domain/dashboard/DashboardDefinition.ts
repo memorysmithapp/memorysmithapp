@@ -179,12 +179,13 @@ const OPTION_COLUMNS: Readonly<Record<ComponentType, readonly string[]>> = {
 
 const OPTION_NAMES: Readonly<Record<ComponentType, readonly string[]>> = {
   kpi: ['format', 'currency', 'decimals', 'compareWhere', 'goal'],
-  pie: ['format', 'currency', 'decimals', 'legend', 'labels', 'order'],
-  donut: ['format', 'currency', 'decimals', 'legend', 'labels', 'order'],
+  pie: ['format', 'currency', 'decimals', 'formats', 'legend', 'labels', 'order'],
+  donut: ['format', 'currency', 'decimals', 'formats', 'legend', 'labels', 'order'],
   bar: [
     'format',
     'currency',
     'decimals',
+    'formats',
     'legend',
     'labels',
     'names',
@@ -193,11 +194,22 @@ const OPTION_NAMES: Readonly<Record<ComponentType, readonly string[]>> = {
     'horizontal',
     'order',
   ],
-  line: ['format', 'currency', 'decimals', 'legend', 'labels', 'names', 'smooth', 'order'],
+  line: [
+    'format',
+    'currency',
+    'decimals',
+    'formats',
+    'legend',
+    'labels',
+    'names',
+    'smooth',
+    'order',
+  ],
   area: [
     'format',
     'currency',
     'decimals',
+    'formats',
     'legend',
     'labels',
     'names',
@@ -215,6 +227,7 @@ const OPTION_NAMES: Readonly<Record<ComponentType, readonly string[]>> = {
     'format',
     'currency',
     'decimals',
+    'formats',
     'legend',
     'labels',
     'names',
@@ -222,17 +235,59 @@ const OPTION_NAMES: Readonly<Record<ComponentType, readonly string[]>> = {
     'smooth',
     'order',
   ],
-  waterfall: ['format', 'currency', 'decimals', 'labels', 'total', 'order'],
-  funnel: ['format', 'currency', 'decimals', 'legend', 'labels', 'order'],
-  treemap: ['format', 'currency', 'decimals', 'labels', 'order'],
+  waterfall: ['format', 'currency', 'decimals', 'formats', 'labels', 'total', 'order'],
+  funnel: ['format', 'currency', 'decimals', 'formats', 'legend', 'labels', 'order'],
+  treemap: ['format', 'currency', 'decimals', 'formats', 'labels', 'order'],
   scatter: ['x', 'y', 'size', 'color', 'label', 'format', 'currency', 'decimals'],
   heatmap: ['format', 'currency', 'decimals', 'across', 'labels', 'rowOrder', 'columnOrder'],
-  calendar: ['format', 'currency', 'decimals'],
+  calendar: ['format', 'currency', 'decimals', 'formats'],
   gauge: ['format', 'currency', 'decimals', 'goal'],
   timeline: ['date', 'title', 'detail', 'group'],
 };
 
 const FORMATS = ['number', 'currency', 'percent'];
+
+/** What a measure of a chart takes in options.formats (#726): its own format, currency and decimals. */
+const MEASURE_FORMAT = ['format', 'currency', 'decimals'];
+const CURRENCY = /^[A-Z]{3}$/;
+
+/**
+ * The format of each measure of a chart (#726), keyed by the measure as
+ * options.names is, each one a measure the chart draws with a format, a
+ * currency and decimals of its own; anything else is refused naming the form.
+ */
+function readFormats(
+  named: string,
+  options: Record<string, unknown>,
+  measures: readonly string[],
+): Result<void, DomainError> {
+  const formats = options['formats'];
+  if (formats === undefined) return ok(undefined);
+  const form = `${named} formats each measure in options.formats, as { "count()": { "format": "number" }, "sum(valor)": { "format": "currency", "currency": "BRL", "decimals": 2 } }, with format ${FORMATS.join(', ')}`;
+  if (!isRecord(formats)) return invalid(`${form}, and not ${JSON.stringify(formats)}`);
+  for (const [measure, format] of Object.entries(formats)) {
+    if (!measures.includes(measure)) {
+      return invalid(
+        `${named} formats "${measure}" in options.formats, which is not a measure it draws: ${measures.join(', ')}`,
+      );
+    }
+    if (
+      !isRecord(format) ||
+      Object.keys(format).some((key) => !MEASURE_FORMAT.includes(key)) ||
+      (format['format'] !== undefined && !FORMATS.includes(String(format['format']))) ||
+      (format['currency'] !== undefined &&
+        (typeof format['currency'] !== 'string' || !CURRENCY.test(format['currency']))) ||
+      (format['decimals'] !== undefined &&
+        (typeof format['decimals'] !== 'number' ||
+          !Number.isInteger(format['decimals']) ||
+          format['decimals'] < 0 ||
+          format['decimals'] > 20))
+    ) {
+      return invalid(`${form}, and not ${JSON.stringify({ [measure]: format })}`);
+    }
+  }
+  return ok(undefined);
+}
 
 /** How a table component formats a number column (#719: `plain` writes it with no digit grouping, as a year). */
 const RULE_KINDS = ['bar', 'scale', 'icons', 'plain'];
@@ -519,6 +574,8 @@ function readComponent(
     // The order of its groups, when the enum of the column does not give the one wanted (#724).
     const order = readOrder(named, options, 'order');
     if (!order.ok) return order;
+    const formats = readFormats(named, options, measures);
+    if (!formats.ok) return formats;
     if (options['names'] !== undefined) {
       const names = options['names'];
       if (

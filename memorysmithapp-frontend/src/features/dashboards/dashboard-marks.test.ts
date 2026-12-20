@@ -255,3 +255,62 @@ describe("the order of a chart's groups (#724)", () => {
     expect(drawnGroups('bar', groups, false)).toBe(groups);
   });
 });
+
+describe('the format of each measure (#726)', () => {
+  const groups = [
+    { key: '2026-10', values: [1500, 12] },
+    { key: '2026-11', values: [2400.5, 20] },
+  ];
+  type Plotted = {
+    yAxis: Array<{ axisLabel: { formatter: (value: number) => string } }>;
+    series: Array<{
+      tooltip: { valueFormatter: (value: number) => string };
+      label: { formatter: (mark: { value: number }) => string };
+    }>;
+  };
+  const combo = (options: Record<string, unknown>) =>
+    chart({
+      type: 'combo',
+      groups,
+      measures: ['sum(valor)', 'count()'],
+      options: { format: 'currency', currency: 'BRL', ...options },
+      locale: 'pt-BR',
+    }) as Plotted;
+
+  it("draws a combo's left axis in the format of its bars and its right one in that of its lines", () => {
+    const option = combo({ formats: { 'count()': { format: 'number' } } });
+    const [left, right] = option.yAxis;
+    expect(left?.axisLabel.formatter(1500)).toMatch(/^R\$\s1\.500,00$/);
+    // Twelve orders, not "R$ 12,00".
+    expect(right?.axisLabel.formatter(12)).toBe('12');
+  });
+
+  it('writes the tooltip and the label of each measure in its own format', () => {
+    const [amount, orders] = combo({
+      formats: { 'count()': { format: 'number' }, 'sum(valor)': { decimals: 0 } },
+    }).series;
+    expect(amount?.tooltip.valueFormatter(2400.5)).toMatch(/^R\$\s2\.401$/);
+    expect(amount?.label.formatter({ value: 1500 })).toMatch(/^R\$\s1\.500$/);
+    expect(orders?.tooltip.valueFormatter(20)).toBe('20');
+    expect(orders?.label.formatter({ value: 12 })).toBe('12');
+  });
+
+  it("formats a measure not listed in the component's format", () => {
+    const [amount, orders] = combo({ formats: { 'count()': { format: 'number' } } }).series;
+    expect(amount?.tooltip.valueFormatter(1500)).toMatch(/^R\$\s1\.500,00$/);
+    expect(orders?.tooltip.valueFormatter(12)).toBe('12');
+    const [plain] = combo({}).series;
+    expect(plain?.tooltip.valueFormatter(1500)).toMatch(/^R\$\s1\.500,00$/);
+  });
+
+  it('formats a chart of one measure in the format of that measure', () => {
+    const option = chart({
+      type: 'treemap',
+      groups: [{ key: 'a', values: [3] }],
+      measures: ['count()'],
+      options: { format: 'currency', formats: { 'count()': { format: 'number' } } },
+      locale: 'pt-BR',
+    }) as { tooltip: { valueFormatter: (value: number) => string } };
+    expect(option.tooltip.valueFormatter(3)).toBe('3');
+  });
+});

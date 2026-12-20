@@ -117,6 +117,22 @@ export function formatValue(
   }
 }
 
+/**
+ * The options a measure is formatted with (#726): its own \`format\`,
+ * \`currency\` and \`decimals\` in \`options.formats\`, keyed by the measure as
+ * \`options.names\` is, over the component's.
+ */
+export function measureOptions(
+  options: Record<string, unknown>,
+  measure: string | undefined,
+): Record<string, unknown> {
+  const formats = options['formats'];
+  if (measure === undefined || formats === null || typeof formats !== 'object') return options;
+  const own = (formats as Record<string, unknown>)[measure];
+  if (own === null || typeof own !== 'object' || Array.isArray(own)) return options;
+  return { ...options, ...(own as Record<string, unknown>) };
+}
+
 /** What a legend says of a measure: the name the agent gave, or the column measured. */
 export function measureName(
   measure: string,
@@ -284,7 +300,12 @@ export function chartOption(input: ChartInput): Record<string, unknown> {
   const colors = palette();
   const text = token('--text-soft');
   const border = token('--border');
-  const format = (value: unknown) => formatValue(value, options, locale);
+  // Each measure in its own format, or the component's (#726).
+  const formatOf = (measure: string | undefined) => {
+    const own = measureOptions(options, measure);
+    return (value: unknown) => formatValue(value, own, locale);
+  };
+  const format = formatOf(measures[0]);
   const faint = (index: number) =>
     selected !== null && drawn[index]?.key !== selected ? { itemStyle: { opacity: 0.3 } } : {};
   const legend =
@@ -541,23 +562,24 @@ export function chartOption(input: ChartInput): Record<string, unknown> {
     axisLabel: { color: text },
     axisLine: { lineStyle: { color: border } },
   };
+  const share = (value: number | null) => (value === null ? '—' : shareText(value, 100, locale));
+  // An axis is formatted as the first measure it carries: a combo's left one as
+  // its bars, its right one as its lines (#726).
+  const bars = measures.filter((measure) => !lines.includes(measure));
+  const axisFormat = formatOf(bars[0] ?? measures[0]);
+  const lineFormat = formatOf(lines[0]);
   const values = {
     type: 'value',
     axisLabel: {
       color: text,
-      formatter: percent ? '{value}%' : (value: number) => format(value),
+      formatter: percent ? '{value}%' : (value: number) => axisFormat(value),
     },
     splitLine: { lineStyle: { color: border } },
     ...(percent ? { max: 100 } : {}),
   };
   return {
     color: colors,
-    tooltip: {
-      trigger: 'axis',
-      valueFormatter: percent
-        ? (value: number | null) => (value === null ? '—' : shareText(value, 100, locale))
-        : format,
-    },
+    tooltip: { trigger: 'axis', valueFormatter: percent ? share : format },
     legend: legend ? { bottom: 0, textStyle: { color: text } } : undefined,
     grid: { left: 8, right: 16, top: 16, bottom: legend ? 36 : 8, containLabel: true },
     xAxis: horizontal ? values : category,
@@ -569,8 +591,8 @@ export function chartOption(input: ChartInput): Record<string, unknown> {
             values,
             {
               type: 'value',
-              // Formatted as the series it carries, a currency as a currency (#717).
-              axisLabel: { color: text, formatter: (value: number) => format(value) },
+              // Formatted as the lines it carries, a currency as a currency (#717, #726).
+              axisLabel: { color: text, formatter: (value: number) => lineFormat(value) },
               splitLine: { show: false },
             },
           ]
@@ -582,7 +604,14 @@ export function chartOption(input: ChartInput): Record<string, unknown> {
       smooth: options['smooth'] === true,
       ...(type === 'area' ? { areaStyle: { opacity: 0.25 } } : {}),
       ...(stacked ? { stack: 'all' } : {}),
-      label: { show: options['labels'] === true, color: text },
+      // Its tooltip and its labels in its own format (#726).
+      tooltip: { valueFormatter: percent ? share : formatOf(measure) },
+      label: {
+        show: options['labels'] === true,
+        color: text,
+        formatter: (mark: { value: number | null }) =>
+          percent ? share(mark.value) : formatOf(measure)(mark.value),
+      },
       data: groups.map((group, at) => {
         const value = drawnValue(group.values[index]);
         return {

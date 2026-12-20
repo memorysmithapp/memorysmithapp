@@ -1581,7 +1581,13 @@ and \`options.names\` heads it in the person's words, \`{ "name": "Tarefa",
 never rename a key in the notes for a heading.
 
 Every value can be formatted: \`options.format\` as \`number\`, \`currency\` with
-\`currency\`, or \`percent\`, and \`decimals\`.
+\`currency\`, or \`percent\`, and \`decimals\`. On a chart whose measures are of
+different kinds, as an amount and a count, \`options.formats\` gives each
+measure its own, keyed as \`options.names\` is:
+\`{ "sum(valor)": { "format": "currency", "currency": "BRL" }, "count()": { "format": "number" } }\`.
+A measure it does not list takes the component's format. A combo's left axis
+takes the format of its bars and its right axis that of its lines, and each
+tooltip and label the format of its own measure.
 
 ## Showing it
 

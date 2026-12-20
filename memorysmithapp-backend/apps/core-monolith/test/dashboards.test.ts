@@ -750,5 +750,45 @@ describe('a dashboard of a notebook', () => {
       expect(rows(soAbertos).map((row) => row.key)).toEqual(['aberto']);
       expect(soAbertos?.['columns']).toEqual(['alto']);
     });
+
+    it('formats each measure of a chart on its own, and refuses a format in another form (#726)', async () => {
+      const combo = (formats: unknown) => ({
+        id: 'pedidos',
+        type: 'combo',
+        source: { table: 'gastos', group: 'categoria', measures: ['sum(valor)', 'count()'] },
+        options: { format: 'currency', currency: 'BRL', formats },
+      });
+      const formats = {
+        'count()': { format: 'number' },
+        'sum(valor)': { format: 'currency', currency: 'USD', decimals: 0 },
+      };
+      const created = await call(dashboards(), {
+        method: 'POST',
+        body: { name: 'Pedidos', definition: { components: [combo(formats)] } },
+      });
+      expect(created.status).toBe(201);
+      const kept = notebookDashboardSchema.parse(await created.json());
+      const [component] = kept.definition['components'] as Array<{
+        options: Record<string, unknown>;
+      }>;
+      expect(component?.options['formats']).toEqual(formats);
+
+      const malformed = await refused(combo({ 'count()': 'number' }));
+      expect(malformed).toContain('options.formats');
+      expect(malformed).toContain('{ "count()": { "format": "number" }');
+      expect(malformed).toContain('{"count()":"number"}');
+      expect(await refused(combo('number'))).toContain('options.formats');
+      expect(await refused(combo({ 'count()': { format: 'money' } }))).toContain(
+        'number, currency, percent',
+      );
+      expect(await refused(combo({ 'count()': { decimals: 'two' } }))).toContain('options.formats');
+      expect(await refused(combo({ 'count()': { currency: 'reais' } }))).toContain(
+        'options.formats',
+      );
+      expect(await refused(combo({ 'count()': { color: 'red' } }))).toContain('options.formats');
+      expect(await refused(combo({ 'avg(valor)': { format: 'number' } }))).toContain(
+        'not a measure it draws: sum(valor), count()',
+      );
+    });
   });
 });
