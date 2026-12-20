@@ -1,17 +1,19 @@
 // @vitest-environment happy-dom
 /**
  * What the components of a dashboard draw, as the example notebooks of the
- * staging cycle showed them wrong (#713, #714, #716, #717, #718, #719): the
- * bar of a table's smallest value, the order of a Kanban's lanes, a heatmap
- * with no values and upside down, a line diving to zero where there is no
- * data, a combo's second axis unformatted, a donut's labels cut and its
- * decimals in en-US, and a year written 2.023.
+ * staging cycle showed them wrong (#713, #714, #716, #717, #718, #719, #724,
+ * #726): the bar of a table's smallest value, the order of a Kanban's lanes,
+ * a heatmap with no values and upside down, a line diving to zero where there
+ * is no data, a combo's second axis unformatted, a donut's labels cut and its
+ * decimals in en-US, a year written 2.023, a funnel that ignored the order of
+ * its stages, and a count written as a currency beside an amount.
  */
 
 import { describe, expect, it } from 'vitest';
 import {
   cellText,
   chartOption,
+  drawnGroups,
   heatmapOption,
   kanbanLanes,
   ruleStyle,
@@ -221,5 +223,35 @@ describe('a number column of a table (#719)', () => {
     expect(cellText(integer, 2023, 'pt-BR', t, true)).toBe('2023');
     expect(cellText(integer, 2023, 'en-US', t, true)).toBe('2023');
     expect(cellText({ type: 'number' }, 12345.5, 'pt-BR', t, true)).toBe('12345,5');
+  });
+});
+
+describe("the order of a chart's groups (#724)", () => {
+  const groups = [
+    { key: 'lead', values: [10] },
+    { key: 'qualified', values: [40] },
+    { key: 'won', values: [5] },
+  ];
+
+  it('is the order the server answers, the enum of the column or the one the definition lists', () => {
+    expect(drawnGroups('bar', groups, true).map((group) => group.key)).toEqual([
+      'lead',
+      'qualified',
+      'won',
+    ]);
+    expect(drawnGroups('funnel', groups, true).map((group) => group.key)).toEqual([
+      'lead',
+      'qualified',
+      'won',
+    ]);
+  });
+
+  it('draws a funnel with neither from the largest stage down', () => {
+    expect(drawnGroups('funnel', groups, false).map((group) => group.key)).toEqual([
+      'qualified',
+      'lead',
+      'won',
+    ]);
+    expect(drawnGroups('bar', groups, false)).toBe(groups);
   });
 });

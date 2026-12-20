@@ -456,6 +456,7 @@ function ComponentBody({
         <Chart
           type={component.type}
           groups={(answer['groups'] as never) ?? NONE}
+          ordered={answer['ordered'] === true}
           measures={(answer['measures'] as string[]) ?? NONE}
           options={component.options}
           locale={locale}

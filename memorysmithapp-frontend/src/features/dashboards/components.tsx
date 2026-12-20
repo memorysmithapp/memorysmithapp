@@ -181,9 +181,22 @@ export function Kpi({
   );
 }
 
+/**
+ * The groups of a chart in the order they are drawn. They come in the order
+ * the server answers — the column's `enum`, or the definition's
+ * `options.order` (#724) — and a funnel with neither reads from the largest
+ * stage down, whatever order the groups came in.
+ */
+export function drawnGroups(type: string, groups: Groups, ordered: boolean): Groups {
+  return type === 'funnel' && !ordered
+    ? [...groups].sort((a, b) => Number(b.values[0] ?? 0) - Number(a.values[0] ?? 0))
+    : groups;
+}
+
 export function Chart({
   type,
   groups,
+  ordered = false,
   measures,
   options,
   locale,
@@ -191,6 +204,8 @@ export function Chart({
   selected = null,
   onMark,
 }: {
+  /** Whether the groups come in an order of their column or of the definition (#724). */
+  ordered?: boolean;
   /** Drawn for an image, where nothing may be moving when it is taken. */
   still?: boolean;
   /** The group of the mark clicked on this chart (#369), the others drawn faint. */
@@ -204,14 +219,7 @@ export function Chart({
   locale: string;
 }) {
   const { t } = useTranslation();
-  // A funnel reads from the largest stage down, whatever order the groups came in.
-  const drawn = useMemo(
-    () =>
-      type === 'funnel'
-        ? [...groups].sort((a, b) => Number(b.values[0] ?? 0) - Number(a.values[0] ?? 0))
-        : groups,
-    [type, groups],
-  );
+  const drawn = useMemo(() => drawnGroups(type, groups, ordered), [type, groups, ordered]);
   // Kept from one render to the next, so a read that brings the same groups
   // builds the same option and leaves the chart alone (#489).
   const keys = useMemo(() => drawn.map((group) => group.key ?? t('dashboards.none')), [drawn, t]);

@@ -622,4 +622,66 @@ describe('a dashboard of a notebook', () => {
       expect(rows).toEqual([2000, 120.5, 79.5, 30]);
     });
   });
+
+  describe('the order of the groups and the format of each measure (#724, #725, #726)', () => {
+    const refused = async (component: Record<string, unknown>) => {
+      const answer = await call(dashboards(), {
+        method: 'POST',
+        body: { name: 'Errado', definition: { components: [component] } },
+      });
+      expect(answer.status).toBe(400);
+      return ((await answer.json()) as { message: string }).message;
+    };
+    const keys = (component: Record<string, unknown> | undefined) =>
+      (component?.['groups'] as Array<{ key: string | null }>).map((group) => group.key);
+
+    it("draws a chart's groups in the order of the column's enum, or of options.order, no value last (#724)", async () => {
+      await call(`/knowledge/notebooks/${notebookId}/tables/gastos/rows`, {
+        method: 'POST',
+        body: { rows: [{ data: '2026-10-25', valor: 10, status: 'pago' }] },
+      });
+      const chart = (id: string, type: string, group: string, options = {}) => ({
+        id,
+        type,
+        source: { table: 'gastos', group, measures: ['sum(valor)'] },
+        options,
+      });
+      const created = await call(dashboards(), {
+        method: 'POST',
+        body: {
+          name: 'Ordem',
+          definition: {
+            components: [
+              chart('situacao', 'bar', 'status'),
+              chart('funil', 'funnel', 'status'),
+              chart('categorias', 'pie', 'categoria'),
+              chart('listadas', 'bar', 'categoria', { order: ['saúde', 'mercado'] }),
+            ],
+          },
+        },
+      });
+      expect(created.status).toBe(201);
+      const [situacao, funil, categorias, listadas] = (await data('Ordem')).components;
+      // The enum says pendente, pago, where the alphabet says pago, pendente.
+      expect(keys(situacao)).toEqual(['pendente', 'pago']);
+      expect(situacao?.['ordered']).toBe(true);
+      expect(funil?.['ordered']).toBe(true);
+      // With no enum and no order, the alphabet, and no value last.
+      expect(keys(categorias)).toEqual(['casa', 'mercado', 'saúde', null]);
+      expect(categorias?.['ordered']).toBe(false);
+      // What the definition lists comes first; the rest keeps its order, no value last.
+      expect(keys(listadas)).toEqual(['saúde', 'mercado', 'casa', null]);
+      expect(listadas?.['ordered']).toBe(true);
+
+      const text = await refused(chart('errado', 'donut', 'categoria', { order: 'saúde, casa' }));
+      expect(text).toContain('options.order');
+      expect(text).toContain('["high", "medium", "low"]');
+      expect(await refused(chart('errado', 'bar', 'categoria', { order: [1, 2] }))).toContain(
+        'options.order',
+      );
+      expect(
+        await refused(chart('errado', 'calendar', 'data:day', { order: ['2026-10-01'] })),
+      ).toContain('not "order"');
+    });
+  });
 });

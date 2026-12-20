@@ -179,8 +179,8 @@ const OPTION_COLUMNS: Readonly<Record<ComponentType, readonly string[]>> = {
 
 const OPTION_NAMES: Readonly<Record<ComponentType, readonly string[]>> = {
   kpi: ['format', 'currency', 'decimals', 'compareWhere', 'goal'],
-  pie: ['format', 'currency', 'decimals', 'legend', 'labels'],
-  donut: ['format', 'currency', 'decimals', 'legend', 'labels'],
+  pie: ['format', 'currency', 'decimals', 'legend', 'labels', 'order'],
+  donut: ['format', 'currency', 'decimals', 'legend', 'labels', 'order'],
   bar: [
     'format',
     'currency',
@@ -191,19 +191,40 @@ const OPTION_NAMES: Readonly<Record<ComponentType, readonly string[]>> = {
     'stacked',
     'percent',
     'horizontal',
+    'order',
   ],
-  line: ['format', 'currency', 'decimals', 'legend', 'labels', 'names', 'smooth'],
-  area: ['format', 'currency', 'decimals', 'legend', 'labels', 'names', 'smooth', 'stacked'],
+  line: ['format', 'currency', 'decimals', 'legend', 'labels', 'names', 'smooth', 'order'],
+  area: [
+    'format',
+    'currency',
+    'decimals',
+    'legend',
+    'labels',
+    'names',
+    'smooth',
+    'stacked',
+    'order',
+  ],
   table: ['columns', 'names', 'sort', 'pageSize', 'rules'],
   gantt: ['title', 'start', 'end', 'progress', 'group'],
   kanban: ['lane', 'card', 'detail', 'color', 'lanes'],
   text: ['markdown'],
   wbs: ['code', 'title', 'progress', 'weight'],
   matrix: ['format', 'currency', 'decimals', 'across', 'totals', 'rowOrder', 'columnOrder'],
-  combo: ['format', 'currency', 'decimals', 'legend', 'labels', 'names', 'lines', 'smooth'],
-  waterfall: ['format', 'currency', 'decimals', 'labels', 'total'],
-  funnel: ['format', 'currency', 'decimals', 'legend', 'labels'],
-  treemap: ['format', 'currency', 'decimals', 'labels'],
+  combo: [
+    'format',
+    'currency',
+    'decimals',
+    'legend',
+    'labels',
+    'names',
+    'lines',
+    'smooth',
+    'order',
+  ],
+  waterfall: ['format', 'currency', 'decimals', 'labels', 'total', 'order'],
+  funnel: ['format', 'currency', 'decimals', 'legend', 'labels', 'order'],
+  treemap: ['format', 'currency', 'decimals', 'labels', 'order'],
   scatter: ['x', 'y', 'size', 'color', 'label', 'format', 'currency', 'decimals'],
   heatmap: ['format', 'currency', 'decimals', 'across', 'labels', 'rowOrder', 'columnOrder'],
   calendar: ['format', 'currency', 'decimals'],
@@ -216,8 +237,31 @@ const FORMATS = ['number', 'currency', 'percent'];
 /** How a table component formats a number column (#719: `plain` writes it with no digit grouping, as a year). */
 const RULE_KINDS = ['bar', 'scale', 'icons', 'plain'];
 
-/** The most values a matrix or a heatmap lists in the order of its rows or columns, each of up to 500 characters. */
+/** The most values a component lists in the order of its groups, rows or columns, each of up to 500 characters. */
 const ORDER_VALUES = 500;
+
+/**
+ * An order a component lists of its own (#716, #724): a list of values, the
+ * first drawn first; anything else is refused naming the form it takes.
+ */
+function readOrder(
+  named: string,
+  options: Record<string, unknown>,
+  option: string,
+): Result<void, DomainError> {
+  const order = options[option];
+  if (order === undefined) return ok(undefined);
+  if (
+    !Array.isArray(order) ||
+    order.length > ORDER_VALUES ||
+    !order.every((value) => typeof value === 'string' && value.length <= 500)
+  ) {
+    return invalid(
+      `${named} lists in options.${option} the values in the order they are drawn, as ["high", "medium", "low"], and not ${JSON.stringify(order)}`,
+    );
+  }
+  return ok(undefined);
+}
 
 /**
  * Reads a definition as an agent wrote it, against the tables of the notebook,
@@ -472,6 +516,9 @@ function readComponent(
     if (kind === 'calendar' && !group.endsWith(':day')) {
       return invalid(`${named} is a calendar: it groups by day, as data:day`);
     }
+    // The order of its groups, when the enum of the column does not give the one wanted (#724).
+    const order = readOrder(named, options, 'order');
+    if (!order.ok) return order;
     if (options['names'] !== undefined) {
       const names = options['names'];
       if (
@@ -507,17 +554,8 @@ function readComponent(
     if (!across.ok) return invalid(`${named}: ${across.error.message}`);
     // The order of its rows and of its columns, when the enum of the column does not give the one wanted (#716).
     for (const option of ['rowOrder', 'columnOrder']) {
-      const order = options[option];
-      if (order === undefined) continue;
-      if (
-        !Array.isArray(order) ||
-        order.length > ORDER_VALUES ||
-        !order.every((value) => typeof value === 'string' && value.length <= 500)
-      ) {
-        return invalid(
-          `${named} lists in options.${option} the values in the order they are drawn, as ["high", "medium", "low"]`,
-        );
-      }
+      const order = readOrder(named, options, option);
+      if (!order.ok) return order;
     }
   } else {
     if (measures.length > 0 || group)

@@ -1511,7 +1511,13 @@ is accepted when tried again.
   against.
 - **pie**, **donut**: one measure by group. **bar**: measures by group,
   \`options.stacked\`, \`percent\`, \`horizontal\`. **line**, **area**: a measure
-  over a period, \`options.smooth\`.
+  over a period, \`options.smooth\`. A chart grouped by a column draws its
+  groups in the order of the column's \`enum\`, a value outside it last and no
+  value after it, and otherwise in time or alphabetical order;
+  \`options.order\` lists the values in an order of your own, as
+  \`["baixa", "média", "alta"]\`, on a bar, pie, donut, line, area, combo,
+  waterfall, funnel or treemap. Write it for a scale whose column has no enum,
+  as a frontmatter key read from \`system-notes\`.
 - **table**: rows; \`options.columns\`, the names of the columns it shows,
   \`names\`, the heading of each, \`sort\`, always a list,
   \`[{ "column": "valor", "direction": "desc" }]\` (a text such as
@@ -1539,7 +1545,9 @@ is accepted when tried again.
   in \`options.lines\`, the last one when it says none.
 - **waterfall**: one measure by group, each bar starting where the last one
   ended, for what adds up to a result; \`options.total\` closes with the sum.
-- **funnel**: one measure by group, the largest first, for stages that narrow.
+- **funnel**: one measure by group, for stages that narrow: in the order of
+  the column's \`enum\` or of \`options.order\`, and the largest first when
+  neither gives one.
 - **treemap**: one measure by group, as areas, for the parts of a whole with
   too many groups for a pie.
 - **scatter**: a point per row, from the number columns \`options.x\` and
