@@ -33,7 +33,7 @@ import {
 } from '../config/environments.js';
 import { entraTenantOf, PENDING_HOSTS, senderIgnored } from '../installation/index.js';
 import { DataStack } from '../stacks/data.stack.js';
-import { FrontendHostingStack } from '../stacks/frontend-hosting.stack.js';
+import { FrontendHostingStack, frontendOriginsOf } from '../stacks/frontend-hosting.stack.js';
 import { IdentityStack } from '../stacks/identity.stack.js';
 import { InstallationDeliveryStack } from '../stacks/github-delivery.stack.js';
 import { NetworkStack } from '../stacks/network.stack.js';
@@ -748,6 +748,7 @@ describe('the default endpoints of AWS', () => {
   const hosting = new FrontendHostingStack(app, 'Frontend', {
     env,
     domainName: network.siteDomainName,
+    origins: frontendOriginsOf(environment, network),
   });
 
   it('declares no certificate and no sending identity', () => {

@@ -7,7 +7,7 @@
 import { Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { environmentOf } from '../config/environments.js';
-import { FrontendHostingStack } from '../stacks/frontend-hosting.stack.js';
+import { FrontendHostingStack, frontendOriginsOf } from '../stacks/frontend-hosting.stack.js';
 import { NetworkStack } from '../stacks/network.stack.js';
 import { appFor } from './stacks.js';
 
@@ -23,6 +23,7 @@ describe('the hosting of the application (#508)', () => {
         hostedZone: network.hostedZone,
         certificate: network.siteCertificate,
         domainName: network.siteDomainName,
+        origins: frontendOriginsOf(environment, network),
       });
       const template = Template.fromStack(hosting);
 

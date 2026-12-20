@@ -20,7 +20,7 @@ import { DataStack } from '../stacks/data.stack.js';
 import { ApiStack } from '../stacks/api.stack.js';
 import { ProjectionsStack } from '../stacks/projections.stack.js';
 import { AgentStack } from '../stacks/agent.stack.js';
-import { FrontendHostingStack } from '../stacks/frontend-hosting.stack.js';
+import { FrontendHostingStack, frontendOriginsOf } from '../stacks/frontend-hosting.stack.js';
 import { FrontendReleaseStack } from '../stacks/frontend-release.stack.js';
 import { GithubDeliveryStack, InstallationDeliveryStack } from '../stacks/github-delivery.stack.js';
 import { ObservabilityStack } from '../stacks/observability.stack.js';
@@ -137,6 +137,7 @@ const hosting = new FrontendHostingStack(app, id('Frontend'), {
   ...zoned,
   ...(network.siteCertificate ? { certificate: network.siteCertificate } : {}),
   domainName: network.siteDomainName,
+  origins: frontendOriginsOf(environment, network),
 });
 
 // Last: what the interface reads at runtime names the API and the app client.

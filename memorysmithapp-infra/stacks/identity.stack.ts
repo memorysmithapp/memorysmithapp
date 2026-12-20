@@ -47,6 +47,21 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 
+/**
+ * Where the sign-in page answers: `auth.` of the zone on an installation that
+ * has one, and the prefix domain Cognito gives the pool otherwise. A string
+ * known at synthesis, so the hosting of the interface, deployed before this
+ * stack, names it in what the page may reach.
+ */
+export function hostedUiOriginOf(
+  environment: Pick<EnvironmentConfig, 'hostedZoneName' | 'name' | 'installation' | 'region'>,
+  authDomainName: string,
+): string {
+  return environment.hostedZoneName
+    ? `https://${authDomainName}`
+    : `https://${physicalName(environment, 'memorysmith')}.auth.${environment.region}.amazoncognito.com`;
+}
+
 export interface IdentityStackProps extends StackProps {
   readonly environment: EnvironmentConfig;
   /** The host of the interface, where the sign-in page returns to. */
@@ -310,9 +325,7 @@ export class IdentityStack extends Stack {
           }),
       managedLoginVersion: cognito.ManagedLoginVersion.NEWER_MANAGED_LOGIN,
     });
-    this.hostedUiOrigin = props.hostedZone
-      ? `https://${props.authDomainName}`
-      : this.userPoolDomain.baseUrl();
+    this.hostedUiOrigin = hostedUiOriginOf(props.environment, props.authDomainName);
 
     if (props.hostedZone) {
       new ARecord(this, 'AuthRecord', {

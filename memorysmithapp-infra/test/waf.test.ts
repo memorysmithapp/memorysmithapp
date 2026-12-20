@@ -13,7 +13,7 @@ import { EDGE_HEADER } from '@memorysmithapp/contracts';
 import { environmentOf, type EnvironmentConfig } from '../config/environments.js';
 import { BODY_RULES, LENIENT_RULES } from '../constructs/edge-protection.js';
 import { DEFAULT_WAF_RATE_LIMIT, wafOf } from '../installation/index.js';
-import { FrontendHostingStack } from '../stacks/frontend-hosting.stack.js';
+import { FrontendHostingStack, frontendOriginsOf } from '../stacks/frontend-hosting.stack.js';
 import { GithubDeliveryStack, InstallationDeliveryStack } from '../stacks/github-delivery.stack.js';
 import { appFor, stacksOf } from './stacks.js';
 
@@ -33,6 +33,7 @@ function delivered(
     hostedZone: stacks.network.hostedZone,
     certificate: stacks.network.siteCertificate,
     domainName: stacks.network.siteDomainName,
+    origins: frontendOriginsOf(environment, stacks.network),
   });
   return {
     ...stacks,
