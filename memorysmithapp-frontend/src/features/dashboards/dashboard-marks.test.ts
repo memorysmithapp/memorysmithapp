@@ -167,7 +167,9 @@ describe("a donut's labels (#718)", () => {
   ];
   type Pie = {
     legend: { type: string; formatter: (name: string) => string } | undefined;
-    series: Array<{ label: { overflow: string; formatter: (mark: { name: string }) => string } }>;
+    series: Array<{
+      label: { overflow: string; alignTo: string; formatter: (mark: { name: string }) => string };
+    }>;
   };
 
   it("name each slice whole with its share in the legend, in the reader's language", () => {
@@ -184,6 +186,8 @@ describe("a donut's labels (#718)", () => {
     expect(option.series[0]?.label.formatter({ name: 'n' })).toBe('50%');
     // Never broken at its comma in a narrow card, as "16" over "7%".
     expect(option.series[0]?.label.overflow).toBe('none');
+    // Kept inside the card, never begun at its edge and cut there.
+    expect(option.series[0]?.label.alignTo).toBe('edge');
   });
 
   it('write its decimals with a point in en-US', () => {

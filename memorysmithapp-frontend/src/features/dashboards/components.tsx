@@ -312,6 +312,11 @@ export function chartOption(input: ChartInput): Record<string, unknown> {
             // than cut; a share alone is never broken, which in a narrow card split
             // "16,7%" at its comma into two lines drawn over each other (#718).
             overflow: legend ? 'none' : 'break',
+            // Each label is aligned to the card's edge, inside it: left where it
+            // fell, a share beside a slice near the edge began 12 px from it and
+            // was cut, "16,7⁹" (#718).
+            alignTo: 'edge',
+            edgeDistance: 8,
             formatter: (mark: { name: string }) =>
               legend ? (shares.get(mark.name) ?? '') : named(mark.name),
           },
