@@ -141,7 +141,7 @@ describe('what a role may do', () => {
     }
   });
 
-  it('lets production deliver, start its reprojection, invoke the deletion of old versions and read the clients of its pool, and nothing more: no table, bucket or account', () => {
+  it('lets production deliver, start its reprojection, invoke the deletion of old versions, read the clients of its pool and write the edge secret of the WAF, and nothing more: no table, bucket or account', () => {
     const actions = actionsOf(policiesOf(synth(), 'ProductionRole'));
     expect([...new Set(actions)].sort()).toEqual([
       'cloudformation:DescribeStacks',
@@ -152,6 +152,9 @@ describe('what a role may do', () => {
       'secretsmanager:PutSecretValue',
       'secretsmanager:TagResource',
       'ses:GetEmailIdentity',
+      'ssm:AddTagsToResource',
+      'ssm:GetParameter',
+      'ssm:PutParameter',
       'states:DescribeExecution',
       'states:DescribeMapRun',
       'states:ListMapRuns',
@@ -171,6 +174,21 @@ describe('what a role may do', () => {
       expect(statements).toHaveLength(1);
       const reach = JSON.stringify(statements[0]?.Resource);
       expect(reach).toContain(`secret:memorysmith-*-client-secret-${own}-*`);
+      expect(reach).not.toContain(other);
+    }
+  });
+
+  it('writes only the edge secret of the WAF of its own environment (#709)', () => {
+    for (const [prefix, own, other] of [
+      ['ProductionRole', 'production', 'staging'],
+      ['StagingRole', 'staging', 'production'],
+    ] as const) {
+      const statements = policiesOf(synth(), prefix).filter((statement) =>
+        actionsOf([statement]).some((action) => action.startsWith('ssm:')),
+      );
+      expect(statements).toHaveLength(1);
+      const reach = JSON.stringify(statements[0]?.Resource);
+      expect(reach).toContain(`parameter/memorysmith-edge-secret-${own}`);
       expect(reach).not.toContain(other);
     }
   });

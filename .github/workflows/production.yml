@@ -130,6 +130,12 @@ jobs:
           ALARMS: ${{ inputs.alarms }}
           DASHBOARDS: ${{ inputs.dashboards }}
           TRACING: ${{ inputs.tracing }}
+          # AWS WAF in front of the site, the API and the connector (#709,
+          # ADR-040): memorysmith.app always, each distribution on CloudFront's
+          # flat-rate Free plan; an installation as its variables say.
+          WAF: ${{ vars.INSTALLATION == '' && 'true' || vars.WAF }}
+          WAF_PLAN: ${{ vars.INSTALLATION == '' && 'free' || vars.WAF_PLAN }}
+          WAF_RATE_LIMIT: ${{ vars.WAF_RATE_LIMIT }}
           ACKNOWLEDGE: ${{ inputs.acknowledge }}
           INSTALLATION: ${{ vars.INSTALLATION }}
           AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}

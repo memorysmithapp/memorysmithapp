@@ -9,7 +9,11 @@
 
 import type { Context } from 'hono';
 import { handle } from 'hono/aws-lambda';
-import { deploymentFromVariables } from '@memorysmithapp/contracts';
+import {
+  deploymentFromVariables,
+  EDGE_SECRET_VARIABLE,
+  guardedByEdge,
+} from '@memorysmithapp/contracts';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { S3Client } from '@aws-sdk/client-s3';
@@ -1170,4 +1174,8 @@ const app = createApp({
   },
 });
 
-export const handler = handle(app);
+/**
+ * Where the WAF is in front (#709, ADR-040), a request that did not come
+ * through the distribution of the API is refused before anything reads it.
+ */
+export const handler = guardedByEdge(handle(app), process.env[EDGE_SECRET_VARIABLE]);

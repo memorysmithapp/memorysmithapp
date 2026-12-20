@@ -9,6 +9,7 @@ export interface DeliverFlags {
   readonly alarms?: boolean | undefined;
   readonly dashboards?: boolean | undefined;
   readonly tracing?: boolean | undefined;
+  readonly waf?: boolean | undefined;
   readonly 'without-community'?: boolean | undefined;
   readonly acknowledge?: string | undefined;
 }
@@ -17,6 +18,12 @@ export interface DeliverOptions {
   readonly alarms: boolean;
   readonly dashboards: boolean;
   readonly tracing: boolean;
+  /** AWS WAF in front of the site, the API and the connector (#709): `--waf` or `WAF`. */
+  readonly waf: boolean;
+  /** The requests per address and five minutes, from `WAF_RATE_LIMIT`; the default when empty. */
+  readonly wafRateLimit: string | undefined;
+  /** `free` or `none`, from `WAF_PLAN`; `none` when empty. */
+  readonly wafPlan: string | undefined;
   readonly 'without-community': boolean;
   readonly acknowledge: string | undefined;
 }
@@ -29,6 +36,9 @@ export function deliverOptionsOf(flags: DeliverFlags, variables: Variables): Del
     alarms: flags.alarms ?? on('ALARMS'),
     dashboards: flags.dashboards ?? on('DASHBOARDS'),
     tracing: flags.tracing ?? on('TRACING'),
+    waf: flags.waf ?? on('WAF'),
+    wafRateLimit: variables['WAF_RATE_LIMIT']?.trim() || undefined,
+    wafPlan: variables['WAF_PLAN']?.trim() || undefined,
     'without-community': flags['without-community'] ?? on('WITHOUT_COMMUNITY'),
     acknowledge: flags.acknowledge ?? (variables['ACKNOWLEDGE']?.trim() || undefined),
   };

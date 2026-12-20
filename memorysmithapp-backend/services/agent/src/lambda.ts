@@ -5,6 +5,7 @@
  */
 
 import { handle } from 'hono/aws-lambda';
+import { EDGE_SECRET_VARIABLE, guardedByEdge } from '@memorysmithapp/contracts';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { secretsManagerResolver } from './secrets.aws.js';
@@ -20,12 +21,16 @@ const config = loadConfig();
  * route of Access only this role may reach, which records which connector a
  * token was issued to and reaches no content (ADR-009).
  */
-export const handler = handle(
-  createApp(
-    config,
-    secretsManagerResolver(config.stateSecretId),
-    buildToolAdapter(),
-    buildConnectorBinder(sigV4Signer()),
-    deploymentOf(),
+export const handler = guardedByEdge(
+  handle(
+    createApp(
+      config,
+      secretsManagerResolver(config.stateSecretId),
+      buildToolAdapter(),
+      buildConnectorBinder(sigV4Signer()),
+      deploymentOf(),
+    ),
   ),
+  // Where the WAF is in front, only the connector's distribution reaches it (#709, ADR-040).
+  process.env[EDGE_SECRET_VARIABLE],
 );

@@ -71,6 +71,28 @@
           "kind": "action",
           "when": "after",
           "reason": "an installation of the enterprise edition now keeps one enterprise subscription for the organization, each member writing in a storage of their own. After delivering, run pnpm tools enterprise --environment <name> --migrate, which lists the individual subscriptions it would link as storages of members and those a platform administrator owns, which it leaves out, and writes nothing; then the same command with --apply links them, keeping every notebook, share and connector where it is. Until then each person keeps signing in to their subscription as before, and a first sign-in already creates a member's storage."
+        },
+        {
+          "kind": "install-account",
+          "when": "before",
+          "reason": "the delivery role may now write the edge secret of the WAF, the parameter memorysmith-edge-secret-<installation>-<environment> of Systems Manager, which deliver writes once before the synthesis when WAF=true. Run it before the first delivery with WAF=true; an installation that leaves the WAF out needs nothing of it."
+        },
+        {
+          "kind": "action",
+          "when": "before",
+          "reason": "memorysmith.app only, whose workflows now deliver both environments with WAF=true and WAF_PLAN=free: its delivery roles may now write the edge secret of the WAF. Before delivering, deploy the stack MemorysmithGithubDelivery by hand with credentials of each account, cdk deploy MemorysmithGithubDelivery -c environment=<name> -c alarmEmail=<address>, after reading its cdk diff; and check in the console of each account that it is not on the AWS Free Tier, which takes no flat-rate plan."
+        },
+        {
+          "kind": "variable",
+          "when": "before",
+          "name": "WAF",
+          "reason": "an installation may now put AWS WAF in front of its site, its API and its connector with WAF=true, only in us-east-1. The delivery that turns it on serves the API and the connector through CloudFront distributions of their own: in a domain of your own api.<DOMAIN_NAME> and mcp.<DOMAIN_NAME> keep their names and move, record and all, to the distributions, which takes a few minutes to reach every edge; on the default endpoints of AWS their hosts become the distributions' (the second pass writes them in), so every assistant connected through the old address of the connector is connected again. From then on the addresses API Gateway gave the API and the connector answer 403 to anything that did not come through CloudFront. With WAF_PLAN=free each of the three distributions is put on CloudFront's flat-rate Free plan, which includes the WAF and costs nothing (at most three per account, none for an account on the AWS Free Tier), and a request over the limit is answered 403; with WAF_PLAN=none, the default, AWS WAF is paid at its prices (three web ACLs, about US$ 22 a month from February 2027) and a request over the limit is answered 429. Left out, nothing changes."
+        },
+        {
+          "kind": "variable",
+          "when": "after",
+          "name": "WAF_RATE_LIMIT",
+          "reason": "with WAF=true, the requests one address may make to one distribution in five minutes before it is refused: a whole number from 100 to 2000000000, 5000 when left out. Raise it if many people reach the product from one address, an office behind one gateway. Optional."
         }
       ]
     }

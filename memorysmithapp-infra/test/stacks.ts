@@ -128,6 +128,7 @@ export function stacksOf(app: App, overrides: Partial<EnvironmentConfig> = {}) {
   const projections = new ProjectionsStack(app, id('Projections'), { env, environment, data });
   const agent = new AgentStack(app, id('Agent'), {
     env,
+    environment,
     hostedZone: network.hostedZone,
     certificate: network.mcpCertificate,
     mcpDomainName: network.mcpDomainName,

@@ -33,9 +33,11 @@ import {
   type EnvironmentConfig,
   type EnvironmentName,
   type InstallationVariables,
+  wafOf,
 } from '../installation/index.js';
 
 export {
+  edgeSecretName,
   GITHUB_ISSUER,
   MICROSOFT_CONSUMERS_ISSUER,
   physicalName,
@@ -50,6 +52,8 @@ export {
   type RepositoryHost,
   type SocialProviderName,
   type SocialProviders,
+  type WafConfig,
+  type WafPlan,
 } from '../installation/index.js';
 
 export const ENVIRONMENT_NAMES: readonly EnvironmentName[] = ['production', 'staging'];
@@ -177,11 +181,14 @@ export function environmentOf(
       ? String(node.tryGetContext('repository'))
       : 'memorysmithapp/memorysmithapp';
 
+  const region = text('region');
+  const waf = wafOf(node, region);
+
   return {
     name: requested as EnvironmentName,
     installation: null,
     account,
-    region: text('region'),
+    region,
     hostedZoneName: text('hostedZoneName'),
     hostedZoneId: text('hostedZoneId'),
     hosts: null,
@@ -202,5 +209,6 @@ export function environmentOf(
     ...(budget ? { budget } : {}),
     sessionDays: DEFAULT_SESSION_DAYS,
     socialProviders,
+    ...(waf ? { waf } : {}),
   };
 }

@@ -187,16 +187,30 @@ export interface TokenCarrier extends AgentCaller {
   readonly bearerToken: string;
 }
 
+/**
+ * Where the core answers, and what every call to it carries besides the
+ * caller's own: where the WAF is in front, the core is reached at the address
+ * API Gateway gave it, with the header its distribution would have added
+ * (#709, ADR-040).
+ */
+export interface CoreEndpoint {
+  readonly origin: string;
+  readonly headers: Readonly<Record<string, string>>;
+}
+
 async function callApi<T>(
-  origin: string,
+  core: CoreEndpoint,
   caller: AgentCaller,
   path: string,
   init: { method?: string; body?: unknown } = {},
 ): Promise<T> {
   const token = (caller as TokenCarrier).bearerToken;
-  const response = await fetch(`${origin}${path}`, {
+  const response = await fetch(`${core.origin}${path}`, {
     method: init.method ?? 'GET',
-    headers: headersFor(token, true, caller.workSession, caller.agentProfile),
+    headers: {
+      ...core.headers,
+      ...headersFor(token, true, caller.workSession, caller.agentProfile),
+    },
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
 
@@ -241,11 +255,15 @@ function tablePath(notebookId: string, table: string): string {
 }
 
 export class HttpAccessGateway implements AccessGateway {
-  constructor(private readonly origin: string) {}
+  private readonly core: CoreEndpoint;
+
+  constructor(origin: string, headers: Readonly<Record<string, string>> = {}) {
+    this.core = { origin, headers };
+  }
 
   async connector(caller: AgentCaller): Promise<ConnectorIdentity | null> {
     try {
-      const found = await callApi<ConnectorIdentity>(this.origin, caller, '/access/connector');
+      const found = await callApi<ConnectorIdentity>(this.core, caller, '/access/connector');
       return { clientId: found.clientId, clientName: found.clientName };
     } catch (error) {
       // An unidentified connector is an answer, and whoami says it.
@@ -258,7 +276,7 @@ export class HttpAccessGateway implements AccessGateway {
   async inEnterprise(caller: AgentCaller): Promise<boolean> {
     try {
       const session = await callApi<{ inEnterprise?: unknown }>(
-        this.origin,
+        this.core,
         caller,
         '/access/session',
       );
@@ -270,7 +288,11 @@ export class HttpAccessGateway implements AccessGateway {
 }
 
 export class HttpKnowledgeGateway implements KnowledgeGateway {
-  constructor(private readonly origin: string) {}
+  private readonly core: CoreEndpoint;
+
+  constructor(origin: string, headers: Readonly<Record<string, string>> = {}) {
+    this.core = { origin, headers };
+  }
 
   /**
    * The notebooks of this subscription, then the ones shared with its person
@@ -287,7 +309,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
           noteCount: number;
           tags?: string[];
         }>
-      >(this.origin, caller, '/knowledge/notebooks'),
+      >(this.core, caller, '/knowledge/notebooks'),
       callApi<
         Array<{
           notebookId: string;
@@ -300,10 +322,10 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
           noteCount: number | null;
           tags?: string[];
         }>
-      >(this.origin, caller, '/access/shared'),
+      >(this.core, caller, '/access/shared'),
       // The person's own tags (#601), on any notebook they reach.
       callApi<Array<{ notebookId: string; tags: string[] }>>(
-        this.origin,
+        this.core,
         caller,
         '/knowledge/personal-tags',
       ),
@@ -347,7 +369,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     input: { name: string; description: string },
   ): Promise<NotebookListing> {
     const created = await callApi<{ notebookId: string; name: string; description: string }>(
-      this.origin,
+      this.core,
       caller,
       '/knowledge/notebooks',
       { method: 'POST', body: input },
@@ -367,21 +389,21 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     caller: AgentCaller,
     input: { notebookId: string; name: string },
   ): Promise<void> {
-    await callApi(this.origin, caller, `/knowledge/notebooks/${input.notebookId}`, {
+    await callApi(this.core, caller, `/knowledge/notebooks/${input.notebookId}`, {
       method: 'PATCH',
       body: { name: input.name },
     });
   }
 
   async deleteNotebook(caller: AgentCaller, notebookId: string): Promise<void> {
-    await callApi(this.origin, caller, `/knowledge/notebooks/${notebookId}`, { method: 'DELETE' });
+    await callApi(this.core, caller, `/knowledge/notebooks/${notebookId}`, { method: 'DELETE' });
   }
 
   async keptExportsOf(caller: AgentCaller, notebookId: string): Promise<number> {
     try {
       const listed = await callApi<{
         transfers: Array<{ kind: string; status: string; notebookId: string | null }>;
-      }>(this.origin, caller, '/portability/transfers');
+      }>(this.core, caller, '/portability/transfers');
       return listed.transfers.filter(
         (transfer) =>
           transfer.kind === 'export' &&
@@ -404,7 +426,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     // The route answers the revision this write produced; dropping it here
     // left an agent nothing to base its next write on.
     const written = await callApi<{ revision: { versionId: string } }>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}/guidance`,
       { method: 'PUT', body: { content, baseRevision } },
@@ -413,14 +435,14 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   }
 
   async deleteGuidance(caller: AgentCaller, notebookId: string): Promise<void> {
-    await callApi(this.origin, caller, `/knowledge/notebooks/${notebookId}/guidance`, {
+    await callApi(this.core, caller, `/knowledge/notebooks/${notebookId}/guidance`, {
       method: 'DELETE',
     });
   }
 
   async agentProfiles(caller: AgentCaller, notebookId: string): Promise<AgentProfileListing[]> {
     const listed = await callApi<{ profiles: AgentProfileListing[] }>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}/agent-profiles`,
     );
@@ -433,7 +455,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     name: string,
   ): Promise<AgentProfileListing & { content: string }> {
     return callApi(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}/agent-profiles/${segmentOf(name, 'The agent profile')}`,
     );
@@ -446,7 +468,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     input: { description: string; content: string; baseRevision: string | null },
   ): Promise<AgentProfileListing> {
     return callApi(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}/agent-profiles/${segmentOf(name, 'The agent profile')}`,
       { method: 'PUT', body: input },
@@ -455,7 +477,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
 
   async deleteAgentProfile(caller: AgentCaller, notebookId: string, name: string): Promise<void> {
     await callApi(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}/agent-profiles/${segmentOf(name, 'The agent profile')}`,
       { method: 'DELETE' },
@@ -472,7 +494,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   ): Promise<{ content: string; revision: string } | null> {
     const detail = await callApi<{
       guidance: { content: string; revision: { versionId: string } } | null;
-    }>(this.origin, caller, `/knowledge/notebooks/${notebookId}`);
+    }>(this.core, caller, `/knowledge/notebooks/${notebookId}`);
     return detail.guidance
       ? { content: detail.guidance.content, revision: detail.guidance.revision.versionId }
       : null;
@@ -490,7 +512,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     },
   ): Promise<FolderListing> {
     const created = await callApi<FolderDto>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${input.notebookId}/folders`,
       {
@@ -544,13 +566,13 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     body: Record<string, unknown>,
   ): Promise<FolderListing> {
     await callApi<void>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}/folders/${folderId}`,
       { method: 'PATCH', body },
     );
     const detail = await callApi<NotebookDetailDto>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}`,
     );
@@ -564,13 +586,13 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     input: { notebookId: string; folderId: string; afterFolderId: string | null },
   ): Promise<FolderListing[]> {
     const moved = await callApi<FolderDto>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${input.notebookId}/folders/${input.folderId}/reorder`,
       { method: 'POST', body: { afterFolderId: input.afterFolderId } },
     );
     const detail = await callApi<NotebookDetailDto>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${input.notebookId}`,
     );
@@ -586,7 +608,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   ): Promise<{ removedFolderIds: string[] }> {
     // The policy travels in the query, and there is no default (RN-KNW-007).
     return callApi<{ removedFolderIds: string[] }>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${input.notebookId}/folders/${input.folderId}?policy=${encodeURIComponent(input.policy)}`,
       { method: 'DELETE' },
@@ -598,7 +620,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     input: { notebookId: string; folderId: string; content: string; baseRevision: string | null },
   ): Promise<string> {
     const written = await callApi<{ revision: { versionId: string } }>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${input.notebookId}/folders/${input.folderId}/template`,
       { method: 'PUT', body: { content: input.content, baseRevision: input.baseRevision } },
@@ -608,7 +630,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
 
   async nextNumber(caller: AgentCaller, notebookId: string, folderId: string): Promise<number> {
     const issued = await callApi<FolderNumberDto>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}/folders/${folderId}/numbers`,
       { method: 'POST' },
@@ -618,7 +640,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
 
   async deleteTemplate(caller: AgentCaller, notebookId: string, folderId: string): Promise<void> {
     await callApi(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}/folders/${folderId}/template`,
       { method: 'DELETE' },
@@ -638,7 +660,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     },
   ): Promise<NotebookFileRef> {
     const kept = await callApi<NotebookFileDto>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}/files`,
       { method: 'POST', body: file },
@@ -651,7 +673,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     notebookId: string,
     declaration: DeclareModelRequest,
   ): Promise<NotebookModelDto> {
-    await callApi(this.origin, caller, `/portability/models/${notebookId}`, {
+    await callApi(this.core, caller, `/portability/models/${notebookId}`, {
       method: 'PUT',
       body: declaration,
     });
@@ -659,27 +681,23 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   }
 
   async model(caller: AgentCaller, notebookId: string): Promise<NotebookModelDto> {
-    return callApi<NotebookModelDto>(this.origin, caller, `/portability/models/${notebookId}`);
+    return callApi<NotebookModelDto>(this.core, caller, `/portability/models/${notebookId}`);
   }
 
   async modelContents(caller: AgentCaller, notebookId: string): Promise<ModelContentsDto> {
     return callApi<ModelContentsDto>(
-      this.origin,
+      this.core,
       caller,
       `/portability/models/${notebookId}/contents`,
     );
   }
 
   async modelHistory(caller: AgentCaller, notebookId: string): Promise<ModelHistoryDto> {
-    return callApi<ModelHistoryDto>(
-      this.origin,
-      caller,
-      `/portability/models/${notebookId}/history`,
-    );
+    return callApi<ModelHistoryDto>(this.core, caller, `/portability/models/${notebookId}/history`);
   }
 
   async listModels(caller: AgentCaller): Promise<ModelListDto['models']> {
-    return (await callApi<ModelListDto>(this.origin, caller, '/portability/models')).models;
+    return (await callApi<ModelListDto>(this.core, caller, '/portability/models')).models;
   }
 
   /** A copy of the model notebook as it stands now, its parameters filled in (#431). */
@@ -688,7 +706,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     input: { notebookId: string; name: string; values: Record<string, unknown> },
   ): Promise<TransferDto> {
     return callApi<TransferDto>(
-      this.origin,
+      this.core,
       caller,
       `/portability/models/${input.notebookId}/notebooks`,
       { method: 'POST', body: { name: input.name, values: input.values } },
@@ -696,7 +714,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   }
 
   async transfer(caller: AgentCaller, transferId: string): Promise<TransferDto> {
-    return callApi<TransferDto>(this.origin, caller, `/portability/transfers/${transferId}`);
+    return callApi<TransferDto>(this.core, caller, `/portability/transfers/${transferId}`);
   }
 
   async publishModel(
@@ -705,7 +723,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     input: { language: string; acceptLicence: boolean },
   ): Promise<PublicModelDto> {
     return callApi<PublicModelDto>(
-      this.origin,
+      this.core,
       caller,
       `/portability/models/${notebookId}/publication`,
       { method: 'PUT', body: input },
@@ -713,7 +731,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   }
 
   async withdrawModel(caller: AgentCaller, notebookId: string): Promise<void> {
-    await callApi(this.origin, caller, `/portability/models/${notebookId}/publication`, {
+    await callApi(this.core, caller, `/portability/models/${notebookId}/publication`, {
       method: 'DELETE',
     });
   }
@@ -730,14 +748,14 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     for (const tag of query.tags) params.append('tag', tag);
     const suffix = params.size > 0 ? `?${params.toString()}` : '';
     return (
-      await callApi<{ models: PublicModelDto[] }>(this.origin, caller, `/public/catalog${suffix}`)
+      await callApi<{ models: PublicModelDto[] }>(this.core, caller, `/public/catalog${suffix}`)
     ).models;
   }
 
   /** A published model, read whole as it stands now, with what the catalog says of it (#431). */
   async communityContents(caller: AgentCaller, publicId: string): Promise<PublicModelContentsDto> {
     return callApi<PublicModelContentsDto>(
-      this.origin,
+      this.core,
       caller,
       `/public/catalog/${segmentOf(publicId, 'The model')}/contents`,
     );
@@ -746,7 +764,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   /** When and what changed in a published model, never who (#431). */
   async communityHistory(caller: AgentCaller, publicId: string): Promise<PublicModelHistoryDto> {
     return callApi<PublicModelHistoryDto>(
-      this.origin,
+      this.core,
       caller,
       `/public/catalog/${segmentOf(publicId, 'The model')}/history`,
     );
@@ -757,7 +775,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     input: { publicId: string; name: string; values: Record<string, unknown> },
   ): Promise<TransferDto> {
     return callApi<TransferDto>(
-      this.origin,
+      this.core,
       caller,
       `/portability/catalog/${segmentOf(input.publicId, 'The model')}/notebooks`,
       { method: 'POST', body: { name: input.name, values: input.values } },
@@ -765,14 +783,14 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   }
 
   async beginFileUpload(caller: AgentCaller, input: BeginUploadRequest): Promise<UploadStatusDto> {
-    return callApi<UploadStatusDto>(this.origin, caller, '/portability/uploads', {
+    return callApi<UploadStatusDto>(this.core, caller, '/portability/uploads', {
       method: 'POST',
       body: input,
     });
   }
 
   async fileUploadStatus(caller: AgentCaller, uploadId: string): Promise<UploadStatusDto> {
-    return callApi<UploadStatusDto>(this.origin, caller, `/portability/uploads/${uploadId}`);
+    return callApi<UploadStatusDto>(this.core, caller, `/portability/uploads/${uploadId}`);
   }
 
   async finishFileUpload(
@@ -780,7 +798,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     uploadId: string,
   ): Promise<FinishedUploadDto | FinishingUploadDto> {
     return callApi<FinishedUploadDto | FinishingUploadDto>(
-      this.origin,
+      this.core,
       caller,
       `/portability/uploads/${uploadId}/finish`,
       { method: 'POST' },
@@ -790,7 +808,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   async listFileUploads(caller: AgentCaller, notebookId: string | null): Promise<TransferDto[]> {
     const query = notebookId ? `?notebookId=${encodeURIComponent(notebookId)}` : '';
     const listed = await callApi<{ transfers: TransferDto[] }>(
-      this.origin,
+      this.core,
       caller,
       `/portability/uploads${query}`,
     );
@@ -798,7 +816,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   }
 
   async discardFileUpload(caller: AgentCaller, uploadId: string): Promise<void> {
-    await callApi<unknown>(this.origin, caller, `/portability/transfers/${uploadId}`, {
+    await callApi<unknown>(this.core, caller, `/portability/transfers/${uploadId}`, {
       method: 'DELETE',
     });
   }
@@ -824,7 +842,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   ): Promise<{ previewId: string }> {
     const { notebookId, ...body } = input;
     return callApi<{ previewId: string }>(
-      this.origin,
+      this.core,
       caller,
       `/portability/notebooks/${notebookId}/previews`,
       { method: 'POST', body },
@@ -832,12 +850,12 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   }
 
   async getPreview(caller: AgentCaller, previewId: string): Promise<PreviewDto> {
-    return callApi<PreviewDto>(this.origin, caller, `/portability/previews/${previewId}`);
+    return callApi<PreviewDto>(this.core, caller, `/portability/previews/${previewId}`);
   }
 
   async listFiles(caller: AgentCaller, notebookId: string): Promise<NotebookFileRef[]> {
     const listed = await callApi<FileListDto>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}/files`,
     );
@@ -846,7 +864,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
 
   async linkToFile(caller: AgentCaller, notebookId: string, fileId: string): Promise<FileLinkRef> {
     return callApi<FileLinkDto>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}/files/${segmentOf(fileId, 'The file')}/link`,
     );
@@ -879,7 +897,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
 
   async listTables(caller: AgentCaller, notebookId: string): Promise<NotebookTableDto[]> {
     const listed = await callApi<TableListDto>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}/tables`,
     );
@@ -897,7 +915,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     },
   ): Promise<NotebookTableDto> {
     return callApi<NotebookTableDto>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}/tables`,
       {
@@ -913,7 +931,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     table: string,
     changes: unknown[],
   ): Promise<TableAlteredDto> {
-    return callApi<TableAlteredDto>(this.origin, caller, tablePath(notebookId, table), {
+    return callApi<TableAlteredDto>(this.core, caller, tablePath(notebookId, table), {
       method: 'PATCH',
       body: { changes },
     });
@@ -924,7 +942,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     notebookId: string,
     table: string,
   ): Promise<{ rows: number }> {
-    return callApi<{ rows: number }>(this.origin, caller, tablePath(notebookId, table), {
+    return callApi<{ rows: number }>(this.core, caller, tablePath(notebookId, table), {
       method: 'DELETE',
     });
   }
@@ -935,7 +953,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     table: string,
     query: Partial<TableQueryRequest>,
   ): Promise<TablePageDto> {
-    return callApi<TablePageDto>(this.origin, caller, `${tablePath(notebookId, table)}/query`, {
+    return callApi<TablePageDto>(this.core, caller, `${tablePath(notebookId, table)}/query`, {
       method: 'POST',
       body: query,
     });
@@ -947,7 +965,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     table: string,
     input: { rows: unknown[]; mode: 'insert' | 'upsert' },
   ): Promise<RowsWrittenDto> {
-    return callApi<RowsWrittenDto>(this.origin, caller, `${tablePath(notebookId, table)}/rows`, {
+    return callApi<RowsWrittenDto>(this.core, caller, `${tablePath(notebookId, table)}/rows`, {
       method: 'POST',
       body: input,
     });
@@ -959,7 +977,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     table: string,
     updates: unknown[],
   ): Promise<RowsWrittenDto> {
-    return callApi<RowsWrittenDto>(this.origin, caller, `${tablePath(notebookId, table)}/rows`, {
+    return callApi<RowsWrittenDto>(this.core, caller, `${tablePath(notebookId, table)}/rows`, {
       method: 'PATCH',
       body: { updates },
     });
@@ -972,7 +990,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     targets: unknown[],
   ): Promise<RowsWrittenDto> {
     return callApi<RowsWrittenDto>(
-      this.origin,
+      this.core,
       caller,
       `${tablePath(notebookId, table)}/rows/delete`,
       {
@@ -984,7 +1002,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
 
   async listDashboards(caller: AgentCaller, notebookId: string): Promise<NotebookDashboardDto[]> {
     const listed = await callApi<DashboardListDto>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}/dashboards`,
     );
@@ -997,7 +1015,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     input: { name: string; description: string; definition: Record<string, unknown> },
   ): Promise<NotebookDashboardDto> {
     return callApi<NotebookDashboardDto>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}/dashboards`,
       {
@@ -1013,15 +1031,10 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     dashboard: string,
     input: { name?: string; description?: string; definition?: Record<string, unknown> },
   ): Promise<NotebookDashboardDto> {
-    return callApi<NotebookDashboardDto>(
-      this.origin,
-      caller,
-      dashboardPath(notebookId, dashboard),
-      {
-        method: 'PATCH',
-        body: input,
-      },
-    );
+    return callApi<NotebookDashboardDto>(this.core, caller, dashboardPath(notebookId, dashboard), {
+      method: 'PATCH',
+      body: input,
+    });
   }
 
   async readDashboard(
@@ -1032,7 +1045,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     cross: { component: string; key: string } | null = null,
   ): Promise<DashboardDataDto> {
     return callApi<DashboardDataDto>(
-      this.origin,
+      this.core,
       caller,
       `${dashboardPath(notebookId, dashboard)}/data`,
       {
@@ -1043,7 +1056,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   }
 
   async deleteDashboard(caller: AgentCaller, notebookId: string, dashboard: string): Promise<void> {
-    await callApi(this.origin, caller, dashboardPath(notebookId, dashboard), { method: 'DELETE' });
+    await callApi(this.core, caller, dashboardPath(notebookId, dashboard), { method: 'DELETE' });
   }
 
   async importTable(
@@ -1052,7 +1065,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     input: Partial<ImportTableRequest> & { file: string },
   ): Promise<TableImportDto> {
     return callApi<TableImportDto>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}/tables/import`,
       {
@@ -1063,13 +1076,13 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   }
 
   async deleteFile(caller: AgentCaller, notebookId: string, fileId: string): Promise<void> {
-    await callApi(this.origin, caller, `/knowledge/notebooks/${notebookId}/files/${fileId}`, {
+    await callApi(this.core, caller, `/knowledge/notebooks/${notebookId}/files/${fileId}`, {
       method: 'DELETE',
     });
   }
 
   async deleteNote(caller: AgentCaller, notebookId: string, noteId: string): Promise<void> {
-    await callApi(this.origin, caller, `/knowledge/notebooks/${notebookId}/notes/${noteId}`, {
+    await callApi(this.core, caller, `/knowledge/notebooks/${notebookId}/notes/${noteId}`, {
       method: 'DELETE',
     });
   }
@@ -1082,7 +1095,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
       guidance: { revision: { versionId: string } } | null;
       structureRevision: string;
       style?: unknown;
-    }>(this.origin, caller, `/knowledge/notebooks/${notebookId}`);
+    }>(this.core, caller, `/knowledge/notebooks/${notebookId}`);
     return {
       guidance: detail.guidance?.revision.versionId ?? null,
       structure: detail.structureRevision,
@@ -1096,7 +1109,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     style: NotebookStylePatch,
   ): Promise<NotebookStyle> {
     const answered = await callApi<{ style: unknown }>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}/style`,
       { method: 'PATCH', body: style },
@@ -1110,7 +1123,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     tags: readonly string[],
   ): Promise<string[]> {
     const answered = await callApi<{ tags: string[] }>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${notebookId}/tags`,
       { method: 'PUT', body: { tags } },
@@ -1120,8 +1133,11 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
 
   async notebookContext(caller: AgentCaller, notebookId: string): Promise<string> {
     const token = (caller as TokenCarrier).bearerToken;
-    const response = await fetch(`${this.origin}/knowledge/notebooks/${notebookId}/context`, {
-      headers: headersFor(token, false, caller.workSession, caller.agentProfile),
+    const response = await fetch(`${this.core.origin}/knowledge/notebooks/${notebookId}/context`, {
+      headers: {
+        ...this.core.headers,
+        ...headersFor(token, false, caller.workSession, caller.agentProfile),
+      },
     });
     if (!response.ok) {
       const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
@@ -1144,7 +1160,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     // empty string an agent echoes back into a write that conflicts.
     const found = await callApi<
       { content: null } | { content: string; folderName: string; revision: { versionId: string } }
-    >(this.origin, caller, `/knowledge/notebooks/${notebookId}/folders/${folderId}/template`);
+    >(this.core, caller, `/knowledge/notebooks/${notebookId}/folders/${folderId}/template`);
     return found.content === null
       ? null
       : {
@@ -1178,7 +1194,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
         updatedAt: string;
         staleContext?: string[];
       }>
-    >(this.origin, caller, `/knowledge/notebooks/${notebookId}/notes`);
+    >(this.core, caller, `/knowledge/notebooks/${notebookId}/notes`);
     return notes
       .map(({ noteId, name, updatedAt, staleContext }) => ({
         noteId,
@@ -1196,7 +1212,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     const query = input.folderId ? `?folderId=${encodeURIComponent(input.folderId)}` : '';
     const [notes, detail] = await Promise.all([
       callApi<Array<{ noteId: string; name: string | null; folderId: string; position: string }>>(
-        this.origin,
+        this.core,
         caller,
         `/knowledge/notebooks/${input.notebookId}/notes${query}`,
       ),
@@ -1204,7 +1220,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
       // notes (RN-KNW-056), which a page of one folder needs as much as a page
       // of all of them.
       callApi<{ folders: Array<{ folderId: string; noteOrder?: string }> }>(
-        this.origin,
+        this.core,
         caller,
         `/knowledge/notebooks/${input.notebookId}`,
       ),
@@ -1228,7 +1244,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     const [note, found] = await Promise.all([
       this.noteOf(caller, notebookId, noteId),
       callApi<NoteLinksDto>(
-        this.origin,
+        this.core,
         caller,
         `/discovery/notebooks/${notebookId}/notes/${noteId}/links`,
       ),
@@ -1266,7 +1282,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
       content: string;
       revision: { versionId: string };
       updatedAt: string;
-    }>(this.origin, caller, `/knowledge/notebooks/${notebookId}/notes/${noteId}`);
+    }>(this.core, caller, `/knowledge/notebooks/${notebookId}/notes/${noteId}`);
     return {
       noteId: note.noteId,
       name: note.name,
@@ -1290,7 +1306,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     },
   ): Promise<NoteContent> {
     const created = await callApi<NoteSummaryDto>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${input.notebookId}/notes`,
       {
@@ -1316,7 +1332,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     input: { notebookId: string; noteId: string; afterNoteId: string | null },
   ): Promise<NoteListing[]> {
     const moved = await callApi<NoteSummaryDto>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${input.notebookId}/notes/${input.noteId}/reorder`,
       { method: 'POST', body: { afterNoteId: input.afterNoteId } },
@@ -1331,7 +1347,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     // its new order.
     const siblings = (
       await callApi<NoteListing[]>(
-        this.origin,
+        this.core,
         caller,
         `/knowledge/notebooks/${input.notebookId}/notes?folderId=${encodeURIComponent(moved.folderId)}`,
       )
@@ -1350,7 +1366,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     },
   ): Promise<MovedNote> {
     const written = await callApi<NoteSummaryDto>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${input.notebookId}/notes/${input.noteId}/move`,
       {
@@ -1389,7 +1405,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     },
   ): Promise<NoteContent> {
     const written = await callApi<NoteSummaryDto>(
-      this.origin,
+      this.core,
       caller,
       `/knowledge/notebooks/${input.notebookId}/notes/${input.noteId}`,
       {
@@ -1412,7 +1428,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
 
   async searchNotes(caller: AgentCaller, notebookId: string, query: string): Promise<SearchHit[]> {
     const found = await callApi<SearchResultDto>(
-      this.origin,
+      this.core,
       caller,
       `/discovery/notebooks/${notebookId}/search`,
       { method: 'POST', body: { query } },
@@ -1429,14 +1445,18 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
 }
 
 export class HttpDiscoveryGateway implements DiscoveryGateway {
-  constructor(private readonly origin: string) {}
+  private readonly core: CoreEndpoint;
+
+  constructor(origin: string, headers: Readonly<Record<string, string>> = {}) {
+    this.core = { origin, headers };
+  }
 
   async recordActivity(
     caller: AgentCaller,
     notebookId: string,
     activity: AgentActivity,
   ): Promise<void> {
-    await callApi<void>(this.origin, caller, `/discovery/notebooks/${notebookId}/activity`, {
+    await callApi<void>(this.core, caller, `/discovery/notebooks/${notebookId}/activity`, {
       method: 'POST',
       body: activity,
     });
@@ -1448,7 +1468,7 @@ export class HttpDiscoveryGateway implements DiscoveryGateway {
   ): Promise<RelatedNode> {
     const depth = input.depth ? `?depth=${input.depth}` : '';
     const tree = await callApi<GraphNodeDto>(
-      this.origin,
+      this.core,
       caller,
       `/discovery/notebooks/${input.notebookId}/notes/${input.noteId}/graph${depth}`,
     );
@@ -1461,7 +1481,7 @@ export class HttpDiscoveryGateway implements DiscoveryGateway {
     noteId: string,
   ): Promise<NoteReference[]> {
     const found = await callApi<BacklinksDto>(
-      this.origin,
+      this.core,
       caller,
       `/discovery/notebooks/${notebookId}/notes/${noteId}/backlinks`,
     );
@@ -1475,8 +1495,8 @@ export class HttpDiscoveryGateway implements DiscoveryGateway {
    */
   async checkNotebook(caller: AgentCaller, notebookId: string): Promise<NotebookCheck> {
     const [health, names] = await Promise.all([
-      callApi<NotebookHealthDto>(this.origin, caller, `/discovery/notebooks/${notebookId}/health`),
-      callApi<NotebookNamesDto>(this.origin, caller, `/discovery/notebooks/${notebookId}/names`),
+      callApi<NotebookHealthDto>(this.core, caller, `/discovery/notebooks/${notebookId}/health`),
+      callApi<NotebookNamesDto>(this.core, caller, `/discovery/notebooks/${notebookId}/names`),
     ]);
     const candidates: LinkCandidate[] = [
       ...names.notes.flatMap((note) =>
@@ -1514,7 +1534,11 @@ export class HttpDiscoveryGateway implements DiscoveryGateway {
 }
 
 export class HttpAuditGateway implements AuditGateway {
-  constructor(private readonly origin: string) {}
+  private readonly core: CoreEndpoint;
+
+  constructor(origin: string, headers: Readonly<Record<string, string>> = {}) {
+    this.core = { origin, headers };
+  }
 
   async noteHistory(
     caller: AgentCaller,
@@ -1534,7 +1558,7 @@ export class HttpAuditGateway implements AuditGateway {
         message: string | null;
         session?: string | null;
       }>;
-    }>(this.origin, caller, `/audit/notebooks/${notebookId}/notes/${noteId}/history`);
+    }>(this.core, caller, `/audit/notebooks/${notebookId}/notes/${noteId}/history`);
 
     return history.entries.map((entry) => ({
       occurredAt: entry.occurredAt,
@@ -1560,7 +1584,7 @@ export class HttpAuditGateway implements AuditGateway {
         payload?: Record<string, unknown> | null;
       }>;
     }>(
-      this.origin,
+      this.core,
       caller,
       `/audit/notebooks/${notebookId}/activity?from=${encodeURIComponent(from)}`,
     );
@@ -1584,7 +1608,7 @@ export class HttpAuditGateway implements AuditGateway {
       contentRef: { versionId: string };
       content: string;
     }>(
-      this.origin,
+      this.core,
       caller,
       `/audit/notebooks/${input.notebookId}/notes/${input.noteId}/revisions?asOf=${encodeURIComponent(input.asOf)}`,
     );
@@ -1619,7 +1643,11 @@ function fileRefOf(file: NotebookFileDto): NotebookFileRef {
  * session is the path, and the core refuses its own routes the header.
  */
 export class HttpWorkGateway implements WorkGateway {
-  constructor(private readonly origin: string) {}
+  private readonly core: CoreEndpoint;
+
+  constructor(origin: string, headers: Readonly<Record<string, string>> = {}) {
+    this.core = { origin, headers };
+  }
 
   private outside(caller: AgentCaller): AgentCaller {
     return {
@@ -1631,7 +1659,7 @@ export class HttpWorkGateway implements WorkGateway {
   }
 
   begin(caller: AgentCaller, intent: WorkIntentRequest): Promise<WorkSessionDto> {
-    return callApi(this.origin, this.outside(caller), '/knowledge/work-sessions', {
+    return callApi(this.core, this.outside(caller), '/knowledge/work-sessions', {
       method: 'POST',
       body: intent,
     });
@@ -1642,7 +1670,7 @@ export class HttpWorkGateway implements WorkGateway {
     sessionId: string,
     intent: WorkIntentRequest,
   ): Promise<WorkSessionDto> {
-    return callApi(this.origin, this.outside(caller), `${sessionPath(sessionId)}/intents`, {
+    return callApi(this.core, this.outside(caller), `${sessionPath(sessionId)}/intents`, {
       method: 'POST',
       body: intent,
     });
@@ -1653,14 +1681,14 @@ export class HttpWorkGateway implements WorkGateway {
     sessionId: string,
     call: WorkCallRequest,
   ): Promise<{ sessionId: string; intent: number | null; profile?: string | null }> {
-    return callApi(this.origin, this.outside(caller), `${sessionPath(sessionId)}/calls`, {
+    return callApi(this.core, this.outside(caller), `${sessionPath(sessionId)}/calls`, {
       method: 'POST',
       body: call,
     });
   }
 
   finish(caller: AgentCaller, sessionId: string, body: WorkFinishRequest): Promise<WorkSessionDto> {
-    return callApi(this.origin, this.outside(caller), `${sessionPath(sessionId)}/finish`, {
+    return callApi(this.core, this.outside(caller), `${sessionPath(sessionId)}/finish`, {
       method: 'POST',
       body,
     });

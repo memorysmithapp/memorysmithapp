@@ -17,6 +17,9 @@ describe('the options of deliver', () => {
       alarms: true,
       dashboards: true,
       tracing: true,
+      waf: false,
+      wafRateLimit: undefined,
+      wafPlan: undefined,
       'without-community': false,
       acknowledge: '0.30.0',
     });
@@ -27,9 +30,23 @@ describe('the options of deliver', () => {
       alarms: false,
       dashboards: false,
       tracing: false,
+      waf: false,
+      wafRateLimit: undefined,
+      wafPlan: undefined,
       'without-community': false,
       acknowledge: undefined,
     });
+  });
+
+  it('takes the WAF, its limit and its plan from WAF, WAF_RATE_LIMIT and WAF_PLAN (#709)', () => {
+    const options = deliverOptionsOf(
+      {},
+      { WAF: 'true', WAF_RATE_LIMIT: ' 5000 ', WAF_PLAN: 'free' },
+    );
+    expect(options.waf).toBe(true);
+    expect(options.wafRateLimit).toBe('5000');
+    expect(options.wafPlan).toBe('free');
+    expect(deliverOptionsOf({ waf: false }, { WAF: 'true' }).waf).toBe(false);
   });
 
   it('lets a flag given override the variable', () => {
@@ -52,7 +69,7 @@ describe('deliver', () => {
     expect(loaded).toBeGreaterThan(0);
     expect(read).toBeGreaterThan(loaded);
     expect(source).not.toMatch(
-      /default: process\.env\['(ALARMS|DASHBOARDS|TRACING|ACKNOWLEDGE|WITHOUT_COMMUNITY)'\]/,
+      /default: process\.env\['(ALARMS|DASHBOARDS|TRACING|WAF|ACKNOWLEDGE|WITHOUT_COMMUNITY)'\]/,
     );
   });
 });

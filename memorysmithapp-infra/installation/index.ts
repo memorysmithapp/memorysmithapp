@@ -254,7 +254,40 @@ export interface EnvironmentConfig {
   readonly socialProviders?: SocialProviders;
   /** The organization's relay, when the installation sends through it instead of SES (#396). */
   readonly relay?: RelayConfig;
+  /**
+   * AWS WAF in front of the site, the core's API and the connector, when this
+   * delivery puts it there (#709, ADR-040): the context `waf`, which
+   * `deliver --waf` or `WAF=true` passes. Absent, nothing of it is declared.
+   */
+  readonly waf?: WafConfig;
 }
+
+/**
+ * How a distribution with a web ACL is paid for: on CloudFront's flat-rate
+ * Free plan, which includes the WAF, or at the prices of AWS WAF.
+ */
+export type WafPlan = 'free' | 'none';
+
+/** What the WAF of a delivery holds (#709). */
+export interface WafConfig {
+  /** Requests one address may make to one distribution in five minutes before it is refused. */
+  readonly rateLimit: number;
+  readonly plan: WafPlan;
+}
+
+/**
+ * The requests per address and per five minutes a distribution admits when
+ * the delivery names no limit (#709, ADR-040): about 17 a second sustained
+ * over the whole window. An assistant in a long Work session makes one call
+ * to the connector every second or two; a browser with nothing cached fetches
+ * tens of files of the site and tens of calls of the API for one page, which
+ * is what the functional suite does from one runner and an office does from
+ * one gateway. A flood is hundreds a second.
+ */
+export const DEFAULT_WAF_RATE_LIMIT = 5000;
+
+/** The bounds of that limit: below 100 a person reading a notebook would be refused. */
+export const WAF_RATE_LIMIT_BOUNDS = { min: 100, max: 2_000_000_000 } as const;
 
 /** A cost budget of an account: its limit in US$ a month, and who its alerts write to. */
 export interface BudgetConfig {
@@ -280,6 +313,40 @@ export function choiceOf(node: ContextReader, key: string): boolean {
 }
 
 const ADDRESS = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/**
+ * The WAF of a delivery (#709, ADR-040), from the contexts `waf`,
+ * `wafRateLimit` and `wafPlan`, which `deliver` passes from `WAF`,
+ * `WAF_RATE_LIMIT` and `WAF_PLAN`; undefined when `waf` is not on, whatever
+ * the other two say. A web ACL of CloudFront and a pricing plan are created in
+ * us-east-1 alone, so an installation in another region is refused.
+ */
+export function wafOf(node: ContextReader, region: string): WafConfig | undefined {
+  if (!choiceOf(node, 'waf')) return undefined;
+  if (region !== 'us-east-1') {
+    throw new Error(
+      `WAF is on, and the installation is in ${region}: the web ACLs of CloudFront and its pricing plans live in us-east-1, where the distributions they protect would have to be declared. Leave WAF out, or install in us-east-1.`,
+    );
+  }
+  const given = String(node.tryGetContext('wafRateLimit') ?? '').trim();
+  const rateLimit = given === '' ? DEFAULT_WAF_RATE_LIMIT : Number(given);
+  if (
+    !/^\d+$/.test(given || '0') ||
+    rateLimit < WAF_RATE_LIMIT_BOUNDS.min ||
+    rateLimit > WAF_RATE_LIMIT_BOUNDS.max
+  ) {
+    throw new Error(
+      `WAF_RATE_LIMIT is "${given}": the requests one address may make in five minutes, a whole number from ${WAF_RATE_LIMIT_BOUNDS.min} to ${WAF_RATE_LIMIT_BOUNDS.max}, ${DEFAULT_WAF_RATE_LIMIT} when left out.`,
+    );
+  }
+  const plan = String(node.tryGetContext('wafPlan') ?? '').trim() || 'none';
+  if (plan !== 'free' && plan !== 'none') {
+    throw new Error(
+      `WAF_PLAN is "${plan}": free, to put each distribution with a web ACL on CloudFront's flat-rate Free plan, or none, to pay AWS WAF at its prices.`,
+    );
+  }
+  return { rateLimit, plan };
+}
 
 /**
  * What the account of each environment is held at, in US$ a month, when the
@@ -378,6 +445,16 @@ export function entraTenantOf(issuer: string): string | null {
 /** The secret that holds the password of the organization's relay. */
 export function relaySecretName(environment: Named): string {
   return physicalName(environment, 'memorysmith-smtp-password');
+}
+
+/**
+ * The parameter of Systems Manager that holds the value CloudFront adds to
+ * every request it forwards to an HTTP API, where the WAF is in front (#709,
+ * ADR-040). `deliver` writes it once, at random, and the stacks read it by
+ * name, so no stack owns it and turning the WAF off and on keeps it.
+ */
+export function edgeSecretName(environment: Named): string {
+  return physicalName(environment, 'memorysmith-edge-secret');
 }
 
 /**
@@ -680,12 +757,14 @@ export function installationEnvironmentOf(
   const identityProvider = identityProviderOf(node, value);
   const socialProviders = socialProvidersOfInstallation(node, value, identityProvider);
   const relay = relayOf(value);
+  const region = required('AWS_REGION');
+  const waf = wafOf(node, region);
 
   return {
     name,
     installation,
     account,
-    region: required('AWS_REGION'),
+    region,
     hostedZoneName: domain || null,
     hostedZoneId: zoneId || null,
     hosts: domain ? null : hostsOf(node),
@@ -706,6 +785,7 @@ export function installationEnvironmentOf(
     sessionDays: sessionDaysOf(value('SESSION_DAYS')),
     ...(socialProviders ? { socialProviders } : {}),
     ...(relay ? { relay } : {}),
+    ...(waf ? { waf } : {}),
   };
 }
 

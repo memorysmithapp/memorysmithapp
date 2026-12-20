@@ -116,6 +116,7 @@ const projections = new ProjectionsStack(app, id('Projections'), { env, environm
 
 const agent = new AgentStack(app, id('Agent'), {
   env,
+  environment,
   ...zoned,
   ...(network.mcpCertificate ? { certificate: network.mcpCertificate } : {}),
   mcpDomainName: network.mcpDomainName,
@@ -132,6 +133,7 @@ const agent = new AgentStack(app, id('Agent'), {
 
 const hosting = new FrontendHostingStack(app, id('Frontend'), {
   env,
+  environment,
   ...reference,
   ...zoned,
   ...(network.siteCertificate ? { certificate: network.siteCertificate } : {}),

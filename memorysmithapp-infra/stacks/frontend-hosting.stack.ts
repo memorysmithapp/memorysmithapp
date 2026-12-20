@@ -27,6 +27,8 @@ import { ARecord, RecordTarget, type IHostedZone } from 'aws-cdk-lib/aws-route53
 import { CloudFrontTarget } from 'aws-cdk-lib/aws-route53-targets';
 import type { ICertificate } from 'aws-cdk-lib/aws-certificatemanager';
 import type { Construct } from 'constructs';
+import type { EnvironmentConfig } from '../config/environments.js';
+import { EdgeWebAcl, freePlanOf } from '../constructs/edge-protection.js';
 
 export interface FrontendHostingStackProps extends StackProps {
   /** Absent on the default endpoints of AWS: the distribution answers on its own host. */
@@ -34,6 +36,8 @@ export interface FrontendHostingStackProps extends StackProps {
   /** CloudFront requires its certificate in us-east-1, by its own rule. */
   readonly certificate?: ICertificate | undefined;
   readonly domainName: string;
+  /** Whether the WAF is in front of the site (#709); without it, none is. */
+  readonly environment?: EnvironmentConfig | undefined;
 }
 
 export class FrontendHostingStack extends Stack {
@@ -68,7 +72,16 @@ function handler(event) {
 `),
     });
 
+    // A web ACL of its own, where the WAF is in front (#709, ADR-040).
+    const waf = props.environment?.waf;
+    const webAcl =
+      props.environment && waf
+        ? new EdgeWebAcl(this, 'SiteWaf', { environment: props.environment, waf, surface: 'site' })
+            .webAcl
+        : undefined;
+
     const distribution = new Distribution(this, 'Distribution', {
+      ...(webAcl ? { webAclId: webAcl.attrArn } : {}),
       defaultBehavior: {
         origin: S3BucketOrigin.withOriginAccessControl(bucket),
         viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
@@ -90,6 +103,8 @@ function handler(event) {
         { httpStatus: 404, responseHttpStatus: 200, responsePagePath: '/index.html' },
       ],
     });
+
+    if (webAcl && waf) freePlanOf(this, 'SitePlan', waf, distribution, webAcl);
 
     const zone = props.hostedZone;
     if (zone) {

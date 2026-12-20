@@ -35,6 +35,7 @@ import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { parseArgs } from 'node:util';
 import {
   deliverySecretNames,
+  edgeSecretName,
   installationEnvironmentOf,
   loadInstallationFile,
 } from '../installation/index.js';
@@ -50,6 +51,7 @@ import {
   DescribeSecretCommand,
   SecretsManagerClient,
 } from '@aws-sdk/client-secrets-manager';
+import { DeleteParameterCommand, GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import {
   clients,
   deleteStacks,
@@ -169,6 +171,17 @@ for (const name of deliverySecretNames({ name: environment, installation })) {
   if (found) secrets.push(name);
 }
 
+// The edge secret of the WAF, which deliver wrote once (#709).
+const ssm = new SSMClient({ region });
+const edgeSecret = edgeSecretName({ name: environment, installation });
+const edgeSecretFound = await ssm
+  .send(new GetParameterCommand({ Name: edgeSecret }))
+  .then(() => true)
+  .catch((error: unknown) => {
+    if (nameOf(error) === 'ParameterNotFound') return false;
+    throw error;
+  });
+
 say(`Tearing down ${installation} ${environment}, account ${account}, ${regions.join(' and ')}.`);
 
 // ---- What goes ---------------------------------------------------------------
@@ -181,6 +194,7 @@ for (const each of retained) say(`  ${describeRetained(each.retained)} (${each.r
 if (retained.length === 0) say('  nothing any stack retains');
 for (const set of validation) say(`  record ${set.Name} CNAME, which validated a certificate`);
 for (const name of secrets) say(`  secret ${name}, which deliver wrote from a variable`);
+if (edgeSecretFound) say(`  parameter ${edgeSecret}, the edge secret deliver wrote for the WAF`);
 say('  the log groups of functions that no longer exist');
 
 say('\nKept');
@@ -238,6 +252,16 @@ for (const name of secrets) {
   } catch (error) {
     failures += 1;
     say(`  secret ${name}: could not be deleted, ${messageOf(error)}`);
+  }
+}
+
+if (edgeSecretFound) {
+  try {
+    await ssm.send(new DeleteParameterCommand({ Name: edgeSecret }));
+    say(`  parameter ${edgeSecret}: deleted`);
+  } catch (error) {
+    failures += 1;
+    say(`  parameter ${edgeSecret}: could not be deleted, ${messageOf(error)}`);
   }
 }
 

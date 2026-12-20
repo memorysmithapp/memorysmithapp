@@ -33,6 +33,7 @@ import { CfnOutput, Duration, Stack, type StackProps } from 'aws-cdk-lib';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import type { Construct } from 'constructs';
 import {
+  edgeSecretName,
   GITHUB_ISSUER,
   physicalName,
   stackId,
@@ -150,8 +151,25 @@ export class InstallationDeliveryStack extends Stack {
         ],
       }),
     );
+    // The edge secret of the WAF, which `deliver` writes once (#709).
+    this.role.addToPolicy(edgeSecretStatement(arn, environment));
     new CfnOutput(this, 'RoleArn', { value: this.role.roleArn });
   }
+}
+
+/**
+ * What a delivery may do with the parameter that holds the edge secret of the
+ * WAF (#709, ADR-040): read whether it exists, and write it the first time,
+ * tagged; that one name and no other.
+ */
+function edgeSecretStatement(
+  arn: (service: string, resource: string) => string,
+  environment: EnvironmentConfig,
+): iam.PolicyStatement {
+  return new iam.PolicyStatement({
+    actions: ['ssm:GetParameter', 'ssm:PutParameter', 'ssm:AddTagsToResource'],
+    resources: [arn('ssm', `parameter/${edgeSecretName(environment)}`)],
+  });
 }
 
 export class GithubDeliveryStack extends Stack {
@@ -227,6 +245,8 @@ export class GithubDeliveryStack extends Stack {
           ],
         }),
       );
+      // The edge secret of the WAF, which `deliver` writes once (#709).
+      role.addToPolicy(edgeSecretStatement(arn, environment));
       return role;
     };
 

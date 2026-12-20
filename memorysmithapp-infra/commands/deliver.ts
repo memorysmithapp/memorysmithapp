@@ -3,6 +3,7 @@
  *
  *   pnpm -C memorysmithapp-infra deliver [--environment staging] [--skip-build]
  *                                        [--alarms] [--dashboards] [--tracing]
+ *                                        [--waf]
  *                                        [--without-community]
  *                                        [--acknowledge X.Y.Z]
  *
@@ -22,6 +23,10 @@
  * dashboards and the X-Ray tracing are each turned on by a flag, or by `ALARMS`,
  * `DASHBOARDS` and `TRACING` set to `true`, as a manual run of a workflow does,
  * and a delivery that asks for none removes what an earlier one turned on.
+ * AWS WAF in front of the site, the core's API and the connector is chosen the
+ * same way, by `--waf` or `WAF=true`, with `WAF_RATE_LIMIT` and `WAF_PLAN`
+ * (#709, ADR-040): before the synthesis it writes, once, the edge secret the
+ * stacks read by name.
  *
  * It refuses any account but the one cdk.json names for the environment, and a
  * delivery of production, which always holds the budget of its account, or one
@@ -48,6 +53,7 @@
 
 import { CloudFormationClient, DescribeStacksCommand } from '@aws-sdk/client-cloudformation';
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { SSMClient } from '@aws-sdk/client-ssm';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -55,6 +61,7 @@ import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
+  edgeSecretName,
   identityProviderSecretName,
   installationEnvironmentOf,
   relaySecretName,
@@ -66,7 +73,7 @@ import {
   type DefaultHosts,
   type EnvironmentConfig,
 } from '../installation/index.js';
-import { ensureSecret } from './lib/delivery-secrets.js';
+import { ensureEdgeSecret, ensureSecret } from './lib/delivery-secrets.js';
 import { deliverOptionsOf } from './lib/deliver-options.js';
 import { readDeployed, removalsOf } from './lib/deployed.js';
 import { readUpgrades, servedVersionOf } from './lib/served.js';
@@ -92,6 +99,8 @@ const { values: flags } = parseArgs({
     alarms: { type: 'boolean' },
     dashboards: { type: 'boolean' },
     tracing: { type: 'boolean' },
+    // AWS WAF in front of the site, the API and the connector (#709).
+    waf: { type: 'boolean' },
     // Staging of the project with no community, as an installation keeps none.
     'without-community': { type: 'boolean' },
     // The version whose steps due before the deploy were done (#668).
@@ -143,7 +152,13 @@ const destination = (): {
   social: SocialProviderName[];
 } => {
   if (process.env['INSTALLATION']?.trim()) {
-    const context: Record<string, unknown> = { alarms: values.alarms, alarmEmail };
+    const context: Record<string, unknown> = {
+      alarms: values.alarms,
+      alarmEmail,
+      waf: values.waf,
+      wafRateLimit: values.wafRateLimit,
+      wafPlan: values.wafPlan,
+    };
     const named = installationEnvironmentOf(
       environment,
       { tryGetContext: (key) => context[key] },
@@ -251,6 +266,20 @@ for (const provider of social) {
   }
   secretContext.push('-c', `${provider}SecretVersion=${version}`);
 }
+// What CloudFront adds to every request to an HTTP API behind the WAF, which
+// the stacks read by name (#709): written once, and kept when the WAF is off.
+if (values.waf) {
+  const written = await ensureEdgeSecret(
+    new SSMClient({ region }),
+    edgeSecretName({ name: environment, installation }),
+    {
+      'app:project': 'memorysmith',
+      ...(installation ? { 'app:installation': installation } : {}),
+      'app:environment': environment,
+    },
+  );
+  if (written === 'written') say('The edge secret of the WAF was written.');
+}
 // The function reads the password of the relay when it sends, so no version
 // is pinned: a new one reaches the next message (#396).
 if (installation && relayed && process.env['SMTP_USER']?.trim()) {
@@ -297,6 +326,11 @@ say(
   `Delivering ${version} to ${installation ? `${installation} ` : ''}${environment}, account ${account}, ${region}.`,
 );
 say(`  with ${choices.length > 0 ? choices.join(', ') : 'no alarms, dashboards or tracing'}.`);
+if (values.waf) {
+  say(
+    `  with AWS WAF in front of the site, the API and the connector${values.wafPlan === 'free' ? ", on CloudFront's Free plan" : ''}.`,
+  );
+}
 if (withoutCommunity) say('  without its community.');
 if (git('status', '--porcelain').length > 0) {
   say(`  the working tree has changes that ${sha.slice(0, 7)} does not hold.`);
@@ -457,6 +491,14 @@ const synthesise = (hosts: DefaultHosts | null): void =>
     ...(alarmEmail === '' ? [] : ['-c', `alarmEmail=${alarmEmail}`]),
     ...(hosts ? ['-c', `defaultHosts=${JSON.stringify(hosts)}`] : []),
     ...choices.flatMap((choice) => ['-c', `${choice}=true`]),
+    ...(values.waf
+      ? [
+          '-c',
+          'waf=true',
+          ...(values.wafRateLimit ? ['-c', `wafRateLimit=${values.wafRateLimit}`] : []),
+          ...(values.wafPlan ? ['-c', `wafPlan=${values.wafPlan}`] : []),
+        ]
+      : []),
     ...(withoutCommunity ? ['-c', 'community=false'] : []),
     ...secretContext,
   ]);

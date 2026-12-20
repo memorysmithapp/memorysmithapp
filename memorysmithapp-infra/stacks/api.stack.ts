@@ -8,7 +8,7 @@
  */
 
 import type { NoticeWiring } from './identity.stack.js';
-import { CfnOutput, Duration, Size, Stack, type StackProps } from 'aws-cdk-lib';
+import { CfnOutput, Duration, Lazy, Size, Stack, type StackProps } from 'aws-cdk-lib';
 import { HttpApi, CorsHttpMethod, DomainName, HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpIamAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
@@ -53,10 +53,11 @@ import type { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
-import { UPLOAD_PROBE } from '@memorysmithapp/contracts';
 import { ServiceLambda } from '../constructs/service-lambda.js';
 import { accessLogOf } from '../constructs/access-log.js';
 import { hostOf } from '../constructs/deployment.js';
+import { ApiEdge, edgeSecretOf } from '../constructs/edge-protection.js';
+import { EDGE_HEADER, EDGE_SECRET_VARIABLE, UPLOAD_PROBE } from '@memorysmithapp/contracts';
 import type { DataStack } from './data.stack.js';
 import {
   developmentOrigins,
@@ -138,9 +139,20 @@ export class ApiStack extends Stack {
    */
   readonly catalogOrigin: string | null;
   readonly httpApi: HttpApi;
+  /**
+   * The distribution the API is served through, where the WAF is in front
+   * (#709, ADR-040); its direct address then answers only what carries the
+   * header of the edge.
+   */
+  readonly edge: ApiEdge | null;
 
   constructor(scope: Construct, id: string, props: ApiStackProps) {
     super(scope, id, props);
+
+    /** What a function behind the WAF checks every request for, or nothing (#709). */
+    const edgeSecret: Record<string, string> = props.environment.waf
+      ? { [EDGE_SECRET_VARIABLE]: edgeSecretOf(props.environment) }
+      : {};
 
     /**
      * Where a transfer is handed over (RN-PRT-019). Building the archive of a
@@ -213,6 +225,7 @@ export class ApiStack extends Stack {
       // A connector stays bound to its refresh token as long as the app clients keep it (#707).
       SESSION_DAYS: String(props.environment.sessionDays),
       ...(props.notices?.environment ?? {}),
+      ...edgeSecret,
     };
 
     const api = new ServiceLambda(this, 'CoreApi', {
@@ -672,8 +685,11 @@ export class ApiStack extends Stack {
 
     // ---- The HTTP surface ---------------------------------------------------
 
+    // Behind the WAF the host of the API is its distribution's, and API Gateway
+    // keeps no domain of its own (#709).
+    const waf = props.environment.waf;
     const domain =
-      props.hostedZone && props.certificate
+      props.hostedZone && props.certificate && !waf
         ? new DomainName(this, 'ApiDomain', {
             domainName: props.apiDomainName,
             certificate: props.certificate,
@@ -733,20 +749,43 @@ export class ApiStack extends Stack {
       });
     }
 
-    if (props.hostedZone && domain) {
+    this.edge = waf
+      ? new ApiEdge(this, 'ApiEdge', {
+          environment: props.environment,
+          waf,
+          surface: 'api',
+          httpApi: this.httpApi,
+          domainName: props.hostedZone ? props.apiDomainName : undefined,
+          certificate: props.hostedZone ? props.certificate : undefined,
+        })
+      : null;
+
+    // The same record, moved to the distribution when the WAF is in front:
+    // an alias changed in place, so the host never stops resolving (#709).
+    const apiTarget = this.edge
+      ? new CloudFrontTarget(this.edge.distribution)
+      : domain
+        ? new ApiGatewayv2DomainProperties(domain.regionalDomainName, domain.regionalHostedZoneId)
+        : null;
+    if (props.hostedZone && apiTarget) {
       new ARecord(this, 'ApiRecord', {
         zone: props.hostedZone,
         recordName: props.apiDomainName,
-        target: RecordTarget.fromAlias(
-          new ApiGatewayv2DomainProperties(domain.regionalDomainName, domain.regionalHostedZoneId),
-        ),
+        target: RecordTarget.fromAlias(apiTarget),
       });
     } else {
       // What the next synthesis of the delivery reads back as this host (#342).
-      new CfnOutput(this, 'ApiHost', { value: hostOf(this.httpApi.apiEndpoint) });
+      new CfnOutput(this, 'ApiHost', {
+        value: this.edge
+          ? this.edge.distribution.distributionDomainName
+          : hostOf(this.httpApi.apiEndpoint),
+      });
     }
 
     this.apiOrigin = `https://${props.apiDomainName}`;
+    // Where the functional suite finds the address API Gateway gave the API,
+    // which answers nobody but its distribution behind the WAF (#709).
+    new CfnOutput(this, 'ApiId', { value: this.httpApi.apiId });
 
     /**
      * The host the parts of an upload are sent to (#241, RN-PRT-027). A part is
@@ -955,9 +994,17 @@ function handler(event) {
       comment: `MemorySmith community catalog (${props.environment.name})`,
       priceClass: PriceClass.PRICE_CLASS_100,
       defaultBehavior: {
-        origin: new HttpOrigin(props.apiDomainName, {
-          protocolPolicy: OriginProtocolPolicy.HTTPS_ONLY,
-        }),
+        // Behind the WAF it reaches the API at its own address, with the
+        // header of the edge, so the rate per address of the API's own
+        // distribution never counts the edge of the catalog (#709).
+        origin: props.environment.waf
+          ? new HttpOrigin(Lazy.string({ produce: () => hostOf(this.httpApi.apiEndpoint) }), {
+              protocolPolicy: OriginProtocolPolicy.HTTPS_ONLY,
+              customHeaders: { [EDGE_HEADER]: edgeSecretOf(props.environment) },
+            })
+          : new HttpOrigin(props.apiDomainName, {
+              protocolPolicy: OriginProtocolPolicy.HTTPS_ONLY,
+            }),
         allowedMethods: AllowedMethods.ALLOW_GET_HEAD_OPTIONS,
         cachePolicy: catalogCache,
         originRequestPolicy: OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
@@ -987,6 +1034,10 @@ function handler(event) {
         KNOWLEDGE_TABLE: props.data.knowledgeTable.table.tableName,
         AUDIT_TABLE: props.data.auditTable.table.tableName,
         CONTENT_BUCKET: props.data.contentBucket.bucketName,
+        // Only the catalog's own edge and the connector reach it behind the WAF (#709).
+        ...(props.environment.waf
+          ? { [EDGE_SECRET_VARIABLE]: edgeSecretOf(props.environment) }
+          : {}),
       },
       timeout: Duration.seconds(20),
       memorySize: 512,
