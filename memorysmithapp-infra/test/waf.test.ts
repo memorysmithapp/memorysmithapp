@@ -100,6 +100,17 @@ describe('a delivery that puts the WAF in front, on the Free plan', () => {
     });
   });
 
+  it('names each web ACL only in what AWS WAF accepts', () => {
+    // WAF refuses a description outside this pattern, parentheses included,
+    // and the stack rolls back: the first delivery of #709 did.
+    const accepted = /^[\w+=:#@/\-,.][\w+=:#@/\-,.\s]+[\w+=:#@/\-,.]$/;
+    for (const template of [api, agent, site]) {
+      const acl = Object.values(template.findResources('AWS::WAFv2::WebACL'))[0];
+      expect(String(acl?.Properties?.Description)).toMatch(accepted);
+      expect(String(acl?.Properties?.Name)).toMatch(/^[\w-]{1,128}$/);
+    }
+  });
+
   it('holds at most five rules, no rule group of its own, and counts what reads a body', () => {
     for (const template of [api, agent, site]) {
       const acl = Object.values(template.findResources('AWS::WAFv2::WebACL'))[0];

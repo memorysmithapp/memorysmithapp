@@ -126,7 +126,7 @@ export class EdgeWebAcl extends Construct {
 
     this.webAcl = new CfnWebACL(this, 'WebAcl', {
       name,
-      description: `MemorySmith ${props.surface} (${props.environment.name}), #709`,
+      description: `MemorySmith ${props.surface}, ${props.environment.name}, #709`,
       scope: 'CLOUDFRONT',
       defaultAction: { allow: {} },
       visibilityConfig: visibility('all'),
