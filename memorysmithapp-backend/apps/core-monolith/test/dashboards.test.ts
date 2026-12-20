@@ -498,7 +498,7 @@ describe('a dashboard of a notebook', () => {
     });
   });
 
-  describe('what the examples of the staging cycle found (#714, #716)', () => {
+  describe('what the examples of the staging cycle found (#714, #716, #719, #720)', () => {
     const refused = async (component: Record<string, unknown>) => {
       const answer = await call(dashboards(), {
         method: 'POST',
@@ -554,6 +554,72 @@ describe('a dashboard of a notebook', () => {
 
       expect(await refused(heatmap({ rowOrder: 'pago, pendente' }))).toContain('options.rowOrder');
       expect(await refused(heatmap({ columnOrder: [1, 2] }))).toContain('options.columnOrder');
+    });
+
+    it('formats a number column plain, with no digit grouping (#719)', async () => {
+      const created = await call(dashboards(), {
+        method: 'POST',
+        body: {
+          name: 'Safras',
+          definition: {
+            components: [
+              {
+                type: 'table',
+                source: { table: 'gastos' },
+                options: { rules: [{ column: 'valor', kind: 'plain' }] },
+              },
+            ],
+          },
+        },
+      });
+      expect(created.status).toBe(201);
+      expect(
+        await refused({
+          type: 'table',
+          source: { table: 'gastos' },
+          options: { rules: [{ column: 'valor', kind: 'year' }] },
+        }),
+      ).toContain('plain');
+      expect(
+        await refused({
+          type: 'table',
+          source: { table: 'gastos' },
+          options: { rules: [{ column: 'categoria', kind: 'plain' }] },
+        }),
+      ).toContain('not a number column');
+    });
+
+    it('refuses a sort in a form the table does not read, naming the form it reads (#720)', async () => {
+      const table = (sort: unknown) => ({
+        type: 'table',
+        source: { table: 'gastos' },
+        options: { sort },
+      });
+      const text = await refused(table('valor desc'));
+      expect(text).toContain('[{ "column": "valor", "direction": "desc" }]');
+      expect(text).toContain('"valor desc"');
+      expect(await refused(table({ column: 'valor', direction: 'desc' }))).toContain(
+        'options.sort, a list',
+      );
+      expect(await refused(table([{ column: 'valor', direction: 'down' }]))).toContain(
+        'asc or desc',
+      );
+      expect(await refused(table([{ column: 'valor' }]))).toContain('asc or desc');
+      expect(await refused(table([{ column: 'loja', direction: 'asc' }]))).toContain('"loja"');
+
+      const created = await call(dashboards(), {
+        method: 'POST',
+        body: {
+          name: 'Ordenada',
+          definition: { components: [table([{ column: 'valor', direction: 'desc' }])] },
+        },
+      });
+      expect(created.status).toBe(201);
+      const sorted = (await data('Ordenada', { periodo: null })).components[0];
+      const rows = (sorted?.['rows'] as Array<{ values: { valor: number } }>).map(
+        (row) => row.values.valor,
+      );
+      expect(rows).toEqual([2000, 120.5, 79.5, 30]);
     });
   });
 });

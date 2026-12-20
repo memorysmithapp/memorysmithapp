@@ -1464,7 +1464,12 @@ is accepted when tried again.
     { "id": "semanas", "type": "bar", "slot": "right", "title": "Por semana",
       "source": { "table": "gastos", "group": "data:week", "measures": ["sum(valor)"] } },
     { "id": "contas", "type": "kanban", "slot": "footer", "title": "Contas a pagar",
-      "source": { "table": "contas" }, "options": { "lane": "status", "card": "descricao" } }
+      "source": { "table": "contas" }, "options": { "lane": "status", "card": "descricao" } },
+    { "id": "maiores", "type": "table", "slot": "footer", "title": "Maiores gastos",
+      "source": { "table": "gastos" },
+      "options": { "columns": ["data", "categoria", "valor"], "pageSize": 5,
+        "sort": [{ "column": "valor", "direction": "desc" }],
+        "rules": [{ "column": "valor", "kind": "bar" }] } }
   ]
 }
 \`\`\`
@@ -1490,8 +1495,12 @@ is accepted when tried again.
   \`options.stacked\`, \`percent\`, \`horizontal\`. **line**, **area**: a measure
   over a period, \`options.smooth\`.
 - **table**: rows; \`options.columns\`, the names of the columns it shows,
-  \`names\`, the heading of each, \`sort\`, \`pageSize\`, and \`rules\` to
-  format a number column as a \`bar\`, a colour \`scale\` or \`icons\`.
+  \`names\`, the heading of each, \`sort\`, always a list,
+  \`[{ "column": "valor", "direction": "desc" }]\` (a text such as
+  \`"valor desc"\` is refused), \`pageSize\`, and \`rules\` to format a number
+  column: \`{ "column": "valor", "kind": "bar" }\`, a bar from zero, a colour
+  \`scale\` or \`icons\`, or \`{ "column": "safra", "kind": "plain" }\`, with no
+  digit grouping, for a year or a code: \`2023\`, not \`2.023\`.
 - **gantt**: \`options.title\`, \`start\`, \`end\`, and \`progress\` (0 to 100) and
   \`group\` when the table has them.
 - **kanban**: \`options.lane\`, the column whose values are the lanes — an

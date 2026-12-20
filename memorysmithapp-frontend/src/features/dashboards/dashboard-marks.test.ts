@@ -1,15 +1,22 @@
 // @vitest-environment happy-dom
 /**
  * What the components of a dashboard draw, as the example notebooks of the
- * staging cycle showed them wrong (#713, #714, #716, #717, #718): the bar of
- * a table's smallest value, the order of a Kanban's lanes, a heatmap with no
- * values and upside down, a line diving to zero where there is no data, a
- * combo's second axis unformatted, and a donut's labels cut and its decimals
- * in en-US.
+ * staging cycle showed them wrong (#713, #714, #716, #717, #718, #719): the
+ * bar of a table's smallest value, the order of a Kanban's lanes, a heatmap
+ * with no values and upside down, a line diving to zero where there is no
+ * data, a combo's second axis unformatted, a donut's labels cut and its
+ * decimals in en-US, and a year written 2.023.
  */
 
 import { describe, expect, it } from 'vitest';
-import { chartOption, heatmapOption, kanbanLanes, ruleStyle, type ChartInput } from './components';
+import {
+  cellText,
+  chartOption,
+  heatmapOption,
+  kanbanLanes,
+  ruleStyle,
+  type ChartInput,
+} from './components';
 
 const t = (key: string) => key;
 
@@ -31,6 +38,10 @@ describe("a table's bar rule (#713)", () => {
     expect(barLength(0, 0, 4)).toBe(0);
     expect(barLength(2, 2, 2)).toBe(100);
     expect(barLength(0, 0, 0)).toBe(0);
+  });
+
+  it('leaves a column written plain unstyled', () => {
+    expect(ruleStyle({ kind: 'plain' }, 2023, 2019, 2023)).toEqual({});
   });
 });
 
@@ -188,5 +199,20 @@ describe("a donut's labels (#718)", () => {
     }) as Pie;
     expect(option.legend).toBeUndefined();
     expect(option.series[0]?.label.formatter({ name: 'open' })).toBe('open: 16,7%');
+  });
+});
+
+describe('a number column of a table (#719)', () => {
+  const integer = { type: 'integer' };
+
+  it("is grouped in the reader's language", () => {
+    expect(cellText(integer, 2023, 'pt-BR', t)).toBe('2.023');
+    expect(cellText(integer, 2023, 'en-US', t)).toBe('2,023');
+  });
+
+  it('is written with no grouping when the component writes it plain, as a year', () => {
+    expect(cellText(integer, 2023, 'pt-BR', t, true)).toBe('2023');
+    expect(cellText(integer, 2023, 'en-US', t, true)).toBe('2023');
+    expect(cellText({ type: 'number' }, 12345.5, 'pt-BR', t, true)).toBe('12345,5');
   });
 });

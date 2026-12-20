@@ -928,6 +928,7 @@ export function ruleStyle(
       },
     };
   }
+  if (rule['kind'] !== 'scale' && rule['kind'] !== 'icons') return {};
   const share = max === min ? 1 : (value - min) / (max - min);
   if (rule['kind'] === 'scale') {
     return {
@@ -963,16 +964,22 @@ export function RowsTable({
     ? (options['rules'] as Array<Record<string, unknown>>)
     : [];
   const size = typeof options['pageSize'] === 'number' ? Math.min(100, options['pageSize']) : 10;
+  // A column written plain shows its numbers with no digit grouping, a year as 2023 (#719).
+  const plain = new Set(
+    rules.filter((rule) => rule['kind'] === 'plain').map((rule) => String(rule['column'])),
+  );
   const ranges = new Map(
-    rules.map((rule) => {
-      const values = rows
-        .map((row) => Number(row.values[String(rule['column'])]))
-        .filter(Number.isFinite);
-      return [
-        String(rule['column']),
-        { min: Math.min(...values), max: Math.max(...values), rule },
-      ] as const;
-    }),
+    rules
+      .filter((rule) => rule['kind'] !== 'plain')
+      .map((rule) => {
+        const values = rows
+          .map((row) => Number(row.values[String(rule['column'])]))
+          .filter(Number.isFinite);
+        return [
+          String(rule['column']),
+          { min: Math.min(...values), max: Math.max(...values), rule },
+        ] as const;
+      }),
   );
   const pages = Math.max(1, Math.ceil(total / size));
   if (total === 0) return <p className="dash-empty">{t('dashboards.noRows')}</p>;
@@ -1011,7 +1018,7 @@ export function RowsTable({
                     >
                       {styled.icon ? <span className="dash-rule-icon">{styled.icon} </span> : null}
                       <Led to={index === 0 ? noteOf?.(row.rowId) : undefined}>
-                        {cellText(column, value, locale, t)}
+                        {cellText(column, value, locale, t, plain.has(column.name))}
                       </Led>
                     </td>
                   );
@@ -1030,15 +1037,20 @@ function numeric(column: { type: string }): boolean {
   return column.type === 'number' || column.type === 'integer';
 }
 
-function cellText(
+/** A cell of a table component in the reader's language; `plain`, a number with no digit grouping (#719). */
+export function cellText(
   column: { type: string },
   value: unknown,
   locale: string,
   t: (key: string) => string,
+  plain = false,
 ): string {
   if (value === undefined || value === null) return '';
   if (numeric(column) && typeof value === 'number')
-    return new Intl.NumberFormat(locale, { maximumFractionDigits: 20 }).format(value);
+    return new Intl.NumberFormat(locale, {
+      maximumFractionDigits: 20,
+      useGrouping: !plain,
+    }).format(value);
   if (column.type === 'boolean') return value === true ? t('tables.true') : t('tables.false');
   if (column.type === 'date' && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return new Intl.DateTimeFormat(locale, { timeZone: 'UTC' }).format(

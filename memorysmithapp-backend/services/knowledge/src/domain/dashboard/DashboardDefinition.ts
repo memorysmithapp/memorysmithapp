@@ -213,6 +213,9 @@ const OPTION_NAMES: Readonly<Record<ComponentType, readonly string[]>> = {
 
 const FORMATS = ['number', 'currency', 'percent'];
 
+/** How a table component formats a number column (#719: `plain` writes it with no digit grouping, as a year). */
+const RULE_KINDS = ['bar', 'scale', 'icons', 'plain'];
+
 /** The most values a matrix or a heatmap lists in the order of its rows or columns, each of up to 500 characters. */
 const ORDER_VALUES = 500;
 
@@ -627,12 +630,36 @@ function readComponent(
       }
       kept = { ...options, names: headings };
     }
+    // A sort in a form the table does not read was kept and ignored, and the rows came in the order they were written (#720).
+    const sort = options['sort'];
+    if (sort !== undefined) {
+      const form = `${named} sorts its rows in options.sort, a list such as [{ "column": "valor", "direction": "desc" }], each direction asc or desc`;
+      if (!Array.isArray(sort)) return invalid(`${form}, and not ${JSON.stringify(sort)}`);
+      if (sort.length > 5) return invalid(`${named} sorts its rows by up to five columns`);
+      for (const order of sort) {
+        if (
+          !isRecord(order) ||
+          typeof order['column'] !== 'string' ||
+          (order['direction'] !== 'asc' && order['direction'] !== 'desc') ||
+          Object.keys(order).some((key) => key !== 'column' && key !== 'direction')
+        ) {
+          return invalid(`${form}, and not ${JSON.stringify(order)}`);
+        }
+        if (!table.columns.some((column) => sameColumnName(column.name, String(order['column'])))) {
+          return invalid(
+            `${named} sorts by "${String(order['column'])}", which "${table.name}" has no column called`,
+          );
+        }
+      }
+    }
     const rules = options['rules'];
     if (rules !== undefined) {
       if (!Array.isArray(rules)) return invalid(`${named} lists its rules of formatting`);
       for (const rule of rules) {
-        if (!isRecord(rule) || !['bar', 'scale', 'icons'].includes(String(rule['kind']))) {
-          return invalid(`${named} formats a column as a bar, a scale or icons`);
+        if (!isRecord(rule) || !RULE_KINDS.includes(String(rule['kind']))) {
+          return invalid(
+            `${named} formats a column as a bar, a scale, icons, or plain for a number written with no digit grouping, as a year`,
+          );
         }
         const column = table.columns.find((each) =>
           sameColumnName(each.name, String(rule['column'])),
