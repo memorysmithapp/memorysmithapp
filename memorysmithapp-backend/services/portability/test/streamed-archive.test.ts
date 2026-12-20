@@ -25,8 +25,13 @@ import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { ExportNotebook, type ExportSource } from '../src/application/ExportNotebook.js';
-import { ARCHIVE_PART_BYTES, S3ArchiveStore, S3UploadStore } from '../src/adapters/s3.js';
-import { createZip, zipStream } from '../src/adapters/zip.js';
+import {
+  ARCHIVE_PART_BYTES,
+  MAX_STAGED_ENTRY_BYTES,
+  S3ArchiveStore,
+  S3UploadStore,
+} from '../src/adapters/s3.js';
+import { MAX_TEXT_ENTRY_BYTES, createZip, readZip, zipStream } from '../src/adapters/zip.js';
 import { Instant } from '@memorysmithapp/kernel';
 import type { ExportInput } from '../src/domain/NotebookDocumentBuilder.js';
 
@@ -410,5 +415,126 @@ describe('an import of a 1.6 archive from the store', () => {
     if (!opened || opened === 'not-an-archive') throw new Error('the archive did not open');
     expect(opened.entries).toEqual(['notebook.json']);
     expect(JSON.parse(await opened.text('notebook.json'))).toEqual(document);
+  });
+});
+
+describe('an archive whose entries unpack past what they may', () => {
+  /** Fifty mebibytes of zeros, which deflate to about fifty kibibytes. */
+  const zeros = (): string => '\0'.repeat(50 * MiB);
+
+  /**
+   * The archive with the size its central directory and local header declare
+   * for `name` replaced: the directory is what the import trusts, and an
+   * archive may say anything in it.
+   */
+  function declaring(archive: Buffer, name: string, size: number): Buffer {
+    const patched = Buffer.from(archive);
+    for (let at = 0; at + 46 <= patched.length; at++) {
+      if (patched.readUInt32LE(at) !== 0x02014b50) continue;
+      const nameLength = patched.readUInt16LE(at + 28);
+      if (patched.subarray(at + 46, at + 46 + nameLength).toString('utf8') !== name) continue;
+      patched.writeUInt32LE(size, at + 24);
+      patched.writeUInt32LE(size, patched.readUInt32LE(at + 42) + 22);
+      return patched;
+    }
+    throw new Error(`no entry ${name}`);
+  }
+
+  async function opened(archive: Buffer, s3 = new FakeS3(true)) {
+    s3.objects.set('s/SUB/imports/B.notebook', { bytes: archive, versionId: 'v-upload' });
+    const found = await new S3UploadStore(s3.client, BUCKET).open('s/SUB/imports/B.notebook');
+    if (!found || found === 'not-an-archive') throw new Error('the archive did not open');
+    return found;
+  }
+
+  it('refuses a document that inflates past the size its directory declares, without inflating it', async () => {
+    const archive = declaring(
+      createZip([{ path: 'notebook.json', content: zeros() }], new Date()),
+      'notebook.json',
+      1024,
+    );
+    expect(archive.length).toBeLessThan(MiB);
+
+    const document = await opened(archive);
+    await expect(document.text('notebook.json')).rejects.toThrow(/past the size it declares/);
+    expect(() => readZip(archive)).toThrow(/past the size it declares/);
+  });
+
+  it('refuses a document that declares more than a text holds, before reading it', async () => {
+    const s3 = new FakeS3(true);
+    const archive = declaring(
+      createZip([{ path: 'notebook.json', content: '{}' }], new Date()),
+      'notebook.json',
+      MAX_TEXT_ENTRY_BYTES + 1,
+    );
+    const document = await opened(archive, s3);
+    const reads = s3.named('GetObjectCommand').length;
+
+    await expect(document.text('notebook.json')).rejects.toThrow(/larger than a text/);
+    expect(s3.named('GetObjectCommand')).toHaveLength(reads);
+  });
+
+  it('stops a file entry at the size its directory declares, and leaves nothing staged', async () => {
+    const s3 = new FakeS3(true);
+    const declared = 20 * MiB;
+    const archive = declaring(
+      createZip(
+        [
+          { path: 'notebook.json', content: '{}' },
+          { path: 'files/1/zeros.bin', content: zeros() },
+        ],
+        new Date(),
+      ),
+      'files/1/zeros.bin',
+      declared,
+    );
+    const entries = await opened(archive, s3);
+
+    expect(await entries.stage('files/1/zeros.bin', 's/SUB/uploads/B/entries/1')).toBeNull();
+    expect(s3.objects.has('s/SUB/uploads/B/entries/1')).toBe(false);
+    expect(s3.openMultiparts).toBe(0);
+    expect(s3.named('CompleteMultipartUploadCommand')).toEqual([]);
+    // What reached the stage is never more than what the entry declared.
+    const sent = s3.named('UploadPartCommand').reduce((total, part) => total + part.bodyBytes, 0);
+    expect(sent).toBeLessThanOrEqual(declared);
+  });
+
+  it('refuses a file entry that declares more than a plan can keep, before writing a byte', async () => {
+    const s3 = new FakeS3(true);
+    const archive = declaring(
+      createZip(
+        [
+          { path: 'notebook.json', content: '{}' },
+          { path: 'files/1/zeros.bin', content: '\0'.repeat(1024) },
+        ],
+        new Date(),
+      ),
+      'files/1/zeros.bin',
+      MAX_STAGED_ENTRY_BYTES + 1,
+    );
+    const entries = await opened(archive, s3);
+
+    expect(await entries.stage('files/1/zeros.bin', 's/SUB/uploads/B/entries/1')).toBeNull();
+    expect(s3.named('PutObjectCommand')).toEqual([]);
+    expect(s3.named('CreateMultipartUploadCommand')).toEqual([]);
+  });
+
+  it('still stages a deflated file entry whole when it is what it declares', async () => {
+    const s3 = new FakeS3(true);
+    const content = 'linha\n'.repeat(3 * 1024 * 1024);
+    const entries = await opened(
+      createZip(
+        [
+          { path: 'notebook.json', content: '{}' },
+          { path: 'files/1/linhas.txt', content },
+        ],
+        new Date(),
+      ),
+      s3,
+    );
+
+    const staged = await entries.stage('files/1/linhas.txt', 's/SUB/uploads/B/entries/1');
+    expect(staged?.size).toBe(content.length);
+    expect(s3.objects.get('s/SUB/uploads/B/entries/1')?.bytes.toString('utf8')).toBe(content);
   });
 });

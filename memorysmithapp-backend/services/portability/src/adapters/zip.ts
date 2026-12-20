@@ -26,6 +26,7 @@
  * archive under 4 GiB.
  */
 
+import { constants } from 'node:buffer';
 import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib';
 
 const LOCAL = 0x04034b50;
@@ -459,16 +460,55 @@ export async function dataStartOf(source: RangeSource, entry: ZipDirectoryEntry)
   return localDataStart(await source.read(entry.localOffset, 30), entry, source.size);
 }
 
-function decoded(data: Buffer, method: number): string {
-  if (method === STORED) return data.toString('utf8');
-  if (method === DEFLATED) return inflateRawSync(data).toString('utf8');
-  throw new Error(`unsupported compression method ${method}`);
+/**
+ * The most an entry read whole as text, the document, may hold, as it lies in
+ * the archive and once inflated: the longest string Node holds. An export
+ * builds its document as one such string, so no document it wrote is longer,
+ * and an entry that declares more is refused before a byte of it is read.
+ */
+export const MAX_TEXT_ENTRY_BYTES = constants.MAX_STRING_LENGTH;
+
+/**
+ * The bytes of a deflated entry, inflated up to the size its central directory
+ * declares and never past it: the directory is the authoritative index of the
+ * archive, and an entry that inflates to more than it says is not read on to
+ * find out how much more.
+ */
+export function inflateEntry(data: Buffer, declared: number): Buffer {
+  let inflated: Buffer;
+  try {
+    inflated = inflateRawSync(data, { maxOutputLength: Math.max(1, declared) });
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'ERR_BUFFER_TOO_LARGE') {
+      throw new Error('an entry inflates past the size it declares', { cause: error });
+    }
+    throw error;
+  }
+  if (inflated.length > declared) throw new Error('an entry inflates past the size it declares');
+  return inflated;
+}
+
+/** Whether an entry may be read whole as text, asked before any of it is read. */
+function readableAsText(entry: ZipDirectoryEntry): void {
+  if (
+    entry.compressedSize > MAX_TEXT_ENTRY_BYTES ||
+    entry.uncompressedSize > MAX_TEXT_ENTRY_BYTES
+  ) {
+    throw new Error('an entry larger than a text is read whole');
+  }
+}
+
+function decoded(data: Buffer, entry: ZipDirectoryEntry): string {
+  if (entry.method === STORED) return data.toString('utf8');
+  if (entry.method === DEFLATED) return inflateEntry(data, entry.uncompressedSize).toString('utf8');
+  throw new Error(`unsupported compression method ${entry.method}`);
 }
 
 /** One entry whole, as text: the document, which is the one entry read so. */
 export async function readText(source: RangeSource, entry: ZipDirectoryEntry): Promise<string> {
+  readableAsText(entry);
   const start = await dataStartOf(source, entry);
-  return decoded(await source.read(start, entry.compressedSize), entry.method);
+  return decoded(await source.read(start, entry.compressedSize), entry);
 }
 
 /**
@@ -491,15 +531,13 @@ export function readZip(archive: Buffer): Record<string, string> {
     archive.subarray(directory.start, directory.start + directory.size),
     directory.count,
   )) {
+    readableAsText(entry);
     const start = localDataStart(
       archive.subarray(entry.localOffset, entry.localOffset + 30),
       entry,
       archive.length,
     );
-    entries[entry.name] = decoded(
-      archive.subarray(start, start + entry.compressedSize),
-      entry.method,
-    );
+    entries[entry.name] = decoded(archive.subarray(start, start + entry.compressedSize), entry);
   }
   return entries;
 }

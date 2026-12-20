@@ -62,6 +62,34 @@ export const COPY_PART_BYTES = 1024 * 1024 * 1024;
 const COPY_OBJECT_MAX_BYTES = 5 * 1024 * 1024 * 1024;
 
 /**
+ * The most a deflated file entry of an import is inflated to: the largest
+ * storage quota a plan has, 2 GiB (RN-SUB-019). A file is refused only for the
+ * room the plan has left (RN-PRT-027), and no plan has room past its quota, so
+ * no file an import may keep is larger. The quota itself is asked when the
+ * staged file is kept; this bounds what is written to the stage before it.
+ */
+export const MAX_STAGED_ENTRY_BYTES = 2 * 1024 * 1024 * 1024;
+
+/** An entry that inflates past what it may: the archive cannot be read, and is refused as such. */
+class EntryTooLarge extends Error {}
+
+/**
+ * The chunks of an inflating entry, passed on as they come and counted: past
+ * `ceiling` bytes it stops, and the inflate and what feeds it stop with it.
+ */
+async function* atMost(
+  chunks: AsyncIterable<Uint8Array>,
+  ceiling: number,
+): AsyncGenerator<Uint8Array> {
+  let total = 0;
+  for await (const chunk of chunks) {
+    total += chunk.byteLength;
+    if (total > ceiling) throw new EntryTooLarge('an entry inflates past the size it declares');
+    yield chunk;
+  }
+}
+
+/**
  * Writes an object from a stream of chunks, in parts of at least
  * `ARCHIVE_PART_BYTES` (RN-PRT-093): nothing longer than one part is held. An
  * object smaller than one part is one `PutObject`. A write that fails midway
@@ -445,7 +473,10 @@ export class S3UploadStore implements UploadStore {
         if (entry.method === DEFLATED) {
           // Not what an export writes, and what a person who zipped the
           // archive again may have: inflated as it is read, written in parts.
+          // Never past the size its central directory declares, nor past the
+          // largest file a plan can keep, refused before a byte is written.
           if (entry.compressedSize === 0) return null;
+          if (entry.uncompressedSize > MAX_STAGED_ENTRY_BYTES) return null;
           const found = await this.s3.send(
             new GetObjectCommand({
               Bucket: this.bucket,
@@ -456,14 +487,23 @@ export class S3UploadStore implements UploadStore {
           );
           const body = found.Body as Readable | undefined;
           if (!body) return null;
-          const written = await writeInParts(
-            this.s3,
-            this.bucket,
-            target,
-            body.pipe(createInflateRaw()),
-            options,
-          );
-          return stagedAt(target, written.versionId ?? undefined, written.bytes);
+          const inflating = body.pipe(createInflateRaw());
+          try {
+            const written = await writeInParts(
+              this.s3,
+              this.bucket,
+              target,
+              atMost(inflating, entry.uncompressedSize),
+              options,
+            );
+            return stagedAt(target, written.versionId ?? undefined, written.bytes);
+          } catch (error) {
+            if (error instanceof EntryTooLarge) return null;
+            throw error;
+          } finally {
+            inflating.destroy();
+            body.destroy();
+          }
         }
         return null;
       },

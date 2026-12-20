@@ -5,7 +5,6 @@
  * which is what a script does with the signed address in production.
  */
 
-import { inflateRawSync } from 'node:zlib';
 import type { StagedEntry, UploadedArchive } from '../application/ImportNotebook.js';
 import type { PrintJob, PrintQueue, PrintState, PrintStore } from '../application/Prints.js';
 import type { PartStore } from '../application/Uploads.js';
@@ -14,6 +13,7 @@ import {
   STORED,
   bufferSource,
   dataStartOf,
+  inflateEntry,
   readDirectory,
   readText,
   type ZipDirectoryEntry,
@@ -140,8 +140,17 @@ export async function archiveInMemory(
       if (!entry) return null;
       const start = await dataStartOf(source, entry);
       const data = await source.read(start, entry.compressedSize);
-      const bytes =
-        entry.method === STORED ? data : entry.method === DEFLATED ? inflateRawSync(data) : null;
+      let bytes: Buffer | null;
+      try {
+        bytes =
+          entry.method === STORED
+            ? data
+            : entry.method === DEFLATED
+              ? inflateEntry(data, entry.uncompressedSize)
+              : null;
+      } catch {
+        return null;
+      }
       if (!bytes) return null;
       return { key, versionId: keep(key, new Uint8Array(bytes)), size: bytes.length };
     },
