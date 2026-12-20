@@ -308,8 +308,10 @@ export function chartOption(input: ChartInput): Record<string, unknown> {
           label: {
             show: options['labels'] !== false,
             color: text,
-            // With no legend the label carries the name, broken onto lines rather than cut.
-            overflow: 'break',
+            // With no legend the label carries the name, broken onto lines rather
+            // than cut; a share alone is never broken, which in a narrow card split
+            // "16,7%" at its comma into two lines drawn over each other (#718).
+            overflow: legend ? 'none' : 'break',
             formatter: (mark: { name: string }) =>
               legend ? (shares.get(mark.name) ?? '') : named(mark.name),
           },
