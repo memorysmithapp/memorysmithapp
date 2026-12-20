@@ -964,6 +964,73 @@ describe('Portability answers over the API', () => {
     expect(new Set(edits.map((line) => line.id)).size).toBe(2);
   });
 
+  it('brings back no entry of the history that names a notebook other than its own', async () => {
+    const { notebookId, notes } = await seed();
+    const elsewhere = (await (
+      await call(`/knowledge/notebooks/${notebookId}/folders`, {
+        method: 'POST',
+        body: { name: 'Achados', description: 'Um achado por nota.' },
+      })
+    ).json()) as { folderId: string };
+    expect(
+      (
+        await call(`/knowledge/notebooks/${notebookId}/notes/${notes['achado']}/move`, {
+          method: 'POST',
+          body: { toFolderId: elsewhere.folderId },
+        })
+      ).status,
+    ).toBe(200);
+    const other = (await (
+      await call('/knowledge/notebooks', {
+        method: 'POST',
+        body: { name: 'Outro', description: 'Outro caderno' },
+      })
+    ).json()) as { notebookId: string };
+    await drainEvents();
+    const activityOf = async (id: string) =>
+      (
+        (await (await call(`/audit/notebooks/${id}/activity`)).json()) as {
+          entries: Array<{ type: string; subjectId: string }>;
+        }
+      ).entries;
+    const before = await activityOf(other.notebookId);
+
+    await call(`/portability/notebooks/${notebookId}/export`, { method: 'POST' });
+    const files = readZip(harness.archives.get([...harness.archives.keys()][0] ?? '') as Buffer);
+    const document = JSON.parse(files['notebook.json'] ?? '{}') as {
+      history: {
+        entries: Array<{ type: string; subject: string; payload: Record<string, unknown> }>;
+      };
+    };
+    const claims = document.history.entries.find((entry) => entry.type === 'NoteCreated');
+    const moves = document.history.entries.find((entry) => entry.type === 'NoteMoved');
+    expect(claims && moves).toBeTruthy();
+    // One entry names the other notebook as its own, one as where its note went.
+    claims!.payload = { ...claims!.payload, notebookId: other.notebookId };
+    moves!.payload = { ...moves!.payload, toNotebookId: other.notebookId };
+    files['notebook.json'] = JSON.stringify(document);
+
+    const prepared = (await (await call('/portability/imports', { method: 'POST' })).json()) as {
+      uploadKey: string;
+    };
+    harness.uploads.set(
+      prepared.uploadKey,
+      createZip(
+        Object.entries(files).map(([path, content]) => ({ path, content })),
+        new Date(),
+      ),
+    );
+    const job = await imported_(prepared.uploadKey, 'Normas (de volta)');
+    expect([job.status, job.failure]).toEqual(['ready', null]);
+
+    expect(await activityOf(other.notebookId)).toEqual(before);
+    // The rest of the history came back, into the notebook the import created.
+    const brought = (await activityOf(job.notebookId)).map((entry) => entry.type);
+    expect(brought).toContain('FolderAdded');
+    expect(brought.filter((type) => type === 'NoteCreated')).toHaveLength(1);
+    expect(brought).not.toContain('NoteMoved');
+  });
+
   /**
    * An export writes PART of a notebook, by the same shape a selection takes on
    * the way in (RN-PRT-017, RN-PRT-024). This is the design of a notebook and

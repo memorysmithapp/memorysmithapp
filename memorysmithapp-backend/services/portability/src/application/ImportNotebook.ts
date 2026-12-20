@@ -1031,6 +1031,11 @@ export class ImportNotebook {
    *     body did not travel keeps saying who wrote and when, and points at
    *     nothing — the archive of a purged notebook may well carry entries whose
    *     bytes were already gone.
+   *
+   * Every notebook an entry names becomes the notebook this import created,
+   * and an entry that names any other is left out: the trail files an entry
+   * under the notebook it names, and an archive may name any notebook of this
+   * subscription. Nothing already in the trail is touched (INV-06).
    */
   private async replay(
     history: DocumentHistory,
@@ -1052,12 +1057,17 @@ export class ImportNotebook {
      * document carries no identifier of its own — nothing derived is stored
      * (RN-PRT-010) — so it is read from the entries that are about it.
      */
-    const oldNotebookId = history.entries.find((entry) => entry.subject === 'NOTEBOOK')?.subjectId;
+    const oldNotebookId =
+      history.entries.find((entry) => entry.subject === 'NOTEBOOK')?.subjectId ??
+      history.entries
+        .map((entry) => entry.payload['notebookId'])
+        .find((value): value is string => typeof value === 'string');
     const address = new Map(minted);
     if (oldNotebookId) address.set(oldNotebookId, notebookId);
 
     const reproduced = [];
     for (const entry of history.entries) {
+      if (!namesOnly(entry, oldNotebookId)) continue;
       const subjectId = address.get(entry.subjectId);
       // Something the selection left out, or an entry about something this
       // document does not carry at all.
@@ -1086,6 +1096,26 @@ export class ImportNotebook {
     if (reproduced.length > 0) await this.trail?.append(reproduced);
     return ok(undefined);
   }
+}
+
+/**
+ * Whether every notebook an entry names is the archive's own: its subject, when
+ * it is about a notebook, and every field of its payload that holds one
+ * (`notebookId`, and `fromNotebookId` and `toNotebookId` of a move), which is
+ * where the trail reads the notebook it files an entry under.
+ */
+function namesOnly(
+  entry: { subject: string; subjectId: string; payload: Record<string, unknown> },
+  own: string | undefined,
+): boolean {
+  if (entry.subject === 'NOTEBOOK' && entry.subjectId !== own) return false;
+  return Object.entries(entry.payload).every(
+    ([key, value]) =>
+      !(key === 'notebookId' || key.endsWith('NotebookId')) ||
+      value === null ||
+      value === undefined ||
+      value === own,
+  );
 }
 
 /**
