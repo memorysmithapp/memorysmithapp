@@ -1,7 +1,7 @@
 /**
- * AWS WAF in front of the site, the core's API and the connector, as a choice
- * of the delivery (#709, ADR-040). Off, nothing of it exists and nothing costs
- * more; on, each of the three has a distribution with a web ACL of its own, at
+ * AWS WAF in front of the core's API and the connector, as a choice of the
+ * delivery (#709, ADR-040). Off, nothing of it exists and nothing costs more;
+ * on, each of the two has a distribution with a web ACL of its own, at
  * most five rules that read no body, the API and the connector answer on their
  * distributions, and their functions are told the edge secret.
  */
@@ -30,7 +30,6 @@ function delivered(
   const environment = { ...environmentOf(app.node), ...overrides };
   const hosting = new FrontendHostingStack(app, 'Frontend', {
     env: { account: environment.account, region: environment.region },
-    environment,
     hostedZone: stacks.network.hostedZone,
     certificate: stacks.network.siteCertificate,
     domainName: stacks.network.siteDomainName,
@@ -84,8 +83,8 @@ describe('a delivery that leaves the WAF out', () => {
 describe('a delivery that puts the WAF in front, on the Free plan', () => {
   const { api, agent, site } = delivered(ON);
 
-  it('gives the site, the API and the connector each a web ACL of CloudFront and a plan', () => {
-    for (const template of [api, agent, site]) {
+  it('gives the API and the connector each a web ACL of CloudFront and a plan', () => {
+    for (const template of [api, agent]) {
       template.resourceCountIs('AWS::WAFv2::WebACL', 1);
       template.hasResourceProperties('AWS::WAFv2::WebACL', { Scope: 'CLOUDFRONT' });
       template.resourceCountIs('AWS::PricingPlanManager::Subscription', 1);
@@ -95,8 +94,13 @@ describe('a delivery that puts the WAF in front, on the Free plan', () => {
         ResourceArns: [Match.anyValue(), { 'Fn::GetAtt': [Match.anyValue(), 'Arn'] }],
       });
     }
+  });
+
+  it('leaves the interface as it was: static and cached, and refused by the Free plan', () => {
+    site.resourceCountIs('AWS::WAFv2::WebACL', 0);
+    site.resourceCountIs('AWS::PricingPlanManager::Subscription', 0);
     site.hasResourceProperties('AWS::CloudFront::Distribution', {
-      DistributionConfig: Match.objectLike({ WebACLId: Match.anyValue() }),
+      DistributionConfig: Match.objectLike({ WebACLId: Match.absent() }),
     });
   });
 
@@ -104,7 +108,7 @@ describe('a delivery that puts the WAF in front, on the Free plan', () => {
     // WAF refuses a description outside this pattern, parentheses included,
     // and the stack rolls back: the first delivery of #709 did.
     const accepted = /^[\w+=:#@/\-,.][\w+=:#@/\-,.\s]+[\w+=:#@/\-,.]$/;
-    for (const template of [api, agent, site]) {
+    for (const template of [api, agent]) {
       const acl = Object.values(template.findResources('AWS::WAFv2::WebACL'))[0];
       expect(String(acl?.Properties?.Description)).toMatch(accepted);
       expect(String(acl?.Properties?.Name)).toMatch(/^[\w-]{1,128}$/);
@@ -112,7 +116,7 @@ describe('a delivery that puts the WAF in front, on the Free plan', () => {
   });
 
   it('holds at most five rules, no rule group of its own, and counts what reads a body', () => {
-    for (const template of [api, agent, site]) {
+    for (const template of [api, agent]) {
       const acl = Object.values(template.findResources('AWS::WAFv2::WebACL'))[0];
       const rules = acl?.Properties?.Rules as Array<Record<string, any>>;
       expect(rules.length).toBeLessThanOrEqual(5);
@@ -224,7 +228,8 @@ describe('a delivery that puts the WAF in front at the prices of AWS WAF', () =>
   const { api, agent, site } = delivered({ waf: 'true', wafRateLimit: '8000' });
 
   it('subscribes no plan, and refuses past the limit with 429', () => {
-    for (const template of [api, agent, site]) {
+    site.resourceCountIs('AWS::WAFv2::WebACL', 0);
+    for (const template of [api, agent]) {
       template.resourceCountIs('AWS::PricingPlanManager::Subscription', 0);
       template.hasResourceProperties('AWS::WAFv2::WebACL', {
         Rules: Match.arrayWith([

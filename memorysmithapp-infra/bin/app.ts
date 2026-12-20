@@ -133,7 +133,6 @@ const agent = new AgentStack(app, id('Agent'), {
 
 const hosting = new FrontendHostingStack(app, id('Frontend'), {
   env,
-  environment,
   ...reference,
   ...zoned,
   ...(network.siteCertificate ? { certificate: network.siteCertificate } : {}),
