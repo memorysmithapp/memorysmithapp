@@ -175,7 +175,7 @@ async function settledFree(
   const settled = await new SettleFreeSeat(
     new DynamoFreeSubscription(db, tableName, NULL_OUTBOX_SINK),
     new DynamoUserLinkRepository(db, tableName),
-    noticesOf(process.env, async (email) => (directory ? directory.localeOf(email) : null)),
+    noticesOf(process.env, async () => (directory ? directory.platformAdministrators() : [])),
   ).execute({ user: user.value, links });
   return settled.map((link) => ({ ...link }));
 }

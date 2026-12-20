@@ -15,6 +15,7 @@ import {
   AdminUpdateUserAttributesCommand,
   AdminUserGlobalSignOutCommand,
   CognitoIdentityProviderClient,
+  ListUsersInGroupCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { DomainError, err, ok, UserId, type Result } from '@memorysmithapp/kernel';
 import type {
@@ -23,6 +24,9 @@ import type {
   RenewedSession,
 } from '../../../domain/ports/index.js';
 import type { AccountLocale, Email, PersonName } from '../../../domain/values.js';
+
+/** The group of the platform administrators (INV-12). */
+const PLATFORM_ADMIN_GROUP = 'platform-admin';
 
 /** Past the second a global sign-out revokes up to, with room for clock skew. */
 const SAME_SECOND_MS = 1_100;
@@ -79,6 +83,33 @@ export class CognitoAccountDirectory implements AccountDirectory, AccountLookup 
       if ((error as { name?: string })?.name === 'UserNotFoundException') return null;
       throw error;
     }
+  }
+
+  /**
+   * The platform administrators, the accounts of the group `platform-admin`
+   * that can sign in, with the language of each: whom the notices of the
+   * open edition go to (#705), with no address declared anywhere.
+   */
+  async platformAdministrators(): Promise<{ email: string; locale: string | null }[]> {
+    const found: { email: string; locale: string | null }[] = [];
+    let token: string | undefined;
+    do {
+      const page = await this.cognito.send(
+        new ListUsersInGroupCommand({
+          UserPoolId: this.userPoolId,
+          GroupName: PLATFORM_ADMIN_GROUP,
+          ...(token ? { NextToken: token } : {}),
+        }),
+      );
+      for (const user of page.Users ?? []) {
+        if (user.Enabled === false) continue;
+        const value = (name: string) => user.Attributes?.find((a) => a.Name === name)?.Value;
+        const email = value('email');
+        if (email) found.push({ email, locale: value('locale') ?? null });
+      }
+      token = page.NextToken;
+    } while (token);
+    return found;
   }
 
   /**

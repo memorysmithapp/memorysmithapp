@@ -241,39 +241,6 @@ export interface EnvironmentConfig {
   readonly socialProviders?: SocialProviders;
   /** The organization's relay, when the installation sends through it instead of SES (#396). */
   readonly relay?: RelayConfig;
-  /**
-   * The address of the platform administrator of an open installation (#705),
-   * told by e-mail of a request for a subscription and of a full free
-   * subscription, and without which the product sends no message of its own.
-   * `deliver` takes it from `PLATFORM_ADMIN_EMAIL`, never from cdk.json.
-   */
-  readonly platformAdminEmail?: string;
-}
-
-/**
- * The address of the platform administrator, given as `-c platformAdminEmail=`
- * or, for an installation, `PLATFORM_ADMIN_EMAIL`; only the open edition sends
- * anything to it (#705).
- */
-export function platformAdminEmailOf(
-  node: ContextReader,
-  fallback: string,
-  open: boolean,
-  where: string,
-): string | null {
-  const address = String(node.tryGetContext('platformAdminEmail') ?? fallback).trim();
-  if (address === '') return null;
-  if (!open) {
-    throw new Error(
-      `${where} names a platform administrator to notify, and is not of the open edition: only the open edition sends a message of its own.`,
-    );
-  }
-  if (!ADDRESS.test(address)) {
-    throw new Error(
-      `${where} names "${address}" as its platform administrator, which is not an e-mail address.`,
-    );
-  }
-  return address;
 }
 
 /** A cost budget of an account: its limit in US$ a month, and who its alerts write to. */
@@ -692,12 +659,6 @@ export function installationEnvironmentOf(
   const identityProvider = identityProviderOf(node, value);
   const socialProviders = socialProvidersOfInstallation(node, value, identityProvider);
   const relay = relayOf(value);
-  const platformAdminEmail = platformAdminEmailOf(
-    node,
-    value('PLATFORM_ADMIN_EMAIL'),
-    socialProviders !== null && socialProviders !== undefined,
-    `The installation ${installation}`,
-  );
 
   return {
     name,
@@ -723,7 +684,6 @@ export function installationEnvironmentOf(
     ...(identityProvider ? { identityProvider } : {}),
     ...(socialProviders ? { socialProviders } : {}),
     ...(relay ? { relay } : {}),
-    ...(platformAdminEmail ? { platformAdminEmail } : {}),
   };
 }
 

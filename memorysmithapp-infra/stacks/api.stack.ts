@@ -238,6 +238,9 @@ export class ApiStack extends Stack {
       'cognito-idp:AdminUserGlobalSignOut',
     );
     props.notices?.grant(api.function);
+    // Whom the notices of the open edition go to: the platform administrators
+    // of the pool (#705).
+    if (props.notices) props.userPool.grant(api.function, 'cognito-idp:ListUsersInGroup');
     props.data.accessTable.table.grantReadWriteData(api.function);
     props.data.knowledgeTable.table.grantReadWriteData(api.function);
     props.data.discoveryTable.table.grantReadWriteData(api.function);

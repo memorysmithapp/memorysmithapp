@@ -386,7 +386,9 @@ function notebookIdOf(raw: string): NotebookId | null {
  */
 const edition = editionOf(process.env);
 const notices =
-  edition === 'open' ? noticesOf(process.env, (email) => accountDirectory.localeOf(email)) : null;
+  edition === 'open'
+    ? noticesOf(process.env, () => accountDirectory.platformAdministrators())
+    : null;
 const freeStore = new DynamoFreeSubscription(infra.db, infra.accessTable, NULL_OUTBOX_SINK);
 
 /** The Access use cases, each built from the subscription of this request. */

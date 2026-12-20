@@ -6,13 +6,14 @@
  * They leave through the mail the installation already has (ADR-027): SES
  * from the domain of the environment, or the organization's relay, through
  * the function of the pool that speaks to it, since only that function
- * reaches the relay. An installation that declares no address of its
- * platform administrator sends none of them.
+ * reaches the relay. The notices go to every account of the group of the
+ * platform administrators of the pool, each in its own language: the pool
+ * already says who they are, so no installation declares an address.
  */
 
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { SendEmailCommand, SESv2Client } from '@aws-sdk/client-sesv2';
-import { AccountLocale, Email, type AccountLocaleName } from '../../../domain/values.js';
+import { AccountLocale, type AccountLocaleName } from '../../../domain/values.js';
 import type { PlatformNotices } from '../../../domain/ports/index.js';
 import { brandedHtml } from '../../inbound/pool-messages.js';
 
@@ -73,11 +74,16 @@ export class RelayNoticeTransport implements NoticeTransport {
   }
 }
 
+/** A platform administrator a notice goes to, as the pool keeps the account. */
+export interface NoticeRecipient {
+  readonly email: string;
+  /** The language recorded on the account, or null when it has none. */
+  readonly locale: string | null;
+}
+
 export interface NoticeSetting {
-  /** The address of the platform administrator. */
-  readonly administrator: string;
-  /** The language of the platform administrator's messages, read from their account. */
-  readonly administratorLocale: () => Promise<AccountLocaleName>;
+  /** The platform administrators, read from the pool when a notice leaves. */
+  readonly administrators: () => Promise<readonly NoticeRecipient[]>;
   readonly environment: string;
   /** The site of the environment, e.g. https://memorysmith.app */
   readonly site: string;
@@ -169,13 +175,20 @@ export class MailedPlatformNotices implements PlatformNotices {
   }
 
   async subscriptionRequested(input: { readonly email: string }): Promise<void> {
-    const locale = await this.setting.administratorLocale();
-    await this.send(this.setting.administrator, locale, requestWords(locale, input.email), false);
+    await this.toAdministrators((locale) => requestWords(locale, input.email));
   }
 
   async freePlacesTaken(input: { readonly waiting: number }): Promise<void> {
-    const locale = await this.setting.administratorLocale();
-    await this.send(this.setting.administrator, locale, ceilingWords(locale, input.waiting), false);
+    await this.toAdministrators((locale) => ceilingWords(locale, input.waiting));
+  }
+
+  /** One message to each administrator, in the language of their account. */
+  private async toAdministrators(words: (locale: AccountLocaleName) => Words): Promise<void> {
+    for (const recipient of await this.setting.administrators()) {
+      const parsed = AccountLocale.create(recipient.locale ?? '');
+      const locale = (parsed.ok ? parsed.value : AccountLocale.DEFAULT).name;
+      await this.send(recipient.email, locale, words(locale), false);
+    }
   }
 
   private async send(
@@ -212,15 +225,13 @@ export function editionOf(env: Variables): 'open' | 'enterprise' {
 }
 
 /**
- * The messages of the product itself, or null when the installation declares
- * no address of its platform administrator, or no way for a message to leave.
+ * The messages of the product itself, or null when the installation has no
+ * way for a message to leave.
  */
 export function noticesOf(
   env: Variables,
-  localeOf: (account: Email) => Promise<string | null>,
+  administrators: () => Promise<readonly NoticeRecipient[]>,
 ): PlatformNotices | null {
-  const administrator = env['PLATFORM_ADMIN_EMAIL']?.trim();
-  if (!administrator) return null;
   const relay = env['NOTICE_RELAY_FUNCTION']?.trim();
   const sender = env['SENDER_ADDRESS']?.trim();
   const transport = relay
@@ -230,13 +241,7 @@ export function noticesOf(
       : null;
   if (!transport) return null;
   return new MailedPlatformNotices(transport, {
-    administrator,
-    administratorLocale: async () => {
-      const email = Email.create(administrator);
-      const found = email.ok ? await localeOf(email.value).catch(() => null) : null;
-      const locale = AccountLocale.create(found ?? '');
-      return (locale.ok ? locale.value : AccountLocale.DEFAULT).name;
-    },
+    administrators,
     environment: env['APP_ENVIRONMENT'] ?? 'production',
     site: env['SITE_ORIGIN'] ?? 'https://memorysmith.app',
   });

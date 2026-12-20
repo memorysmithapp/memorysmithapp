@@ -824,12 +824,13 @@ export class IdentityStack extends Stack {
         preTokenGeneration.addEnvironment(name, value);
       }
       this.notices.grant(preTokenGeneration);
-      // The language of the platform administrator's notices is the one of
-      // their account; a policy of its own, since the pool names the function.
+      // The notices go to the accounts of the group of the platform
+      // administrators, each in its language; a policy of its own, since the
+      // pool names the function.
       const policy = new iam.Policy(this, 'PreTokenGenerationPool', {
         statements: [
           new iam.PolicyStatement({
-            actions: ['cognito-idp:AdminGetUser'],
+            actions: ['cognito-idp:ListUsersInGroup'],
             resources: [this.userPool.userPoolArn],
           }),
         ],
@@ -846,12 +847,8 @@ export class IdentityStack extends Stack {
    * function, which alone reaches the organization's relay (ADR-027).
    */
   private noticesOf(props: IdentityStackProps, relay: IFunction | null): NoticeWiring | null {
-    const administrator = props.environment.platformAdminEmail;
-    if (!props.environment.socialProviders || !administrator) return null;
-    const common = {
-      PLATFORM_ADMIN_EMAIL: administrator,
-      SITE_ORIGIN: `https://${props.siteDomainName}`,
-    };
+    if (!props.environment.socialProviders) return null;
+    const common = { SITE_ORIGIN: `https://${props.siteDomainName}` };
     if (relay) {
       return {
         environment: { ...common, NOTICE_RELAY_FUNCTION: relay.functionName },

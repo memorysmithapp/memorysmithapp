@@ -110,7 +110,6 @@ jobs:
           # Who the alarms and the budget of staging's account notify: with no
           # address, staging holds no budget (#682).
           ALARM_EMAIL: ${{ vars.ALARM_EMAIL }}
-          PLATFORM_ADMIN_EMAIL: ${{ vars.PLATFORM_ADMIN_EMAIL }}
           BUDGET: ${{ vars.BUDGET }}
           INSTALLATION: ${{ vars.INSTALLATION }}
           AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
