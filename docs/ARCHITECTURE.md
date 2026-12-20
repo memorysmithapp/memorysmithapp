@@ -136,7 +136,7 @@ The backend never interprets what a note means: frontmatter and convention belon
 - **`parameterReferences`** in the kernel, which reads the parameter references of a model (§7.14) and where each stands, and never what a parameter is; Discovery asks it which wikilinks name no note yet and which attributes are not given, and the creation of a notebook from a model asks it where each value goes. It reads code where `codeRanges`, also in the kernel, says code is, the one function `LinkExtractor` uses too;
 - **the notices of the connector**, which hand an agent the renderer's own `diagnose` of what it wrote, given the notebook's tables and dashboards, and decide nothing (`services/agent/src/mcp/notices.ts`, RN-AGT-052).
 
-The extractors and the reader of parameters pass the conformance suite of the published specification on every build (`services/discovery/test/notation-conformance.test.ts`).
+The extractors and the reader of parameters pass the conformance suite of the published specification on every build (`services/discovery/test/notation-conformance.test.ts`). Each reads a note in one pass, whatever it holds: the forms of `LinkExtractor` are scanners (`LinkForms.ts`), and so are the code spans of `codeRanges` and the ranges `parameterReferences` leaves out, built on the finders of `packages/kernel/src/text-scan.ts`; each scanner is held, match for match, to the regular expression it replaced, kept beside its tests as the oracle (`test/regex-link-extractor.ts`, `test/regex-readers.ts`).
 
 ### INV-06 The audit trail is append-only
 

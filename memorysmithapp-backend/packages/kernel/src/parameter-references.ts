@@ -20,6 +20,7 @@
 
 import { frontmatterBlock } from './frontmatter.js';
 import { codeRanges } from './markdown-code.js';
+import { isLineTerminatorCode, isSpaceCode, stopFinder } from './text-scan.js';
 
 /** A name: a letter or `_`, then letters, combining marks, digits, `_` and `-`. */
 const NAME = /^[\p{L}_][\p{L}\p{M}\p{N}_-]*$/u;
@@ -124,7 +125,7 @@ function frontmatterReferences(block: string, offset: number): ParameterReferenc
       const written = value[2] ?? '';
       const items = written.startsWith('[') && written.endsWith(']') ? listItems(written) : null;
       for (const [start, text] of items ?? [[0, written] as const]) {
-        found.push(...valueReferences(text, valueStart + start));
+        for (const reference of valueReferences(text, valueStart + start)) found.push(reference);
       }
     }
     at += line.length + 1;
@@ -165,11 +166,11 @@ function valueReferences(written: string, offset: number): ParameterReference[] 
 
 /** The references of the body, outside every range where text is not read. */
 function bodyReferences(body: string, offset: number): ParameterReference[] {
-  const closed = [...codeRanges(body), ...indentedCodeRanges(body), ...notTextRanges(body)].sort(
-    (a, b) => a[0] - b[0],
-  );
-  const inside = (index: number): boolean =>
-    closed.some(([start, end]) => index >= start && index < end);
+  const inside = coveredBy([
+    ...codeRanges(body),
+    ...indentedCodeRanges(body),
+    ...notTextRanges(body),
+  ]);
   const targets = wikilinkTargets(body);
   return textReferences(body)
     .filter((reference) => !inside(reference.start) && !inside(reference.end - 1))
@@ -177,10 +178,59 @@ function bodyReferences(body: string, offset: number): ParameterReference[] {
       ...reference,
       start: reference.start + offset,
       end: reference.end + offset,
-      place: targets.some(([start, end]) => reference.start >= start && reference.end <= end)
+      place: withinTarget(targets, reference.start, reference.end)
         ? ('wikilink-target' as const)
         : ('text' as const),
     }));
+}
+
+/**
+ * Whether an index falls inside any of the half-open ranges, asked of the
+ * ranges joined and in order, so each question is a search and not a pass
+ * over every range.
+ */
+function coveredBy(ranges: Array<[number, number]>): (index: number) => boolean {
+  const joined: Array<[number, number]> = [];
+  for (const [start, end] of [...ranges].sort((a, b) => a[0] - b[0])) {
+    if (end <= start) continue;
+    const last = joined[joined.length - 1];
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else joined.push([start, end]);
+  }
+  return (index) => {
+    let low = 0;
+    let high = joined.length - 1;
+    while (low <= high) {
+      const middle = (low + high) >> 1;
+      const [start, end] = joined[middle] ?? [0, 0];
+      if (index < start) high = middle - 1;
+      else if (index >= end) low = middle + 1;
+      else return true;
+    }
+    return false;
+  };
+}
+
+/**
+ * Whether `[start, end)` lies inside one target. The targets are apart and in
+ * the order they are written, so the one that can hold it is the last that
+ * starts at or before it.
+ */
+function withinTarget(targets: Array<[number, number]>, start: number, end: number): boolean {
+  let low = 0;
+  let high = targets.length - 1;
+  let candidate = -1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    if ((targets[middle]?.[0] ?? Infinity) <= start) {
+      candidate = middle;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  const target = targets[candidate];
+  return target !== undefined && end <= target[1];
 }
 
 /**
@@ -219,23 +269,25 @@ function indentedCodeRanges(body: string): Array<[number, number]> {
  */
 function notTextRanges(body: string): Array<[number, number]> {
   const ranges: Array<[number, number]> = [];
-  const add = (pattern: RegExp, group = 0): void => {
+  const add = (pattern: RegExp): void => {
     for (const match of body.matchAll(pattern)) {
       const index = match.index ?? 0;
-      const text = match[group] ?? '';
-      const start = group === 0 ? index : index + match[0].indexOf(text);
-      ranges.push([start, start + text.length]);
+      ranges.push([index, index + match[0].length]);
     }
   };
+  // One by one: a body may hold more ranges than a call takes arguments.
+  const addAll = (found: Array<[number, number]>): void => {
+    for (const range of found) ranges.push(range);
+  };
   // A block of mathematics, between lines of `$$`, and inline mathematics.
-  add(/^[ \t]*\$\$[\s\S]*?^[ \t]*\$\$[ \t]*$/gm);
+  addAll(mathBlocks(body));
   add(/(?<![\\$])\$(?=\S)[^$\n]*?\S\$(?![$\d])/g);
   // The destination of a link or an image.
-  add(/\]\(([^)\n]*)\)/g, 1);
+  addAll(destinations(body));
   // A link reference definition, the whole line.
-  add(/^ {0,3}\[(?!\^)[^\]\n]+\]:.*$/gm);
+  addAll(definitionLines(body));
   // Autolinks and inline HTML tags.
-  add(/<[A-Za-z][A-Za-z0-9+.-]*:[^>\s]*>/g);
+  addAll(autolinks(body));
   add(/<\/?[A-Za-z][^<>\n]*>/g);
   // A bare address, as GFM links it.
   add(/(?:https?:\/\/|www\.)[^\s<]+/g);
@@ -244,6 +296,133 @@ function notTextRanges(body: string): Array<[number, number]> {
   add(
     /^ {0,3}<\/?(?:address|article|aside|blockquote|details|dialog|div|dl|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul|script|style)\b[\s\S]*?(?=\n[ \t]*\n|(?![\s\S]))/gim,
   );
+  return ranges;
+}
+
+/*
+ * The four readers below are scanners, each one pass over the body, where
+ * the expressions they replace read a run again from every place the form
+ * could start (`text-scan.ts`). Each answers exactly the ranges its
+ * expression matched, the expression kept beside it.
+ */
+
+/** Where each line starts: the body's start, and after every line terminator. */
+function lineStarts(body: string): number[] {
+  const starts = [0];
+  for (let at = 0; at < body.length; at++) {
+    if (isLineTerminatorCode(body.charCodeAt(at))) starts.push(at + 1);
+  }
+  return starts;
+}
+
+/** Past the spaces and tabs from `at`. */
+function pastBlanks(body: string, at: number): number {
+  let cursor = at;
+  while (body[cursor] === ' ' || body[cursor] === '\t') cursor += 1;
+  return cursor;
+}
+
+/** `/^[ \t]*\$\$[\s\S]*?^[ \t]*\$\$[ \t]*$/gm`: a line of `$$` to the next line that is only `$$`. */
+function mathBlocks(body: string): Array<[number, number]> {
+  const starts = lineStarts(body);
+  // Every line that can close a block, with where its match ends.
+  const closings: Array<[number, number]> = [];
+  for (const start of starts) {
+    const run = pastBlanks(body, start);
+    if (body[run] !== '$' || body[run + 1] !== '$') continue;
+    const end = pastBlanks(body, run + 2);
+    if (end === body.length || isLineTerminatorCode(body.charCodeAt(end))) {
+      closings.push([start, end]);
+    }
+  }
+  const ranges: Array<[number, number]> = [];
+  let resume = 0;
+  let closing = 0;
+  for (const start of starts) {
+    if (start < resume) continue;
+    const run = pastBlanks(body, start);
+    if (body[run] !== '$' || body[run + 1] !== '$') continue;
+    while (closing < closings.length && (closings[closing]?.[0] ?? 0) < run + 2) closing += 1;
+    const found = closings[closing];
+    if (!found) break;
+    ranges.push([start, found[1]]);
+    resume = found[1];
+  }
+  return ranges;
+}
+
+/** `/\]\(([^)\n]*)\)/g`, its group: the destination between `](` and `)`. */
+function destinations(body: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  let at = body.indexOf('](');
+  while (at !== -1) {
+    let end = at + 2;
+    while (end < body.length && body[end] !== ')' && body[end] !== '\n') end += 1;
+    if (body[end] === ')') {
+      ranges.push([at + 2, end]);
+      at = body.indexOf('](', end + 1);
+    } else {
+      // Every `](` before the stop runs into it as well, and fails there.
+      at = body.indexOf('](', end);
+    }
+  }
+  return ranges;
+}
+
+/** `/^ {0,3}\[(?!\^)[^\]\n]+\]:.*$/gm`: a line that defines a label, whole. */
+function definitionLines(body: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  const labelEnd = stopFinder(body, (code) => code === 0x5d || code === 0x0a);
+  const lineEnd = (from: number): number => {
+    let at = from;
+    while (at < body.length && !isLineTerminatorCode(body.charCodeAt(at))) at += 1;
+    return at;
+  };
+  let resume = 0;
+  for (const start of lineStarts(body)) {
+    if (start < resume) continue;
+    let open = start;
+    while (open < start + 3 && body[open] === ' ') open += 1;
+    if (body[open] !== '[' || body[open + 1] === '^') continue;
+    const close = labelEnd(open + 1);
+    if (close === open + 1 || body[close] !== ']' || body[close + 1] !== ':') continue;
+    const end = lineEnd(close + 2);
+    ranges.push([start, end]);
+    resume = end;
+  }
+  return ranges;
+}
+
+const isLetter = (character: string | undefined): boolean =>
+  character !== undefined && /[A-Za-z]/.test(character);
+const isSchemeCharacter = (character: string | undefined): boolean =>
+  character !== undefined && /[A-Za-z0-9+.-]/.test(character);
+
+/** `/<[A-Za-z][A-Za-z0-9+.-]*:[^>\s]*>/g`: an autolink, `<scheme:…>`. */
+function autolinks(body: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  let at = body.indexOf('<');
+  while (at !== -1) {
+    if (!isLetter(body[at + 1])) {
+      at = body.indexOf('<', at + 1);
+      continue;
+    }
+    let colon = at + 2;
+    while (isSchemeCharacter(body[colon])) colon += 1;
+    if (body[colon] !== ':') {
+      at = body.indexOf('<', at + 1);
+      continue;
+    }
+    let end = colon + 1;
+    while (end < body.length && body[end] !== '>' && !isSpaceCode(body.charCodeAt(end))) end += 1;
+    if (body[end] === '>') {
+      ranges.push([at, end + 1]);
+      at = body.indexOf('<', end + 1);
+    } else {
+      // Every `<` before the stop that gets this far runs into it as well.
+      at = body.indexOf('<', end);
+    }
+  }
   return ranges;
 }
 

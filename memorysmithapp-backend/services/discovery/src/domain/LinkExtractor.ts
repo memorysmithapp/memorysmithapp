@@ -23,6 +23,16 @@
  */
 
 import { codeRanges, textReferences } from '@memorysmithapp/kernel';
+import {
+  definitionMatches,
+  imageMatches,
+  markdownLinkMatches,
+  referenceImageMatches,
+  referenceLinkMatches,
+  shortcutImageMatches,
+  shortcutLinkMatches,
+  wikilinkMatches,
+} from './LinkForms.js';
 
 export interface ExtractedLink {
   /** The name the author addressed, literal and normalised to NFC. */
@@ -47,25 +57,25 @@ export interface ExtractedLink {
   readonly embed: boolean;
 }
 
-/**
- * The wikilink, in the three shapes it is written in. The alias after the pipe
- * is display and never changes the target, and the target of a link written
- * inside a table cell arrives with the escaped pipe its author had to write
- * there.
- */
-const WIKILINK = /(!)?\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g;
-/**
- * A link, and NOT an image: the `!` in front is the whole difference between
- * the two forms, and reading it as a link made an image a note. A relative
- * `![Curve](./curve.png)` became a pending link called `curve-png` - the graph
- * announcing a note somebody was about to write, from a picture (RN-DSC-038).
+/*
+ * The wikilink, in the three shapes it is written in, is read by
+ * `wikilinkMatches`. The alias after the pipe is display and never changes the
+ * target, and the target of a link written inside a table cell arrives with
+ * the escaped pipe its author had to write there.
  *
- * The embed is untouched by this. `![[note]]` is read by WIKILINK above, which
- * does not care what precedes it, and it has to keep producing exactly the
- * edge `[[note]]` produces (RN-DSC-029). The two forms never meet: this one
- * requires a `](`, and the embed has no parenthesis at all.
+ * A link, and NOT an image, is read by `markdownLinkMatches`: the `!` in front
+ * is the whole difference between the two forms, and reading it as a link
+ * made an image a note. A relative `![Curve](./curve.png)` became a pending
+ * link called `curve-png` - the graph announcing a note somebody was about to
+ * write, from a picture (RN-DSC-038).
+ *
+ * The embed is untouched by this. `![[note]]` is read as a wikilink, whatever
+ * precedes it, and it has to keep producing exactly the edge `[[note]]`
+ * produces (RN-DSC-029). The two forms never meet: a link requires a `](`,
+ * and the embed has no parenthesis at all.
+ *
+ * Every form is read in one pass (`LinkForms.ts`), whatever the note holds.
  */
-const MARKDOWN_LINK = /(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
 /** Step 2: the first `#` that is not itself percent-encoded. */
@@ -157,21 +167,21 @@ export function extractLinks(markdown: string): ExtractedLink[] {
     if (link.embed && !held.embed) found.set(link.name, { ...held, embed: true });
   };
 
-  for (const match of body.matchAll(WIKILINK))
+  for (const match of wikilinkMatches(body))
     add(fromWikilink(match[2] ?? '', match[1] !== undefined));
-  for (const match of body.matchAll(MARKDOWN_LINK)) add(fromMarkdownLink(match[1] ?? ''));
+  for (const match of markdownLinkMatches(body)) add(fromMarkdownLink(match[1] ?? ''));
 
   // A definition on its own is not a link: it renders nothing where it stands
   // and it is a destination waiting to be used. What produces the edge is the
   // reference that names it, in any of its three forms.
   const defined = definitions(body);
   if (defined.size > 0) {
-    for (const match of body.matchAll(REFERENCE)) {
+    for (const match of referenceLinkMatches(body)) {
       const label = (match[2] ?? '').trim() || (match[1] ?? '');
       const destination = defined.get(labelKey(label));
       if (destination) add(fromMarkdownLink(destination));
     }
-    for (const match of body.matchAll(SHORTCUT)) {
+    for (const match of shortcutLinkMatches(body)) {
       const destination = defined.get(labelKey(match[2] ?? ''));
       if (destination) add(fromMarkdownLink(destination));
     }
@@ -201,17 +211,14 @@ export function extractReferences(
   ];
 }
 
-/**
- * An image, in its inline form: the description, which may carry the
- * dimensions after a pipe, and a destination written bare or between angle
- * brackets, the second being how a name with a space is written.
+/*
+ * An image, in its inline form, is read by `imageMatches`: the description,
+ * which may carry the dimensions after a pipe, and a destination written bare
+ * or between angle brackets, the second being how a name with a space is
+ * written. `![alt][label]` and the collapsed `![label][]` are read by
+ * `referenceImageMatches`, and `![label]` on its own, an image only when the
+ * label is defined, by `shortcutImageMatches`.
  */
-const IMAGE =
-  /!\[(?:[^\]\\\n]|\\.)*\]\(\s*(<[^>\n]*>|[^)\s]+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g;
-/** `![alt][label]` and the collapsed `![label][]`. */
-const REFERENCE_IMAGE = /!\[([^\]\n]*)\]\[([^\]\n]*)\]/g;
-/** `![label]` on its own, an image only when the label is defined. */
-const SHORTCUT_IMAGE = /!\[([^\]\n]+)\](?![[(:])/g;
 
 /**
  * The files a note draws as IMAGES BY PATH, one entry per name (RN-DSC-065).
@@ -239,16 +246,16 @@ export function extractImages(markdown: string): ExtractedLink[] {
     }
   };
 
-  for (const match of body.matchAll(IMAGE)) add(unbracketed(match[1] ?? ''));
+  for (const match of imageMatches(body)) add(unbracketed(match[1] ?? ''));
 
   const defined = definitions(body);
   if (defined.size > 0) {
-    for (const match of body.matchAll(REFERENCE_IMAGE)) {
+    for (const match of referenceImageMatches(body)) {
       const label = (match[2] ?? '').trim() || (match[1] ?? '');
       const destination = defined.get(labelKey(label));
       if (destination) add(destination);
     }
-    for (const match of body.matchAll(SHORTCUT_IMAGE)) {
+    for (const match of shortcutImageMatches(body)) {
       const destination = defined.get(labelKey(match[1] ?? ''));
       if (destination) add(destination);
     }
@@ -300,24 +307,23 @@ function leniently(text: string): string {
  * shortcut reference in shape, made every footnote a pending link named after
  * the first word of its source (#190). Nothing is defined under such a label,
  * so no reference to one resolves, in any of the three forms.
- */
-const DEFINITION = /^ {0,3}\[(?!\^)([^\]\n]+)\]:[ \t]*<?([^\s>]+)>?/gm;
-/** `[text][label]` and the collapsed `[label][]`, and again never an image. */
-const REFERENCE = /(?<!!)\[([^\]\n]*)\]\[([^\]\n]*)\]/g;
-/**
- * `[label]` ON ITS OWN, which is a link only when the label is defined.
  *
- * "On its own" is what the three exclusions in front are for: a `[` before it
- * makes it a wikilink, a `!` makes it the label of an image, and a `]` makes
- * it the second half of a reference — which the pattern above already read,
- * and which would otherwise smuggle an image back in through `![alt][label]`.
+ * A definition is read by `definitionMatches`, a reference `[text][label]` or
+ * `[label][]` by `referenceLinkMatches`, never as an image.
+ *
+ * `[label]` ON ITS OWN, which is a link only when the label is defined, is
+ * read by `shortcutLinkMatches`. "On its own" is what its three exclusions in
+ * front are for: a `[` before it makes it a wikilink, a `!` makes it the label
+ * of an image, and a `]` makes it the second half of a reference — which the
+ * reader of references already read, and which would otherwise smuggle an
+ * image back in through `![alt][label]`.
+ *
+ * What follows are the destinations declared at the bottom of the note, by
+ * normalised label.
  */
-const SHORTCUT = /(^|[^[!\]])\[([^\]\n]+)\](?![[(:])/g;
-
-/** The destinations declared at the bottom of the note, by normalised label. */
 function definitions(body: string): Map<string, string> {
   const map = new Map<string, string>();
-  for (const match of body.matchAll(DEFINITION)) {
+  for (const match of definitionMatches(body)) {
     map.set(labelKey(match[1] ?? ''), match[2] ?? '');
   }
   return map;
