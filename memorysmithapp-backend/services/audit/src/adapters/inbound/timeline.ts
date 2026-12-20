@@ -34,7 +34,7 @@ export interface TimelineSource {
 }
 
 /** What of a payload a line says: names and identifiers, never an address or a content. */
-const SAID = [
+export const SAID = [
   'name',
   'slug',
   'path',

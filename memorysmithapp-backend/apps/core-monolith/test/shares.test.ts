@@ -348,6 +348,34 @@ describe('sharing a notebook with a person of another subscription', () => {
     expect((await call(GRANTEE.token, `/knowledge/notebooks/${notebookId}`)).status).toBe(404);
   });
 
+  it('shows the grantee the activity of the notebook without the addresses of the shares', async () => {
+    const THIRD = { token: 'token-third', sub: 'user-third', email: 'third@example.com' };
+    await onboard(THIRD);
+    await share();
+    await accept();
+    await share(THIRD.email);
+    await harness.auditConsumer.consume(
+      harness.events.published.map((event) => ({
+        eventId: event.eventId,
+        type: event.type,
+        occurredAt: event.occurredAt.toISOString(),
+        subscriptionId: event.subscriptionId.value,
+        subject: event.subject,
+        subjectId: event.subjectId,
+        authorship: event.authorship.toJSON(),
+        contentRef: event.contentRef ? event.contentRef.toJSON() : null,
+        payload: event.payload,
+      })),
+    );
+
+    const answered = await call(GRANTEE.token, `/audit/notebooks/${notebookId}/activity`);
+    expect(answered.status).toBe(200);
+    const activity = await json<{ entries: Array<{ type: string; payload: object }> }>(answered);
+    expect(activity.entries.filter((entry) => entry.type === 'NotebookShared')).toHaveLength(2);
+    expect(JSON.stringify(activity)).not.toContain(THIRD.email);
+    expect(JSON.stringify(activity)).not.toContain(GRANTEE.email);
+  });
+
   it('takes every share of a notebook with it when the notebook is deleted', async () => {
     await share();
     await accept();

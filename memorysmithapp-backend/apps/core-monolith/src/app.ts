@@ -534,6 +534,8 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
       c.set('audit', {
         subscription: request.subscription,
         canRead,
+        // A request opened through a share is a guest's (RN-ACC-026).
+        guest: request.ctx.share !== undefined,
         // The whole chain in one question: the notebook the caller addressed,
         // and the note that notebook holds at this instant.
         holdsNote: async (notebookId: string, noteId: string) =>
