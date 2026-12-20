@@ -872,6 +872,13 @@ A link finds a note by its name **exactly**, case for case after Unicode
 normalisation: \`[[Lei 14.133]]\` finds the note named \`Lei 14.133\`, and
 \`[[lei 14133]]\` is a link waiting for a note of that name.
 
+**A note links to a dashboard of its notebook** with \`[[dashboard:Name]]\`,
+or \`[[dashboard:Name|the text shown]]\`: the prefix in lower case and in
+English, whatever the language of the notebook, and the name compared without
+regard to case. It opens the dashboard, is never an edge of the graph, and a
+name no dashboard carries is pending, as a link to a note not written yet is.
+Write it instead of naming the dashboard in plain text.
+
 **A folder holds one note of each name.** Another folder may hold a note of the
 same name, and the folder is what tells the two apart for whoever reads, never
 the link, which reaches every note of that name. A name the folder already holds
@@ -1572,7 +1579,8 @@ a computer shows it, and \`get_preview\` answers the PNG. Fix what reads badly
 — a chart squeezed into a narrow column, a Kanban with one lane, a title that
 says nothing — and look again. Pass \`locale\`, \`pt_BR\` for a person who speaks Portuguese, so it is drawn as they
 read it. Then tell the person where it is —
-*Dashboards* in the menu of the notebook — and read it with
+*Dashboards* in the menu of the notebook, and any note that links to it with
+\`[[dashboard:Name]]\`, as the skill \`write-notes\` says — and read it with
 \`read_dashboard\` to say what it shows. A component whose table
 is gone, or whose filter no longer fits a changed schema, says so: fix the
 definition rather than leaving it.

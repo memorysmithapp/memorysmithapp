@@ -872,8 +872,10 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'string to pass back unchanged as baseRevision when you edit it. It also answers ' +
       '`folder`, the names of the folders from the root down to the one the note lives in, and ' +
       '`links`, every link target the note writes with the notes it reaches, each with its ' +
-      'identifier and folder: a target reaching two notes lists both, and a target no note ' +
-      'carries yet is `pending`. The links are as recent as the link index, which follows a ' +
+      'identifier and folder: a target reaching two notes lists both, a target no note ' +
+      'carries yet is `pending`, and `[[dashboard:Name]]` is `dashboard` with the name of the ' +
+      'dashboard it opens, or `pending` with `dashboard` when the notebook keeps none of that ' +
+      'name. The links are as recent as the link index, which follows a ' +
       'write within seconds. With asOf, returns ' +
       'the revision that was in force on that date, rebuilt from the audit trail, which is ' +
       'what lets a past piece of work be redone against the base as it stood then.',
@@ -1718,10 +1720,11 @@ const DEFINITIONS: readonly ToolDefinition[] = [
     description:
       'The sweep to run before saying a piece of work is done. Returns `pending`, every name ' +
       'the notebook links to that no note or file carries yet, each with the notes that link to ' +
-      'it; `orphans`, the notes nothing links to; `unshownFiles`, the files kept that no note ' +
+      'it, and every `[[dashboard:Name]]` naming a dashboard the notebook does not keep, with ' +
+      '`dashboard`; `orphans`, the notes nothing links to; `unshownFiles`, the files kept that no note ' +
       'names; and `openUploads`, the uploads not finished. A pending link is fine on purpose: a ' +
       'note still to write, or a file the person will attach from the editor. One with `likelyMeant` looks broken instead ' +
-      '— it almost reaches a note or a file the notebook has, in another case, without its ' +
+      '— it almost reaches a note, a file or a dashboard the notebook has, in another case, without its ' +
       'accents or as the start of a longer name — and the link is what to fix. A file no note ' +
       'shows may be kept on purpose: tell the person which. An upload left open is finished, ' +
       'or thrown away with discard_file_upload. ' +

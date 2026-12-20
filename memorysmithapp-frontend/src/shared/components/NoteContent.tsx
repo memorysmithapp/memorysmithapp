@@ -48,6 +48,7 @@ import {
   getNotebookFiles,
   getNotebookStructure,
   linkToFile,
+  listDashboards,
   noteNamesIn,
   notesReaching,
   resolveLinkTarget,
@@ -57,6 +58,7 @@ import {
 import { isAttachmentName } from '../api/attachment';
 import { namesSystemNotesTable } from '@memorysmithapp/contracts';
 import { identifierOf, linkTargetAddress, noteAddress } from '../api/note-address';
+import { dashboardAddressIn } from '../api/dashboard-link';
 import { queryKeys, type InterfaceQueryKey } from '../api/query-keys';
 import { intlLocale } from '../../i18n/intl-locale';
 import { readingStyles } from '../lib/reading-styles';
@@ -641,6 +643,19 @@ export function NoteContent({
     (name: string) => linkTargetAddress(notebookId, name),
     [notebookId],
   );
+  // The dashboards of the notebook, which `[[dashboard:Name]]` leads to when no
+  // note answers it (§5.10, #721): read through the cache the Dashboards page
+  // reads, and handed over only once they arrived, so a slow answer draws an
+  // ordinary link for a moment and never a dashboard as pending.
+  const dashboards = useQuery({
+    queryKey: queryKeys.notebookDashboards(notebookId),
+    queryFn: () => listDashboards(notebookId),
+    enabled: notebookId !== '',
+  }).data;
+  const dashboardAddress = useMemo(
+    () => (dashboards ? dashboardAddressIn(notebookId, dashboards) : undefined),
+    [notebookId, dashboards],
+  );
   const follow = useCallback((address: string) => void navigate(address), [navigate]);
   const keeps = useCallback((name: string) => isAttachmentName(notebookId, name), [notebookId]);
   const renderLink = useCallback(
@@ -670,6 +685,7 @@ export function NoteContent({
         navigate={follow}
         loadNote={loadNote}
         loadNoteAt={loadNoteAt}
+        {...(dashboardAddress ? { dashboardAddress } : {})}
         {...(noteId ? { noteAddress: noteAddress(notebookId, noteId) } : {})}
         keeps={keeps}
         fileOf={fileOf}

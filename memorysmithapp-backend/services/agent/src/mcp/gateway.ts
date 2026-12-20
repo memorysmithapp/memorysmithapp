@@ -173,6 +173,11 @@ export interface NotebookCheck {
   /** Every name linked to that no note carries yet, with the notes that link to it. */
   readonly pending: ReadonlyArray<{
     readonly target: string;
+    /**
+     * The dashboard the target names, `[[dashboard:Name]]`, when the notebook
+     * keeps no dashboard of that name (§5.10, #721); absent for any other.
+     */
+    readonly dashboard?: string;
     readonly from: readonly NoteReference[];
     /**
      * What the link most likely meant, when it almost reaches a note or a file
@@ -181,7 +186,7 @@ export interface NotebookCheck {
      */
     readonly likelyMeant: {
       readonly name: string;
-      readonly kind: 'note' | 'file';
+      readonly kind: 'note' | 'file' | 'dashboard';
       readonly noteId: string | null;
     } | null;
   }>;
@@ -266,8 +271,15 @@ export interface NoteLink {
    * is not nothing either, and telling an agent its picture does not exist is
    * how a notebook gets written twice (#166).
    */
-  readonly resolvedBy: 'name' | 'alias' | 'attachment' | 'pending';
+  readonly resolvedBy: 'name' | 'alias' | 'attachment' | 'dashboard' | 'pending';
   readonly notes: Array<{ noteId: string; name: string | null; folder: string[] }>;
+  /**
+   * The dashboard a target no note answers names, `[[dashboard:Name]]`
+   * (§5.10, #721): `resolvedBy` is `dashboard` when the notebook keeps it,
+   * under the name it carries, and `pending` when it keeps none. Absent for
+   * any other target.
+   */
+  readonly dashboard?: string;
 }
 
 export interface SearchHit {

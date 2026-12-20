@@ -4945,3 +4945,144 @@ describe('the agent profiles of a notebook (#586, RN-AGT-082, RN-AGT-083)', () =
     );
   });
 });
+
+describe('a note links to a dashboard of its notebook (§5.10, #721)', () => {
+  const notebook = '01JBQ2X00000000000000000V1';
+  const from = { noteId: '01JBQ2X00000000000000000N2', name: 'Índice', folderId: 'F1' };
+  const cellar = { name: 'Painel da Adega' };
+  let listed = 0;
+  const knowledge = (extra: Record<string, unknown> = {}) => ({
+    listDashboards: async () => {
+      listed++;
+      return [cellar];
+    },
+    ...extra,
+  });
+
+  it('answers a link to a dashboard the notebook keeps as the dashboard’s, and one it does not keep as pending', async () => {
+    const answer = await gateways({
+      knowledge: knowledge({
+        readNote: async () => ({
+          noteId: from.noteId,
+          name: from.name,
+          content: '[[dashboard:painel da adega]] [[dashboard:Painel da Vinícola]] [[Safra]]',
+          revision: 'v1',
+          updatedAt: '2026-12-20T10:00:00.000Z',
+          links: [
+            {
+              target: 'dashboard:painel da adega',
+              resolvedBy: 'pending',
+              notes: [],
+              dashboard: 'painel da adega',
+            },
+            {
+              target: 'dashboard:Painel da Vinícola',
+              resolvedBy: 'pending',
+              notes: [],
+              dashboard: 'Painel da Vinícola',
+            },
+            { target: 'Safra', resolvedBy: 'pending', notes: [] },
+          ],
+        }),
+      }),
+    }).call('read_note', { notebook, note: from.noteId }, caller);
+
+    const body = JSON.parse(answer.content[0]?.text ?? '{}') as {
+      links: Array<{ target: string; resolvedBy: string; dashboard?: string }>;
+    };
+    expect(body.links).toEqual([
+      // Under the name the dashboard carries, case folded to compare it.
+      {
+        target: 'dashboard:painel da adega',
+        resolvedBy: 'dashboard',
+        notes: [],
+        dashboard: 'Painel da Adega',
+      },
+      {
+        target: 'dashboard:Painel da Vinícola',
+        resolvedBy: 'pending',
+        notes: [],
+        dashboard: 'Painel da Vinícola',
+      },
+      { target: 'Safra', resolvedBy: 'pending', notes: [] },
+    ]);
+  });
+
+  it('reads no dashboard for a note that links to none', async () => {
+    listed = 0;
+    await gateways({ knowledge: knowledge() }).call(
+      'read_note',
+      { notebook, note: from.noteId },
+      caller,
+    );
+    await gateways({
+      knowledge: knowledge(),
+      discovery: {
+        checkNotebook: async () => ({ pending: [], orphans: [], unshownFiles: [] }),
+      },
+    }).call('check_notebook', { notebook }, caller);
+    expect(listed).toBe(0);
+  });
+
+  it('leaves out of check_notebook a link to a dashboard the notebook keeps, and says what a near miss meant', async () => {
+    const answer = await gateways({
+      knowledge: knowledge(),
+      discovery: {
+        checkNotebook: async () => ({
+          pending: [
+            {
+              target: 'dashboard:PAINEL DA ADEGA',
+              dashboard: 'PAINEL DA ADEGA',
+              from: [from],
+              likelyMeant: null,
+            },
+            {
+              target: 'dashboard:Painel-da-Adega',
+              dashboard: 'Painel-da-Adega',
+              from: [from],
+              likelyMeant: null,
+            },
+            { target: 'Safra 2026', from: [from], likelyMeant: null },
+          ],
+          orphans: [],
+          unshownFiles: [],
+        }),
+      },
+    }).call('check_notebook', { notebook }, caller);
+
+    const body = JSON.parse(answer.content[0]?.text ?? '{}') as {
+      pending: Array<{ target: string; dashboard?: string; likelyMeant: unknown }>;
+    };
+    expect(body.pending).toEqual([
+      {
+        target: 'dashboard:Painel-da-Adega',
+        dashboard: 'Painel-da-Adega',
+        from: [from],
+        likelyMeant: { name: 'Painel da Adega', kind: 'dashboard', noteId: null },
+      },
+      { target: 'Safra 2026', from: [from], likelyMeant: null },
+    ]);
+  });
+
+  it('hints, on a write, a link to a dashboard the notebook does not keep', async () => {
+    const content =
+      '---\nname: Índice\naliases: [I]\ntags: [a]\n---\n\n# Índice\n\n' +
+      'See [[dashboard:Painel da Adega]] and [[dashboard:Painel da Vinícola]].\n';
+    const answer = await gateways({
+      knowledge: knowledge({
+        createNote: async () => ({
+          noteId: from.noteId,
+          name: from.name,
+          content,
+          revision: 'v1',
+          updatedAt: '2026-12-20T10:00:00.000Z',
+        }),
+      }),
+    }).call('create_note', { notebook, folder: '01JBQ2X00000000000000000F1', content }, caller);
+
+    const body = JSON.parse(answer.content[0]?.text ?? '{}') as {
+      notices: Array<{ code: string; line: number }>;
+    };
+    expect(body.notices.map((each) => [each.code, each.line])).toEqual([['dashboard-pending', 9]]);
+  });
+});

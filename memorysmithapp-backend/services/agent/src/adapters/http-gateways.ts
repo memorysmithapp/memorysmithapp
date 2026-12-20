@@ -1259,6 +1259,9 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
           name: each.name === '' ? null : each.name,
           folder: each.folderTrail,
         })),
+        // Whether the notebook keeps the dashboard is Knowledge's answer, which
+        // the tool asks once it knows a link names one (§5.10, #721).
+        ...(link.dashboard === undefined ? {} : { dashboard: link.dashboard }),
       })),
     };
   }
@@ -1509,18 +1512,24 @@ export class HttpDiscoveryGateway implements DiscoveryGateway {
       ...names.attachments.map((name) => ({ name, kind: 'file' as const })),
     ];
     const byTarget = new Map<string, NoteReference[]>();
+    const dashboards = new Map<string, string>();
     for (const link of health.pendingLinks) {
       const from = byTarget.get(link.targetName) ?? [];
       if (!from.some((note) => note.noteId === link.fromNote.noteId)) {
         from.push(referenceOf(link.fromNote));
       }
       byTarget.set(link.targetName, from);
+      if (link.dashboard !== undefined) dashboards.set(link.targetName, link.dashboard);
     }
     return {
       pending: [...byTarget].map(([target, from]) => {
         const meant = likelyMeant(target, candidates);
+        const dashboard = dashboards.get(target);
         return {
           target,
+          // The dashboard it names, which the tool sets apart once it knows
+          // the notebook's dashboards (§5.10, #721).
+          ...(dashboard === undefined ? {} : { dashboard }),
           from,
           likelyMeant: meant
             ? { name: meant.name, kind: meant.kind, noteId: meant.noteId ?? null }

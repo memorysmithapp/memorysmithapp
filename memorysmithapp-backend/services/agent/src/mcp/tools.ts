@@ -59,7 +59,13 @@ import {
 import { refreshSteps } from './refresh.js';
 import { PRODUCTION_DEFAULT } from './environment.js';
 import { whoAmI } from './whoami.js';
-import { namesATable, noticesOf, type NoteNotice } from './notices.js';
+import { mayLinkADashboard, namesATable, noticesOf, type NoteNotice } from './notices.js';
+import {
+  keptDashboards,
+  linksToDashboards,
+  namesADashboard,
+  pendingWithDashboards,
+} from './dashboard-links.js';
 import { DESIGN_NOTEBOOK_SKILL, SKILLS, skillBodyOf, skillNamed } from './skills.js';
 import {
   GatewayError,
@@ -2193,10 +2199,22 @@ export class McpToolAdapter {
         const notebook = requireString(args, 'notebook', 'read_note');
         const note = requireString(args, 'note', 'read_note');
         const asOf = typeof args['asOf'] === 'string' ? args['asOf'] : null;
-        const read = asOf
-          ? await audit.revisionAt(caller, { notebookId: notebook, noteId: note, asOf })
-          : await knowledge.readNote(caller, notebook, note);
-        return json(read);
+        if (asOf) {
+          return json(await audit.revisionAt(caller, { notebookId: notebook, noteId: note, asOf }));
+        }
+        const read = await knowledge.readNote(caller, notebook, note);
+        // A link to a dashboard leads to it when the notebook keeps it (§5.10, #721).
+        return json(
+          read.links && namesADashboard(read.links)
+            ? {
+                ...read,
+                links: linksToDashboards(
+                  read.links,
+                  keptDashboards(await knowledge.listDashboards(caller, notebook)),
+                ),
+              }
+            : read,
+        );
       }
 
       case 'create_note': {
@@ -2217,6 +2235,15 @@ export class McpToolAdapter {
             undefined,
             namesATable(content)
               ? await knowledge.listTables(caller, requireString(args, 'notebook', 'create_note'))
+              : undefined,
+            // A link to a dashboard the notebook does not keep is a hint (§5.10, #721).
+            mayLinkADashboard(content)
+              ? keptDashboards(
+                  await knowledge.listDashboards(
+                    caller,
+                    requireString(args, 'notebook', 'create_note'),
+                  ),
+                )
               : undefined,
           ),
         );
@@ -2240,6 +2267,15 @@ export class McpToolAdapter {
             undefined,
             namesATable(content)
               ? await knowledge.listTables(caller, requireString(args, 'notebook', 'update_note'))
+              : undefined,
+            // A link to a dashboard the notebook does not keep is a hint (§5.10, #721).
+            mayLinkADashboard(content)
+              ? keptDashboards(
+                  await knowledge.listDashboards(
+                    caller,
+                    requireString(args, 'notebook', 'update_note'),
+                  ),
+                )
               : undefined,
           ),
         );
@@ -2382,8 +2418,16 @@ export class McpToolAdapter {
           knowledge.listFileUploads(caller, notebook),
           this.noticesOfNotebook(caller, notebook),
         ]);
+        // A link to a dashboard the notebook keeps leads somewhere, and leaves
+        // the list; one to a dashboard it does not keep stays (§5.10, #721).
+        const pending = namesADashboard(check.pending)
+          ? pendingWithDashboards(
+              check.pending,
+              keptDashboards(await knowledge.listDashboards(caller, notebook)),
+            )
+          : check.pending;
         return json({
-          pending: check.pending,
+          pending,
           orphans: check.orphans,
           unshownFiles: check.unshownFiles,
           openUploads: open.filter((each) => each.status === 'running').map(openUploadOf),

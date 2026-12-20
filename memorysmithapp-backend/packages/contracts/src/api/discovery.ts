@@ -131,6 +131,12 @@ export const noteLinksSchema = z.object({
       kind: z.enum(['note', 'attachment', 'pending']),
       by: z.enum(['name', 'alias']).nullable(),
       notes: z.array(noteRefSchema.extend({ folderTrail: z.array(z.string()) })),
+      /**
+       * The dashboard a pending target names, `[[dashboard:Name]]` (§5.10,
+       * #721). Discovery reaches no dashboard, so whoever shows the link tells
+       * one the notebook keeps from one it does not. Absent for any other.
+       */
+      dashboard: z.string().min(1).optional(),
     }),
   ),
 });
@@ -139,6 +145,12 @@ export const noteLinksSchema = z.object({
 export const pendingLinkSchema = z.object({
   fromNote: noteRefSchema,
   targetName: z.string().min(1),
+  /**
+   * The dashboard the target names, `[[dashboard:Name]]` (§5.10, #721): it is
+   * pending only when the notebook keeps no dashboard of that name, which
+   * Discovery cannot tell, so whoever lists it does. Absent for any other.
+   */
+  dashboard: z.string().min(1).optional(),
 });
 
 /**

@@ -13,10 +13,10 @@
  * what "broken" is.
  */
 
-/** Something a link can reach: a note by its name or an alias, or a kept file. */
+/** Something a link can reach: a note by its name or an alias, a kept file, or a dashboard. */
 export interface LinkCandidate {
   readonly name: string;
-  readonly kind: 'note' | 'file';
+  readonly kind: 'note' | 'file' | 'dashboard';
   /** The note it belongs to, for a note; absent for a file. */
   readonly noteId?: string;
 }

@@ -25,6 +25,7 @@ import {
   type ActivityWho,
 } from '../domain/ports.js';
 import type { StructureProjection } from './projections.js';
+import { dashboardNamed } from '../domain/LinkResolver.js';
 import {
   QuerySyntaxError,
   comparedFacets,
@@ -122,6 +123,18 @@ export class Backlinks {
  * note is which.
  */
 /**
+ * The dashboard a target no note answers names (§5.10, #721), beside it, when
+ * it names one. The dashboards are kept by Knowledge and this context reaches
+ * none of them (ADR-013), and a link to one is never an edge, so the graph
+ * keeps the target pending; whoever shows it, holding the notebook's
+ * dashboards, tells the one it leads to from a pending one.
+ */
+function namingADashboard(target: string): { dashboard?: string } {
+  const dashboard = dashboardNamed(target.normalize('NFC'));
+  return dashboard === null ? {} : { dashboard };
+}
+
+/**
  * Where the links of a note go (RN-AGT-034): every target the note writes, what
  * each reaches, and the folder trail of each note reached, so a target carried
  * by notes in two folders tells them apart. It reads the projections and never
@@ -137,6 +150,8 @@ export class NoteLinks {
         kind: 'note' | 'attachment' | 'pending';
         by: 'name' | 'alias' | null;
         notes: Array<NoteRef & { folderTrail: string[] }>;
+        /** The dashboard a pending target names (§5.10). */
+        dashboard?: string;
       }>,
       DomainError
     >
@@ -169,6 +184,7 @@ export class NoteLinks {
         kind: each.kind,
         by: each.by,
         notes: each.notes.map((note) => ({ ...note, folderTrail: trailOf(note.folderId) })),
+        ...(each.kind === 'pending' ? namingADashboard(each.target) : {}),
       })),
     );
   }
@@ -242,14 +258,20 @@ export class ResolveLinkTarget {
 export class NotebookHealth {
   constructor(private readonly deps: QueryDependencies) {}
 
-  async execute(input: {
-    notebookId: string;
-  }): Promise<
-    Result<{ pending: PendingLink[]; orphans: NoteRef[]; unshownFiles: string[] }, DomainError>
+  async execute(input: { notebookId: string }): Promise<
+    Result<
+      {
+        pending: Array<PendingLink & { dashboard?: string }>;
+        orphans: NoteRef[];
+        unshownFiles: string[];
+      },
+      DomainError
+    >
   > {
     const notes = await this.deps.catalog.listNotes(input.notebookId);
+    const pending = await this.deps.graph.pending(input.notebookId);
     return ok({
-      pending: await this.deps.graph.pending(input.notebookId),
+      pending: pending.map((link) => ({ ...link, ...namingADashboard(link.targetName) })),
       orphans: await this.deps.graph.orphans(input.notebookId, notes),
       unshownFiles: await this.deps.graph.unshownAttachments(input.notebookId),
     });

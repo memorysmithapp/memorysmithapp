@@ -16,6 +16,7 @@ import {
   tablesAddress,
 } from '../../shared/api/note-address';
 import { queryKeys } from '../../shared/api/query-keys';
+import { pendingBeyondDashboards } from '../../shared/api/dashboard-link';
 import {
   getModel,
   getNotebookFiles,
@@ -171,7 +172,11 @@ export function NotebookOverview() {
   const templateCount = countTemplates(structure.folders);
   // What every agent reads first: written, or not yet (#427).
   const written = Boolean(structure.guidance?.trim());
-  const pending = health.data?.pendingLinks ?? [];
+  // A link to a dashboard the notebook keeps leads somewhere (§5.10, #721).
+  const pending = useMemo(
+    () => pendingBeyondDashboards(health.data?.pendingLinks ?? [], dashboards.data),
+    [health.data, dashboards.data],
+  );
   const orphans = health.data?.orphans ?? [];
 
   return (
