@@ -99,6 +99,13 @@ export const CONNECTOR_BINDING_ROUTE = '/access/connector-bindings';
  */
 export const PURGE_DELAY = Duration.minutes(1);
 
+/**
+ * The query strings the public route of the community catalog reads, which
+ * its edge keeps a copy apart for: the words, the language, every tag asked,
+ * the size of a page and where it starts. A test reads them off the route.
+ */
+export const CATALOG_QUERY_STRINGS = ['q', 'language', 'tag', 'limit', 'cursor'] as const;
+
 export interface ApiStackProps extends StackProps {
   readonly environment: EnvironmentConfig;
   readonly data: DataStack;
@@ -986,7 +993,10 @@ function handler(event) {
       defaultTtl: Duration.seconds(60),
       minTtl: Duration.seconds(0),
       maxTtl: Duration.minutes(5),
-      queryStringBehavior: CacheQueryStringBehavior.allowList('q', 'language'),
+      // Every query string the public route reads
+      // (memorysmithapp-backend/services/portability/src/adapters/catalog-http.ts),
+      // so a page, a tag or a limit is never answered with another one's copy.
+      queryStringBehavior: CacheQueryStringBehavior.allowList(...CATALOG_QUERY_STRINGS),
       headerBehavior: CacheHeaderBehavior.none(),
       cookieBehavior: CacheCookieBehavior.none(),
     });
