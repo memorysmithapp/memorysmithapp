@@ -1685,6 +1685,39 @@ test.describe('every write runs in a Work session (#577)', () => {
     expect(finished.text).toContain(`# Work session \`${session}\`: partial`);
     expect(finished.text).toContain('[ ] Write the notes');
   });
+
+  test('records every read made at once, and the write that waits on them goes through (#712)', async ({
+    agent,
+    notebook,
+  }) => {
+    const session = await begin(agent, 'write-notes', [notebook.notebookId]);
+    const reads: Array<[string, Record<string, string>]> = [
+      ['get_skill', { name: 'write-notes' }],
+      ['get_notebook_context', { notebook: notebook.notebookId }],
+      ['get_template', { notebook: notebook.notebookId, folder: notebook.folderId }],
+      ['get_skill', { name: 'keep-files' }],
+      ['get_skill', { name: 'keep-tables' }],
+      ['get_skill', { name: 'build-dashboards' }],
+      ['get_skill', { name: 'design-notebook' }],
+      ['get_skill', { name: 'derive-model' }],
+    ];
+    const answers = await Promise.all(
+      reads.map(([tool, args]) => callRaw(agent, tool, { ...args, session })),
+    );
+    for (const answer of answers) {
+      expect(answer.isError, answer.text).toBe(false);
+      expect(answer.text).not.toContain('did not record this read');
+    }
+    const written = await callRaw(agent, 'create_note', {
+      notebook: notebook.notebookId,
+      folder: notebook.folderId,
+      content: note('Read at once'),
+      session,
+    });
+    expect(written.isError, written.text).toBe(false);
+    const finished = await callRaw(agent, 'finish_work', { session, summary: 'Read, then wrote.' });
+    expect(finished.text).toContain(`# Work session \`${session}\`: done`);
+  });
 });
 
 test.describe('the agent profiles of a notebook (#586)', () => {

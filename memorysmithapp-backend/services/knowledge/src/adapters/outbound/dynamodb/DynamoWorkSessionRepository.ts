@@ -1,8 +1,15 @@
 /**
  * The Work sessions of a subscription (#577), in `S#{s}#WORK`: one item per
- * session, written only over the version it was loaded at, and one pointer
- * per notebook it touches, written once, so the notebook lists its sessions
- * newest first with a single Query.
+ * session, written whole only over the version it was loaded at, and one
+ * pointer per notebook it touches, written once, so the notebook lists its
+ * sessions newest first with a single Query.
+ *
+ * What an agent does many of at once, a read, the step of a write and the
+ * call the gate let through, is an update of the item as it stands instead
+ * (#712): DynamoDB applies the updates of one item one after another, so none
+ * of them is lost and none is refused for another having landed first. A read
+ * and a step raise the version, so a whole write loaded before them is
+ * refused and done again over them, never writing them away.
  */
 
 import {
@@ -20,6 +27,7 @@ import {
   GetCommand,
   QueryCommand,
   TransactWriteCommand,
+  UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import {
   WorkSession,
@@ -121,6 +129,63 @@ export class DynamoWorkSessionRepository implements WorkSessionRepository {
     } catch (error) {
       if (isTransactionCanceled(error)) return { ok: false, error: new ConcurrencyError() };
       throw error;
+    }
+  }
+
+  async addRead(session: WorkSession, read: string, at: Instant): Promise<void> {
+    await this.update({
+      TableName: this.tableName,
+      Key: { PK: this.keys.work(), SK: this.keys.workSession(session.sessionId) },
+      UpdateExpression:
+        'SET #reads = list_append(if_not_exists(#reads, :none), :read), lastCallAt = :at ADD version :one',
+      // Already read, or closed meanwhile: nothing to add.
+      ConditionExpression:
+        'attribute_exists(PK) AND attribute_not_exists(finishedAt) AND NOT contains(#reads, :key)',
+      ExpressionAttributeNames: { '#reads': 'reads' },
+      ExpressionAttributeValues: {
+        ':none': [],
+        ':read': [read],
+        ':key': read,
+        ':at': at.toISOString(),
+        ':one': 1,
+      },
+    });
+  }
+
+  async addRan(session: WorkSession, intents: readonly number[], tool: string): Promise<void> {
+    // One update per intent: each says on its own whether it already ran the tool.
+    for (const index of intents) {
+      if (!Number.isInteger(index) || index < 0 || index >= session.intents.length) continue;
+      const ran = `#intents[${index}].#ran`;
+      await this.update({
+        TableName: this.tableName,
+        Key: { PK: this.keys.work(), SK: this.keys.workSession(session.sessionId) },
+        UpdateExpression: `SET ${ran} = list_append(if_not_exists(${ran}, :none), :tool) ADD version :one`,
+        ConditionExpression: `attribute_exists(PK) AND NOT contains(${ran}, :name)`,
+        ExpressionAttributeNames: { '#intents': 'intents', '#ran': 'ran' },
+        ExpressionAttributeValues: { ':none': [], ':tool': [tool], ':name': tool, ':one': 1 },
+      });
+    }
+  }
+
+  async touch(session: WorkSession, at: Instant): Promise<void> {
+    await this.update({
+      TableName: this.tableName,
+      Key: { PK: this.keys.work(), SK: this.keys.workSession(session.sessionId) },
+      UpdateExpression: 'SET lastCallAt = :at',
+      // An instant in ISO form sorts as it runs: a later call already said more.
+      ConditionExpression:
+        'attribute_exists(PK) AND attribute_not_exists(finishedAt) AND lastCallAt < :at',
+      ExpressionAttributeValues: { ':at': at.toISOString() },
+    });
+  }
+
+  /** An update whose condition says there is nothing to change, which then changes nothing. */
+  private async update(input: ConstructorParameters<typeof UpdateCommand>[0]): Promise<void> {
+    try {
+      await this.db.send(new UpdateCommand(input));
+    } catch (error) {
+      if ((error as { name?: string })?.name !== 'ConditionalCheckFailedException') throw error;
     }
   }
 

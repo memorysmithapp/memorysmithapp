@@ -365,7 +365,22 @@ export interface SheetReader {
  */
 export interface WorkSessionRepository {
   find(sessionId: string): Promise<WorkSession | null>;
+  /** The whole session, written only over the version it was loaded at. */
   save(session: WorkSession): Promise<Result<void, DomainError | ConcurrencyError>>;
+  /**
+   * A read the session made, added to the session as it stands, whatever
+   * other call changed it meanwhile (#712): reads made at once all land, and
+   * a read already recorded, or one that arrives once the session is closed,
+   * changes nothing.
+   */
+  addRead(session: WorkSession, read: string, at: Instant): Promise<void>;
+  /**
+   * A write that ran, added to the operations of the intents it is credited
+   * to, as they stand (#712): steps recorded at once all land.
+   */
+  addRan(session: WorkSession, intents: readonly number[], tool: string): Promise<void>;
+  /** A call the gate let through, which keeps an open session from going quiet. */
+  touch(session: WorkSession, at: Instant): Promise<void>;
   /** The sessions of a person not closed yet: open, or abandoned and never closed. */
   unclosedOf(userId: string): Promise<WorkSession[]>;
   /** The sessions that touched a notebook, the newest first. */

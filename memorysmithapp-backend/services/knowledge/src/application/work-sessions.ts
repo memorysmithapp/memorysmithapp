@@ -80,7 +80,19 @@ export interface WorkCallInput {
 }
 
 const NOT_FOUND = 'Work session not found';
-const ATTEMPTS = 3;
+/**
+ * How many times a whole write of a session is done again when another call
+ * changed the session in between. The calls an agent makes many of at once
+ * are updates that never conflict (#712); what is left here is opening an
+ * intent, closing and a notebook created, against those.
+ */
+const ATTEMPTS = 6;
+
+/** A short wait, longer at each attempt and never the same twice, so writes that met part. */
+function backoff(attempt: number): Promise<void> {
+  const ms = Math.round(attempt * 15 * (0.5 + Math.random()));
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 /** The session, when it is this person's. */
 async function owned(
@@ -114,6 +126,7 @@ async function changed<T>(
     const saved = await deps.work.save(session.value);
     if (saved.ok) return ok({ session: session.value, value: value.value });
     if (!(saved.error instanceof ConcurrencyError) || attempt >= ATTEMPTS) return saved;
+    await backoff(attempt);
   }
 }
 
@@ -298,10 +311,13 @@ export class RecordWorkCall {
     if (call.phase === 'read') {
       const key = readOf(call, notebook);
       if (!key.ok) return key;
-      const done = await changed(this.deps, input.ctx, input.sessionId, (session) =>
-        session.read(rules, key.value, now),
-      );
-      return done.ok ? ok({ session: done.value.session, intent: null }) : done;
+      const session = await owned(this.deps, input.ctx, input.sessionId);
+      if (!session.ok) return session;
+      const read = session.value.read(rules, key.value, now);
+      if (!read.ok) return read;
+      // Added to the session as it stands: reads made at once all land (#712).
+      await this.deps.work.addRead(session.value, key.value, now);
+      return ok({ session: session.value, intent: null });
     }
 
     const work: WorkCall = {
@@ -314,17 +330,34 @@ export class RecordWorkCall {
       profile: call.profile ?? null,
     };
     if (call.phase === 'check') {
-      const done = await changed(this.deps, input.ctx, input.sessionId, (session) =>
-        session.check(rules, work, now),
-      );
-      return done.ok ? ok({ session: done.value.session, intent: done.value.value }) : done;
+      const session = await owned(this.deps, input.ctx, input.sessionId);
+      if (!session.ok) return session;
+      const checked = session.value.check(rules, work, now);
+      if (!checked.ok) return checked;
+      await this.deps.work.touch(session.value, now);
+      return ok({ session: session.value, intent: checked.value });
     }
     const createdNotebook = call.createdNotebook ? call.createdNotebook.trim().toUpperCase() : null;
-    const done = await changed(this.deps, input.ctx, input.sessionId, (session) => {
-      session.done(rules, { ...work, createdNotebook, intent: call.intent ?? null }, now);
-      return ok(undefined);
-    });
-    return done.ok ? ok({ session: done.value.session, intent: null }) : done;
+    const done = { ...work, createdNotebook, intent: call.intent ?? null };
+    if (createdNotebook) {
+      // A notebook created joins its intent, and the session's pointers: a whole write.
+      const changedSession = await changed(this.deps, input.ctx, input.sessionId, (session) => {
+        session.done(rules, done, now);
+        return ok(undefined);
+      });
+      return changedSession.ok
+        ? ok({ session: changedSession.value.session, intent: null })
+        : changedSession;
+    }
+    const session = await owned(this.deps, input.ctx, input.sessionId);
+    if (!session.ok) return session;
+    const credited = session.value.credited(rules, done);
+    if (credited) {
+      session.value.done(rules, done, now);
+      // Added to the intents as they stand: steps recorded at once all land (#712).
+      await this.deps.work.addRan(session.value, credited.intents, call.tool);
+    }
+    return ok({ session: session.value, intent: null });
   }
 }
 

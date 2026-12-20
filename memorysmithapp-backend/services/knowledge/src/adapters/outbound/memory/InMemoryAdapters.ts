@@ -966,6 +966,39 @@ export class InMemoryWorkSessionRepository implements WorkSessionRepository {
     return ok(undefined);
   }
 
+  /** As DynamoDB does it: on the item as it stands, bumping its version, never refused by one. */
+  async addRead(session: WorkSession, read: string, at: Instant): Promise<void> {
+    const key = this.key(session.sessionId);
+    const stored = this.sessions.get(key);
+    if (!stored || stored.finishedAt || stored.reads.includes(read)) return;
+    this.sessions.set(key, {
+      ...stored,
+      reads: [...stored.reads, read],
+      lastCallAt: at,
+      version: stored.version + 1,
+    });
+  }
+
+  async addRan(session: WorkSession, intents: readonly number[], tool: string): Promise<void> {
+    const key = this.key(session.sessionId);
+    const stored = this.sessions.get(key);
+    if (!stored) return;
+    const credited = stored.intents.map((intent, at) =>
+      intents.includes(at) && !intent.ran.includes(tool)
+        ? { ...intent, ran: [...intent.ran, tool] }
+        : intent,
+    );
+    if (credited.every((intent, at) => intent === stored.intents[at])) return;
+    this.sessions.set(key, { ...stored, intents: credited, version: stored.version + 1 });
+  }
+
+  async touch(session: WorkSession, at: Instant): Promise<void> {
+    const key = this.key(session.sessionId);
+    const stored = this.sessions.get(key);
+    if (!stored || stored.finishedAt || stored.lastCallAt.epochMillis >= at.epochMillis) return;
+    this.sessions.set(key, { ...stored, lastCallAt: at });
+  }
+
   async unclosedOf(userId: string): Promise<WorkSession[]> {
     return this.mine()
       .filter((each) => each.userId.value === userId && each.finishedAt === null)

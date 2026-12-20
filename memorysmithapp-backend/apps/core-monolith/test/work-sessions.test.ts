@@ -828,6 +828,58 @@ describe('the core gates every write of a connector, whatever client sent it (#6
   });
 });
 
+describe('reads made at once in one session (#712, RN-AGT-075)', () => {
+  it('records every read of get_template made in parallel, so none of the writes waits again', async () => {
+    const where = await place();
+    const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [where.notebookId]));
+    const folders = Array.from(
+      { length: 8 },
+      (_, at) => `01JFOLDER${String(at).padStart(17, '0')}`,
+    );
+    const answers = await Promise.all(
+      folders.map((folder) =>
+        record(sessionId, {
+          phase: 'read',
+          tool: 'get_template',
+          notebook: where.notebookId,
+          folder,
+        }),
+      ),
+    );
+    expect(answers.map((answer) => answer.status)).toEqual(folders.map(() => 200));
+    const session = await json<WorkSessionDto>(call(`/knowledge/work-sessions/${sessionId}`));
+    expect([...session.reads].sort()).toEqual(
+      folders.map((folder) => `template:${where.notebookId}/${folder}`).sort(),
+    );
+  });
+
+  it('records the steps of writes made in parallel, and lets every one of them through', async () => {
+    const where = await place();
+    const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [where.notebookId]));
+    await record(sessionId, { phase: 'read', tool: 'get_skill', skill: 'write-notes' });
+    await record(sessionId, {
+      phase: 'read',
+      tool: 'get_notebook_context',
+      notebook: where.notebookId,
+    });
+    const write = { tool: 'create_note', notebook: where.notebookId, folder: where.folderId };
+    const checks = await Promise.all(
+      Array.from({ length: 8 }, () => record(sessionId, { phase: 'check', ...write })),
+    );
+    expect(checks.map((answer) => answer.status)).toEqual(checks.map(() => 200));
+    const steps = await Promise.all(
+      ['create_note', 'update_note', 'create_note', 'move_note', 'reorder_note', 'delete_note'].map(
+        (tool) => record(sessionId, { phase: 'done', tool, notebook: where.notebookId, intent: 0 }),
+      ),
+    );
+    expect(steps.map((answer) => answer.status)).toEqual(steps.map(() => 200));
+    const session = await json<WorkSessionDto>(call(`/knowledge/work-sessions/${sessionId}`));
+    expect([...(session.intents[0]?.ran ?? [])].sort()).toEqual(
+      ['create_note', 'delete_note', 'move_note', 'reorder_note', 'update_note'].sort(),
+    );
+  });
+});
+
 describe('two intents that work as different agent profiles in one session (#710, RN-KNW-107)', () => {
   const BODY =
     '## Role\n\nA role.\n\n## Knowledge context\n\nThe cellar.\n\n## Behavioral constraints\n\nNone.\n\n## Limits\n\nNone.';
