@@ -810,3 +810,28 @@ describe('the core gates every write of a connector, whatever client sent it (#6
     expect(search.status).toBe(200);
   });
 });
+
+describe('a Work session is one assistant’s work (#711)', () => {
+  it('names the open sessions when the limit refuses another, and how to close one', async () => {
+    const where = await place();
+    const open: string[] = [];
+    for (let index = 0; index < 3; index++) {
+      open.push((await json<WorkSessionDto>(begin('write-notes', [where.notebookId]))).sessionId);
+    }
+    const fourth = await begin('write-notes', [where.notebookId]);
+    expect(fourth.status).toBe(413);
+    const refused = (await fourth.json()) as {
+      message: string;
+      details: { open: Array<{ sessionId: string; agent: string; intents: string[] }> };
+    };
+    for (const sessionId of open) expect(refused.message).toContain(sessionId);
+    expect(refused.message).toContain('finish_work');
+    expect(refused.message).not.toContain('add_intent(');
+    expect(refused.message).toContain('never add an intent to a session you did not open');
+    expect(refused.details.open.map((each) => each.sessionId)).toEqual(open);
+    expect(refused.details.open[0]).toMatchObject({
+      agent: 'Claude',
+      intents: ['write-notes: What the person asked'],
+    });
+  });
+});

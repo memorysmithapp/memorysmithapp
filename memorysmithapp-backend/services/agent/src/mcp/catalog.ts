@@ -205,8 +205,9 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'profiles, the intent works as one, named in `profile`: the answer carries its whole ' +
       'definition, already read for the session, so its read step is done and there is no ' +
       'get_agent_profile to call for it; that definition is how you work for the rest of the ' +
-      'intent. Reading needs no session. A person holds ' +
-      'at most three open sessions, and one with no call for two hours ends by itself. The ' +
+      'intent. Reading needs no session. A session is the work of the assistant that opened ' +
+      'it alone. A person holds at most three open sessions; with three open, begin_work is ' +
+      'refused naming them, and one with no call for two hours ends by itself. The ' +
       'kinds: ' +
       WORK_KINDS.map((kind) => `\`${kind}\`, ${WORK_KIND_SPECS[kind].summary.toLowerCase()}`).join(
         ' ',
@@ -245,8 +246,10 @@ const DEFINITIONS: readonly ToolDefinition[] = [
     name: 'add_intent',
     title: 'Add an intent to a Work session',
     description:
-      'Adds another intent to an open Work session: what to do when the person asks for more, ' +
-      'or when a write was refused as outside the plan. It takes the same kind, description and ' +
+      'Adds another intent to an open Work session you opened: what to do when the person asks ' +
+      'for more, or when a write was refused as outside the plan. Never add one to a session ' +
+      'you did not open, another assistant’s included: its finish_work closes every intent in ' +
+      'it. It takes the same kind, description and ' +
       'notebooks as begin_work, and answers what the new intent asks before its first write. A ' +
       'new intent that works as an agent profile answers its definition as begin_work does, ' +
       'already read for the session. A session holds up to twelve intents.',

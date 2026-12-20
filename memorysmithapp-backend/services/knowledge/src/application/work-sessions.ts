@@ -208,11 +208,31 @@ export class BeginWorkSession {
     const intent = await resolveProfile(this.deps, input.ctx, input.intent);
     if (!intent.ok) return intent;
     if (open.length >= rules.openLimit) {
+      // Named one by one, so the person can tell which to close (#711): a
+      // session is one assistant's work, and never takes another's intents.
+      const named = open
+        .sort((a, b) => a.sessionId.localeCompare(b.sessionId))
+        .map((each) => ({
+          sessionId: each.sessionId,
+          agent: each.agent.clientName,
+          startedAt: each.startedAt.toISOString(),
+          endsBy: each.expiresAt(rules).toISOString(),
+          intents: each.intents.map((intent) => `${intent.kind}: ${intent.description}`),
+        }));
       return err(
         DomainError.limitExceeded(
-          `This person already holds ${open.length} open Work sessions, the most at once. ` +
-            'Finish one with finish_work before beginning another, or add an intent to one of them with add_intent.',
-          { open: open.map((each) => each.sessionId) },
+          [
+            `This person already holds ${open.length} open Work sessions, the most at once:`,
+            ...named.map(
+              (each) =>
+                `- ${each.sessionId}, opened by ${each.agent} at ${each.startedAt}, ending by itself at ${each.endsBy} if nothing calls it: ${each.intents.join('; ')}`,
+            ),
+            'A Work session is one assistant’s work: never add an intent to a session you did not open. ' +
+              'Close one you opened and no longer need with finish_work, naming it, then begin again. ' +
+              'A session another assistant opened is its work: tell the person which sessions are open, ' +
+              'and close one only when they say so.',
+          ].join('\n'),
+          { open: named },
         ),
       );
     }

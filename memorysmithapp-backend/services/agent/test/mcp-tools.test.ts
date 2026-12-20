@@ -4851,4 +4851,12 @@ describe('the agent profiles of a notebook (#586, RN-AGT-082, RN-AGT-083)', () =
     );
     expect(seen).toMatchObject({ workSession: OWN, agentProfile: 'Smith' });
   });
+
+  it('says a session is the work of the assistant that opened it (#711)', () => {
+    const addIntent = TOOL_CATALOG.find((each) => each.name === 'add_intent');
+    expect(addIntent?.description).toContain('Never add one to a session you did not open');
+    expect(serverInstructions(PRODUCTION_DEFAULT)).toContain(
+      'never add an intent to one you did\nnot open',
+    );
+  });
 });

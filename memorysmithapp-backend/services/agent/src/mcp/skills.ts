@@ -171,6 +171,9 @@ function inASession(kind: WorkKind, more = ''): string {
     `touches, and pass the session it answers as \`session\` to every write and to ` +
     `the reads it waits on. It releases ${spec.releases.map((tool) => `\`${tool}\``).join(', ')}; ` +
     `anything else is another intent, added with \`add_intent\`.${more ? ` ${more}` : ''} ` +
+    `A session is yours alone: never add an intent to a session you did not open, ` +
+    `since whoever closes it closes every intent in it; when \`begin_work\` is refused ` +
+    `because the person holds three open, tell them which, as its answer names them. ` +
     `Close it with \`finish_work\` when you are done, and tell the person what its ` +
     `answer says was left.`
   );
