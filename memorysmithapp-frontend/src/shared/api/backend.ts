@@ -76,6 +76,8 @@ import type {
   PublicModelHistoryDto,
   NotebookModelDto,
   WorkSessionDto,
+  EnterpriseMemberDto,
+  EnterpriseMemberListDto,
 } from '@memorysmithapp/contracts';
 import type {
   FolderNode,
@@ -92,6 +94,14 @@ import { adoptSession } from '../auth/oauth';
 
 export async function getSession(): Promise<SessionDto> {
   return request<SessionDto>('/access/session');
+}
+
+/**
+ * The members of the enterprise subscription, to a member of it (#707,
+ * RN-ACC-050): who they are and their face, and nothing of their notebooks.
+ */
+export async function listEnterpriseMembers(): Promise<EnterpriseMemberDto[]> {
+  return (await request<EnterpriseMemberListDto>('/access/enterprise/members')).members;
 }
 
 /**

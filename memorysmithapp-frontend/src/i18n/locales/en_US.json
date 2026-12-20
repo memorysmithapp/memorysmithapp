@@ -448,7 +448,8 @@
     "planChip": "{{plan}} · {{quota}}",
     "plan": {
       "individual": "Individual plan",
-      "free": "Free subscription"
+      "free": "Free subscription",
+      "enterprise": "Enterprise subscription"
     },
     "of": "of {{quota}}",
     "free": "{{free}} free",
@@ -1384,7 +1385,9 @@
       "changeExplained": "Reducing access applies at once. Increasing it waits for the person to accept again.",
       "licence": "This notebook is a model. Whoever you share it with may reuse and republish it freely, the community included: every distribution of a model is under CC0 1.0.",
       "licenceNoCommunity": "This notebook is a model. Whoever you share it with may reuse and republish it freely: every distribution of a model is under CC0 1.0.",
-      "acceptLicence": "I accept that this model is distributed under CC0 1.0"
+      "acceptLicence": "I accept that this model is distributed under CC0 1.0",
+      "pickMember": "Pick a member of your organization by name or e-mail, or type any e-mail.",
+      "members": "Members of your organization"
     },
     "state": {
       "pending": "Waiting",
@@ -2112,6 +2115,17 @@
       "readOnly": "The free subscription keeps nothing, so nothing was saved. To write your own notebooks, ask for a subscription from the notice at the top of the page.",
       "dailyLimit": "Today's free limit was reached. It opens again tomorrow (UTC); a subscription of your own, asked for from the notice at the top of the page, has no such limit.",
       "edition": "Your name and picture come from the account you sign in with, Google or Microsoft, and are changed there."
+    }
+  },
+  "members": {
+    "menu": "Members",
+    "title": "Members",
+    "help": "The people of your organization who use MemorySmith, with the name, e-mail and picture of each. Nobody sees another person's notebooks: to give somebody one of yours, share it from its card, where they are offered by name.",
+    "you": "you",
+    "empty": "Nobody of your organization has signed in yet.",
+    "columns": {
+      "name": "Name",
+      "email": "E-mail"
     }
   }
 }

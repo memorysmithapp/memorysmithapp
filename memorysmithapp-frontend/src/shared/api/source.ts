@@ -529,6 +529,9 @@ export {
   shareNotebook,
 } from './backend';
 
+// The members of the enterprise subscription, to a member of it (#707).
+export { listEnterpriseMembers } from './backend';
+
 // Notebook models (#353, #354, #359), and a blank notebook beside them: straight
 // to the API, as sharing is.
 export {

@@ -5,6 +5,7 @@ import { intlLocale } from '../../i18n/intl-locale';
 import { listNotebooks, readUsage } from '../../shared/api/source';
 import { queryKeys } from '../../shared/api/query-keys';
 import { useLiveSession } from '../../shared/auth/session';
+import { planLabel } from '../../shared/auth/plan';
 import { formatBytes } from '../../shared/components/StorageBar';
 import { SpaceSkeleton } from '../../shared/components/skeletons';
 import {
@@ -67,7 +68,7 @@ export function SubscriptionSpace() {
   const plan =
     session?.subscriptionType && session.subscriptionQuotaBytes
       ? t('dashboard.planChip', {
-          plan: t(`dashboard.plan.${session.subscriptionType}`),
+          plan: planLabel(session.subscriptionType, t),
           quota: bytes(session.subscriptionQuotaBytes),
         })
       : null;

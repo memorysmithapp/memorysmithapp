@@ -11,7 +11,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import '../../i18n';
+import i18n from '../../i18n';
 import { useLiveSession, type LiveSession } from '../auth/session';
 import { UserMenu } from './UserMenu';
 
@@ -72,5 +72,38 @@ describe('the user menu', () => {
     act(() => root.unmount());
     expect(errors).not.toHaveBeenCalled();
     errors.mockRestore();
+  });
+
+  it('offers the members of the organization only to a member of the enterprise subscription (#707)', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const before = i18n.language;
+    await i18n.changeLanguage('en_US');
+    const items = async (session: LiveSession): Promise<string[]> => {
+      await act(async () => {
+        useLiveSession.setState({ session });
+        root.render(
+          <MemoryRouter>
+            <UserMenu />
+          </MemoryRouter>,
+        );
+      });
+      await act(async () => host.querySelector<HTMLButtonElement>('.user-menu-trigger')!.click());
+      const found = [...document.querySelectorAll('[role="menuitem"]')].map(
+        (each) => each.textContent?.trim() ?? '',
+      );
+      await act(async () => host.querySelector<HTMLButtonElement>('.user-menu-trigger')!.click());
+      return found;
+    };
+
+    expect(await items(ANA)).not.toContain('Members');
+    const member = { ...ANA, inEnterprise: true, federated: true } as LiveSession;
+    expect(await items(member)).toContain('Members');
+    // A member signed in through the provider has the members, and no profile.
+    expect(await items(member)).not.toContain('Profile');
+
+    act(() => root.unmount());
+    await i18n.changeLanguage(before);
   });
 });

@@ -82,6 +82,12 @@ export interface LiveSession {
   readonly requested: boolean;
   /** No link at all, because the free places are taken (#705). */
   readonly freePlacesTaken: boolean;
+  /**
+   * Whether the session acts for a member's own storage in the enterprise
+   * subscription (#707): the members of the organization are listed, and
+   * offered to share a notebook with.
+   */
+  readonly inEnterprise: boolean;
 }
 
 interface SessionStore {
@@ -171,6 +177,8 @@ export const useLiveSession = create<SessionStore>((set) => ({
           inFree: free.inFree,
           requested: free.requested,
           freePlacesTaken: free.placesTaken,
+          // An API that predates the enterprise subscription answers without it.
+          inEnterprise: dto.inEnterprise ?? false,
         },
       });
     } catch (error) {
@@ -208,6 +216,7 @@ export const useLiveSession = create<SessionStore>((set) => ({
                 inFree: false,
                 requested: false,
                 freePlacesTaken: false,
+                inEnterprise: false,
               }
             : null,
       });

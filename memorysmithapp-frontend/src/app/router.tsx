@@ -13,7 +13,7 @@ import {
   modelAddress,
   sharedModelAddress,
 } from '../shared/api/note-address';
-import { CommunityOnly, NotFound, RouteError } from './NotFound';
+import { CommunityOnly, EnterpriseOnly, NotFound, RouteError } from './NotFound';
 import { RequireSession, RootLayout } from './RootLayout';
 
 // Every other page arrives when it is opened (#547; the charts first, #368).
@@ -61,6 +61,9 @@ const ProfilePage = lazyPage(() =>
 );
 const PasswordPage = lazyPage(() =>
   import('../features/profile/PasswordPage').then((module) => module.PasswordPage),
+);
+const MembersPage = lazyPage(() =>
+  import('../features/members/MembersPage').then((module) => module.MembersPage),
 );
 const TransfersPage = lazyPage(() =>
   import('../features/portability/TransfersPage').then((module) => module.TransfersPage),
@@ -219,6 +222,16 @@ export const router = createBrowserRouter([
                   // they sign in with (#168).
                   { path: '/profile', element: <ProfilePage /> },
                   { path: '/transfers', element: <TransfersPage /> },
+                  // The members of the organization, to a member of its
+                  // enterprise subscription, from the menu of the person (#707).
+                  {
+                    path: '/members',
+                    element: (
+                      <EnterpriseOnly>
+                        <MembersPage />
+                      </EnterpriseOnly>
+                    ),
+                  },
                   // The models a person reads, and where a new one starts (#418).
                   { path: '/models', element: <ModelsPage /> },
                   // A model shared as a model reader opens no notebook (#355).

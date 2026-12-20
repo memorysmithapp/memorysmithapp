@@ -115,6 +115,8 @@ export const queryKeys = {
   catalogHistory: (publicId: string) => ['catalog-history', publicId] as const,
   /** The notebooks shared with the person, pending and accepted. */
   incomingShares: () => ['incoming-shares'] as const,
+  /** The members of the enterprise subscription, to a member of it (#707). */
+  enterpriseMembers: () => ['enterprise-members'] as const,
   /** What the notifications button lists (RN-ACC-029). */
   notifications: () => ['notifications'] as const,
 } as const;

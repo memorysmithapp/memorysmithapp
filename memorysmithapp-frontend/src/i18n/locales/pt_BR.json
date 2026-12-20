@@ -448,7 +448,8 @@
     "planChip": "{{plan}} · {{quota}}",
     "plan": {
       "individual": "Plano individual",
-      "free": "Assinatura gratuita"
+      "free": "Assinatura gratuita",
+      "enterprise": "Assinatura corporativa"
     },
     "of": "de {{quota}}",
     "free": "{{free}} livres",
@@ -1387,7 +1388,9 @@
       "changeExplained": "Reduzir o acesso vale na hora. Aumentá-lo espera a pessoa aceitar de novo.",
       "licence": "Este caderno é um Modelo de caderno. Quem o receber pode reutilizá-lo e republicá-lo livremente, inclusive na comunidade: toda distribuição de um modelo é sob CC0 1.0.",
       "licenceNoCommunity": "Este caderno é um Modelo de caderno. Quem o receber pode reutilizá-lo e republicá-lo livremente: toda distribuição de um modelo é sob CC0 1.0.",
-      "acceptLicence": "Aceito que este modelo seja distribuído sob CC0 1.0"
+      "acceptLicence": "Aceito que este modelo seja distribuído sob CC0 1.0",
+      "pickMember": "Escolha um membro da sua organização pelo nome ou e-mail, ou digite qualquer e-mail.",
+      "members": "Membros da sua organização"
     },
     "state": {
       "pending": "Aguardando",
@@ -2115,6 +2118,17 @@
       "readOnly": "A assinatura gratuita não guarda nada, então nada foi salvo. Para escrever seus próprios cadernos, peça uma assinatura pelo aviso no alto da página.",
       "dailyLimit": "O limite gratuito de hoje foi atingido. Ele abre de novo amanhã (UTC); uma assinatura própria, pedida pelo aviso no alto da página, não tem esse limite.",
       "edition": "Seu nome e sua foto vêm da conta com que você entra, Google ou Microsoft, e são alterados lá."
+    }
+  },
+  "members": {
+    "menu": "Membros",
+    "title": "Membros",
+    "help": "As pessoas da sua organização que usam o MemorySmith, com o nome, o e-mail e a foto de cada uma. Ninguém vê os cadernos de outra pessoa: para dar a alguém um caderno seu, compartilhe-o pelo cartão dele, onde ela é oferecida pelo nome.",
+    "you": "você",
+    "empty": "Ninguém da sua organização entrou ainda.",
+    "columns": {
+      "name": "Nome",
+      "email": "E-mail"
     }
   }
 }

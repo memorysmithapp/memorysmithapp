@@ -15,6 +15,7 @@ import {
 import { signOut as endHostedSession } from '../auth/oauth';
 import { loadedRuntimeConfig } from '../config/runtime-config';
 import { gravatarDisplayName } from '../auth/gravatar';
+import { planLabel } from '../auth/plan';
 import { markSignedOut } from '../../features/auth/LoginPage';
 import { Avatar, type AvatarSource } from './Avatar';
 import { StorageBar } from './StorageBar';
@@ -199,7 +200,7 @@ export function UserMenu() {
           <div className="user-menu-chips">
             <span className="chip">{t(`roles.${user.role}`)}</span>
             {user.subscriptionType ? (
-              <span className="chip">{t(`dashboard.plan.${user.subscriptionType}`)}</span>
+              <span className="chip">{planLabel(user.subscriptionType, t)}</span>
             ) : null}
             {user.subscriptionStatus === 'trial' ? (
               <span className="chip">{t('subscriptionStatus.trial')}</span>
@@ -283,10 +284,20 @@ export function UserMenu() {
             profile and no password here: its name and its picture are the
             ones the organization gives (RN-ACC-041, RN-ACC-046). */}
         <div className="user-menu-items" role="none">
-          {/* The divider closes the two items, so an account without them
-              is left with the one under the language, not two in a row. */}
-          {/* Nor on the open edition, whose accounts are Google's and
-              Microsoft's, and give their name and picture (#705). */}
+          {/* The members of the organization, to a member of its enterprise
+              subscription, whichever way they signed in (#707). */}
+          {live?.inEnterprise ? (
+            <MenuItem
+              onSelect={() => go('/members')}
+              trailing={<ChevronRightIcon width={12} height={12} />}
+            >
+              {t('members.menu')}
+            </MenuItem>
+          ) : null}
+          {/* The profile and the password: not for an account of the
+              organization's provider, nor on the open edition, whose accounts
+              are Google's and Microsoft's, and give their name and picture
+              (#705). */}
           {live?.federated || live?.edition === 'open' ? null : (
             <>
               <MenuItem
@@ -307,11 +318,15 @@ export function UserMenu() {
               >
                 {t('password.menu')}
               </MenuItem>
-              {/* The community and About are in the menu of the product, in
-                  the header, and only there (#418). */}
-              <MenuDivider />
             </>
           )}
+          {/* The divider closes the items above, so an account without them
+              is left with the one under the language, not two in a row. The
+              community and About are in the menu of the product, in the
+              header, and only there (#418). */}
+          {live?.inEnterprise || !(live?.federated || live?.edition === 'open') ? (
+            <MenuDivider />
+          ) : null}
           <MenuItem onSelect={handleSignOut} icon={<SignOutIcon width={14} height={14} />}>
             {t('auth.signOut')}
           </MenuItem>

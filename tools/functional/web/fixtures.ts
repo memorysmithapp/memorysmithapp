@@ -133,6 +133,7 @@ export interface Words {
   /** The two entries of the user menu that lead to the person (#168). */
   readonly profileMenu: string;
   readonly passwordMenu: string;
+  readonly membersMenu: string;
   /** The source of a picture that is drawn here and asks nothing of anybody. */
   readonly initials: string;
   /** What the password screen says before it changes anything. */
@@ -250,6 +251,7 @@ export const WORDS: Record<AppLocale, Words> = {
     aboutConnector: 'Connecting your AI assistant',
     profileMenu: 'Your profile',
     passwordMenu: 'Change your password',
+    membersMenu: 'Members',
     initials: 'Your initials',
     endsOtherSessions: 'Changing your password ends every other session',
     cancel: 'Cancel',
@@ -358,6 +360,7 @@ export const WORDS: Record<AppLocale, Words> = {
     aboutConnector: 'Conectando seu assistente de IA',
     profileMenu: 'Seu perfil',
     passwordMenu: 'Trocar a senha',
+    membersMenu: 'Membros',
     initials: 'Suas iniciais',
     endsOtherSessions: 'Trocar a senha encerra todas as outras sessões',
     cancel: 'Cancelar',

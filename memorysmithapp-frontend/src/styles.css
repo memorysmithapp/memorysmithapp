@@ -7431,6 +7431,42 @@ button.attachment-thumb:focus-visible {
   color: var(--text-soft);
 }
 
+/* The person a notebook is shared with, picked from the members of the
+   organization (#707): the list of the field of several values (#629) under
+   the field, each member with their face, name and e-mail. */
+.share-person-control {
+  position: relative;
+}
+.share-member-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.share-member-name,
+.share-member-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-member-name {
+  font-size: var(--text-sm);
+}
+.share-member-email {
+  font-size: var(--text-2xs);
+  color: var(--text-soft);
+}
+
+/* The members of the organization (#707): a list as every list of the
+   product (#647), the face beside the name. */
+.members-list .member-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.members-list .member-email {
+  color: var(--text-soft);
+}
+
 /* The notifications of the top bar: the button of the Controles, and a panel
    of the width and placement of Transfers (#205, #256). */
 .notifications-menu {

@@ -693,6 +693,22 @@ test.describe('the pages of an account', () => {
     }
   });
 
+  test('[page:/members] offers the members of an organization to nobody outside its enterprise subscription, from the menu or at the address (#707)', async ({
+    app,
+    state,
+    words,
+  }) => {
+    // Staging is of the open edition: no session there is a member's storage.
+    await app.goto(`${state.surfaces.site}/`);
+    await app.locator('button.user-menu-trigger').click();
+    await expect(app.getByRole('menuitem', { name: words.membersMenu })).toHaveCount(0);
+    await app.keyboard.press('Escape');
+
+    await app.goto(`${state.surfaces.site}/members`);
+    await expect(app.getByText(words.notFound, { exact: true })).toBeVisible();
+    await expect(app.locator('.members-list')).toHaveCount(0);
+  });
+
   test('[page:/notebooks/:notebookId] opens a notebook on its overview: the notebook in numbers and what changed last (#417)', async ({
     app,
     notebook,
