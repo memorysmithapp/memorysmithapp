@@ -48,6 +48,7 @@ import {
   Share,
   SHARE_PROFILES,
   type ShareProfile,
+  type ShareReading,
   type ShareState,
 } from '../../../domain/share/Share.js';
 import {
@@ -881,23 +882,97 @@ function profileOf(value: unknown): ShareProfile | null {
 }
 
 function parseShare(item: Item): Share {
-  return Share.rehydrate({
-    notebookId: need(NotebookId.create(String(item['notebookId']))),
-    ownerSubscriptionId: need(SubscriptionId.fromClaim(String(item['ownerSubscriptionId']))),
-    ownerUserId: need(UserId.create(String(item['ownerUserId']))),
-    ownerEmail: need(Email.create(String(item['ownerEmail']))),
-    granteeUserId: need(UserId.create(String(item['granteeUserId']))),
-    granteeEmail: need(Email.create(String(item['granteeEmail']))),
-    // A share written before the profiles (#347) carries `access: read`, and is a reader.
-    profile: profileOf(item['profile']) ?? 'reader',
-    pendingProfile: profileOf(item['pendingProfile']),
-    pendingSince: item['pendingSince'] ? need(Instant.fromISO(String(item['pendingSince']))) : null,
-    state: String(item['state']) as ShareState,
-    sharedAt: need(Instant.fromISO(String(item['sharedAt']))),
-    answeredAt: item['answeredAt'] ? need(Instant.fromISO(String(item['answeredAt']))) : null,
-    notifyOwner: Boolean(item['notifyOwner']),
-    ownerSeenAt: item['ownerSeenAt'] ? need(Instant.fromISO(String(item['ownerSeenAt']))) : null,
-  });
+  return Share.rehydrate(
+    {
+      notebookId: need(NotebookId.create(String(item['notebookId']))),
+      ownerSubscriptionId: need(SubscriptionId.fromClaim(String(item['ownerSubscriptionId']))),
+      ownerUserId: need(UserId.create(String(item['ownerUserId']))),
+      ownerEmail: need(Email.create(String(item['ownerEmail']))),
+      granteeUserId: need(UserId.create(String(item['granteeUserId']))),
+      granteeEmail: need(Email.create(String(item['granteeEmail']))),
+      // A share written before the profiles (#347) carries `access: read`, and is a reader.
+      profile: profileOf(item['profile']) ?? 'reader',
+      pendingProfile: profileOf(item['pendingProfile']),
+      pendingSince: item['pendingSince']
+        ? need(Instant.fromISO(String(item['pendingSince'])))
+        : null,
+      state: String(item['state']) as ShareState,
+      sharedAt: need(Instant.fromISO(String(item['sharedAt']))),
+      answeredAt: item['answeredAt'] ? need(Instant.fromISO(String(item['answeredAt']))) : null,
+      notifyOwner: Boolean(item['notifyOwner']),
+      ownerSeenAt: item['ownerSeenAt'] ? need(Instant.fromISO(String(item['ownerSeenAt']))) : null,
+    },
+    item['entity'] === 'SHARED' ? 'grantee' : 'owner',
+  );
+}
+
+type Condition = {
+  ConditionExpression: string;
+  ExpressionAttributeNames: Record<string, string>;
+  ExpressionAttributeValues?: Record<string, unknown>;
+};
+
+/** The item still holds what the share was read as, read as `parseShare` reads it. */
+function holdsCondition(reading: ShareReading): Condition {
+  const names = {
+    '#state': 'state',
+    '#sharedAt': 'sharedAt',
+    '#profile': 'profile',
+    '#pendingProfile': 'pendingProfile',
+  };
+  const values: Record<string, unknown> = {
+    ':state': reading.state,
+    ':sharedAt': reading.sharedAt.toISOString(),
+    ':profile': reading.profile,
+  };
+  // A share written before the profiles carries none, and is read as a reader.
+  const profile =
+    reading.profile === 'reader'
+      ? '(#profile = :profile OR attribute_not_exists(#profile))'
+      : '#profile = :profile';
+  let pending: string;
+  if (reading.pendingProfile) {
+    values[':pendingProfile'] = reading.pendingProfile;
+    pending = '#pendingProfile = :pendingProfile';
+  } else {
+    values[':null'] = 'NULL';
+    pending = '(attribute_not_exists(#pendingProfile) OR attribute_type(#pendingProfile, :null))';
+  }
+  return {
+    ConditionExpression: `#state = :state AND #sharedAt = :sharedAt AND ${profile} AND ${pending}`,
+    ExpressionAttributeNames: names,
+    ExpressionAttributeValues: values,
+  };
+}
+
+/**
+ * The condition of each of the two items of a share on a save (the contract of
+ * `ShareRepository`): the item it was read from exists and still holds what it
+ * was read as, and the other one is gone or holds the same; for a share just
+ * offered, neither waits for an answer nor is accepted.
+ */
+function shareConditions(share: Share): { owner: Condition; grantee: Condition } {
+  const { reading } = share;
+  if (!reading) {
+    const free: Condition = {
+      ConditionExpression: 'attribute_not_exists(PK) OR NOT (#state IN (:pending, :accepted))',
+      ExpressionAttributeNames: { '#state': 'state' },
+      ExpressionAttributeValues: { ':pending': 'pending', ':accepted': 'accepted' },
+    };
+    return { owner: free, grantee: free };
+  }
+  const holds = holdsCondition(reading);
+  const read: Condition = {
+    ...holds,
+    ConditionExpression: `attribute_exists(PK) AND ${holds.ConditionExpression}`,
+  };
+  const other: Condition = {
+    ...holds,
+    ConditionExpression: `attribute_not_exists(PK) OR (${holds.ConditionExpression})`,
+  };
+  return reading.side === 'owner'
+    ? { owner: read, grantee: other }
+    : { owner: other, grantee: read };
 }
 
 /**
@@ -926,49 +1001,77 @@ export class DynamoShareRepository implements ShareRepository {
     private readonly outbox: OutboxSink,
   ) {}
 
-  async save(share: Share): Promise<void> {
-    await this.write(share, [
-      { Put: { TableName: this.tableName, Item: shareItem(share, ownerKey(share), 'SHARE') } },
+  async save(share: Share): Promise<Result<void, ConcurrencyError>> {
+    const when = shareConditions(share);
+    return this.write(share, [
+      {
+        Put: {
+          TableName: this.tableName,
+          Item: shareItem(share, ownerKey(share), 'SHARE'),
+          ...when.owner,
+        },
+      },
       {
         Put: {
           TableName: this.tableName,
           Item: shareItem(share, granteeKey(share.granteeUserId, share.notebookId), 'SHARED'),
+          ...when.grantee,
         },
       },
     ]);
   }
 
-  async saveRevoked(share: Share): Promise<void> {
-    await this.write(share, [
-      { Delete: { TableName: this.tableName, Key: ownerKey(share) } },
+  async saveRevoked(share: Share): Promise<Result<void, ConcurrencyError>> {
+    const when = shareConditions(share);
+    return this.write(share, [
+      { Delete: { TableName: this.tableName, Key: ownerKey(share), ...when.owner } },
       {
         Put: {
           TableName: this.tableName,
           Item: shareItem(share, granteeKey(share.granteeUserId, share.notebookId), 'SHARED'),
+          ...when.grantee,
         },
       },
     ]);
   }
 
-  async saveClosedByGrantee(share: Share): Promise<void> {
-    await this.write(share, [
-      { Put: { TableName: this.tableName, Item: shareItem(share, ownerKey(share), 'SHARE') } },
+  async saveClosedByGrantee(share: Share): Promise<Result<void, ConcurrencyError>> {
+    const when = shareConditions(share);
+    return this.write(share, [
+      {
+        Put: {
+          TableName: this.tableName,
+          Item: shareItem(share, ownerKey(share), 'SHARE'),
+          ...when.owner,
+        },
+      },
       {
         Delete: {
           TableName: this.tableName,
           Key: granteeKey(share.granteeUserId, share.notebookId),
+          ...when.grantee,
         },
       },
     ]);
   }
 
-  async saveOwnerSide(share: Share): Promise<void> {
-    await this.db.send(
-      new PutCommand({
-        TableName: this.tableName,
-        Item: shareItem(share, ownerKey(share), 'SHARE'),
-      }),
-    );
+  async saveOwnerSide(share: Share): Promise<Result<void, ConcurrencyError>> {
+    const when = shareConditions(share);
+    try {
+      await this.db.send(
+        new PutCommand({
+          TableName: this.tableName,
+          Item: shareItem(share, ownerKey(share), 'SHARE'),
+          ...when.owner,
+        }),
+      );
+    } catch (error) {
+      if ((error as { name?: string })?.name === 'ConditionalCheckFailedException') {
+        return { ok: false, error: new ConcurrencyError() };
+      }
+      throw error;
+    }
+    return ok();
   }
 
   async removeOutgoing(share: Share): Promise<void> {
@@ -1057,21 +1160,43 @@ export class DynamoShareRepository implements ShareRepository {
     return items;
   }
 
-  private async write(share: Share, writes: NonNullable<TransactItems>): Promise<void> {
+  private async write(
+    share: Share,
+    writes: NonNullable<TransactItems>,
+  ): Promise<Result<void, ConcurrencyError>> {
     const events = share.pullEvents();
     const partition = `S#${share.ownerSubscriptionId.value}`;
-    await this.db.send(
-      new TransactWriteCommand({
-        TransactItems: [
-          ...writes,
-          ...events.map((event) => ({
-            Put: { TableName: this.tableName, Item: outboxItemFor(event, partition) },
-          })),
-        ],
-      }),
-    );
+    try {
+      await this.db.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            ...writes,
+            ...events.map((event) => ({
+              Put: { TableName: this.tableName, Item: outboxItemFor(event, partition) },
+            })),
+          ],
+        }),
+      );
+    } catch (error) {
+      // A condition of the share's items failed: nothing was written, its events included.
+      if (isConditionRefusal(error)) return { ok: false, error: new ConcurrencyError() };
+      throw error;
+    }
     await this.outbox.published(events);
+    return ok();
   }
 }
 
 type TransactItems = ConstructorParameters<typeof TransactWriteCommand>[0]['TransactItems'];
+
+/** A transaction cancelled because a condition of one of its items failed, and only for that. */
+function isConditionRefusal(error: unknown): boolean {
+  const { name, CancellationReasons } = (error ?? {}) as {
+    name?: string;
+    CancellationReasons?: Array<{ Code?: string }>;
+  };
+  if (name !== 'TransactionCanceledException') return false;
+  // Without the reasons, the only conditions of the transaction are the share's.
+  if (!CancellationReasons) return true;
+  return CancellationReasons.some((reason) => reason.Code === 'ConditionalCheckFailed');
+}

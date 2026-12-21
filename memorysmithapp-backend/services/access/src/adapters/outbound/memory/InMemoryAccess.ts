@@ -6,6 +6,7 @@
 
 import {
   ConcurrencyError,
+  err,
   DomainError,
   ok,
   type AgentIdentity,
@@ -23,7 +24,7 @@ import {
 } from '@memorysmithapp/kernel';
 import { FREE_SUBSCRIPTION_ID } from '@memorysmithapp/contracts';
 import type { Subscription } from '../../../domain/subscription/Subscription.js';
-import { Share } from '../../../domain/share/Share.js';
+import { Share, type ShareReading, type ShareSide } from '../../../domain/share/Share.js';
 import { hourOf, type AccountLocale, type Email, type PersonName } from '../../../domain/values.js';
 import type {
   EnterpriseMember,
@@ -408,23 +409,36 @@ const granteeSide = (grantee: string, notebookId: string): string =>
   `USER#${grantee}|SHARED#${notebookId}`;
 
 /** A copy, so what is kept never changes under a use case still holding it. */
-function copyOf(share: Share): Share {
-  return Share.rehydrate({
-    notebookId: share.notebookId,
-    ownerSubscriptionId: share.ownerSubscriptionId,
-    ownerUserId: share.ownerUserId,
-    ownerEmail: share.ownerEmail,
-    granteeUserId: share.granteeUserId,
-    granteeEmail: share.granteeEmail,
-    profile: share.profile,
-    pendingProfile: share.pendingProfile,
-    pendingSince: share.pendingSince,
-    state: share.state,
-    sharedAt: share.sharedAt,
-    answeredAt: share.answeredAt,
-    notifyOwner: share.notifyOwner,
-    ownerSeenAt: share.ownerSeenAt,
-  });
+function copyOf(share: Share, side: ShareSide): Share {
+  return Share.rehydrate(
+    {
+      notebookId: share.notebookId,
+      ownerSubscriptionId: share.ownerSubscriptionId,
+      ownerUserId: share.ownerUserId,
+      ownerEmail: share.ownerEmail,
+      granteeUserId: share.granteeUserId,
+      granteeEmail: share.granteeEmail,
+      profile: share.profile,
+      pendingProfile: share.pendingProfile,
+      pendingSince: share.pendingSince,
+      state: share.state,
+      sharedAt: share.sharedAt,
+      answeredAt: share.answeredAt,
+      notifyOwner: share.notifyOwner,
+      ownerSeenAt: share.ownerSeenAt,
+    },
+    side,
+  );
+}
+
+/** Whether a stored item still holds what a share was read as. */
+function holds(stored: Share, reading: ShareReading): boolean {
+  return (
+    stored.state === reading.state &&
+    stored.sharedAt.toISOString() === reading.sharedAt.toISOString() &&
+    stored.profile === reading.profile &&
+    stored.pendingProfile === reading.pendingProfile
+  );
 }
 
 /** Both items of a share, under the keys the table uses, and its events published. */
@@ -450,26 +464,48 @@ export class InMemoryShareRepository implements ShareRepository {
     await this.events.publish(share.pullEvents());
   }
 
-  async save(share: Share): Promise<void> {
-    this.db.shares.set(this.owner(share), copyOf(share));
-    this.db.shares.set(this.grantee(share), copyOf(share));
-    await this.publish(share);
+  /**
+   * The condition the table puts on every save of a share: the item it was
+   * read from still holds what it was read as, and the other one is gone or
+   * holds the same; a share just offered finds none waiting or accepted.
+   */
+  private unchanged(share: Share): boolean {
+    const owner = this.db.shares.get(this.owner(share));
+    const grantee = this.db.shares.get(this.grantee(share));
+    const { reading } = share;
+    if (!reading) return !owner?.standsInTheWay && !grantee?.standsInTheWay;
+    const [read, other] = reading.side === 'owner' ? [owner, grantee] : [grantee, owner];
+    return !!read && holds(read, reading) && (!other || holds(other, reading));
   }
 
-  async saveRevoked(share: Share): Promise<void> {
+  async save(share: Share): Promise<Result<void, ConcurrencyError>> {
+    if (!this.unchanged(share)) return err(new ConcurrencyError());
+    this.db.shares.set(this.owner(share), copyOf(share, 'owner'));
+    this.db.shares.set(this.grantee(share), copyOf(share, 'grantee'));
+    await this.publish(share);
+    return ok();
+  }
+
+  async saveRevoked(share: Share): Promise<Result<void, ConcurrencyError>> {
+    if (!this.unchanged(share)) return err(new ConcurrencyError());
     this.db.shares.delete(this.owner(share));
-    this.db.shares.set(this.grantee(share), copyOf(share));
+    this.db.shares.set(this.grantee(share), copyOf(share, 'grantee'));
     await this.publish(share);
+    return ok();
   }
 
-  async saveClosedByGrantee(share: Share): Promise<void> {
-    this.db.shares.set(this.owner(share), copyOf(share));
+  async saveClosedByGrantee(share: Share): Promise<Result<void, ConcurrencyError>> {
+    if (!this.unchanged(share)) return err(new ConcurrencyError());
+    this.db.shares.set(this.owner(share), copyOf(share, 'owner'));
     this.db.shares.delete(this.grantee(share));
     await this.publish(share);
+    return ok();
   }
 
-  async saveOwnerSide(share: Share): Promise<void> {
-    this.db.shares.set(this.owner(share), copyOf(share));
+  async saveOwnerSide(share: Share): Promise<Result<void, ConcurrencyError>> {
+    if (!this.unchanged(share)) return err(new ConcurrencyError());
+    this.db.shares.set(this.owner(share), copyOf(share, 'owner'));
+    return ok();
   }
 
   async removeOutgoing(share: Share): Promise<void> {
@@ -484,26 +520,26 @@ export class InMemoryShareRepository implements ShareRepository {
     const found = this.db.shares.get(
       ownerSide(owner.subscriptionId.value, notebookId.value, grantee.value),
     );
-    return found ? copyOf(found) : null;
+    return found ? copyOf(found, 'owner') : null;
   }
 
   async listOutgoing(owner: SubscriptionContext, notebookId: NotebookId | null): Promise<Share[]> {
     const prefix = `S#${owner.subscriptionId.value}|SHARE#${notebookId ? `${notebookId.value}#` : ''}`;
     return [...this.db.shares.entries()]
       .filter(([key]) => key.startsWith(prefix))
-      .map(([, share]) => copyOf(share));
+      .map(([, share]) => copyOf(share, 'owner'));
   }
 
   async findIncoming(grantee: UserId, notebookId: NotebookId): Promise<Share | null> {
     const found = this.db.shares.get(granteeSide(grantee.value, notebookId.value));
-    return found ? copyOf(found) : null;
+    return found ? copyOf(found, 'grantee') : null;
   }
 
   async listIncoming(grantee: UserId): Promise<Share[]> {
     const prefix = `USER#${grantee.value}|SHARED#`;
     return [...this.db.shares.entries()]
       .filter(([key]) => key.startsWith(prefix))
-      .map(([, share]) => copyOf(share));
+      .map(([, share]) => copyOf(share, 'grantee'));
   }
 
   async dismissIncoming(grantee: UserId, notebookId: NotebookId): Promise<void> {

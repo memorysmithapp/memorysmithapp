@@ -90,10 +90,31 @@ export interface ShareProps {
   readonly ownerSeenAt: Instant | null;
 }
 
+/** Which of its two items a share was read from. */
+export type ShareSide = 'owner' | 'grantee';
+
+/**
+ * What a share held when it was read, and from which of its two items. A save
+ * writes only while that item still holds it, and the other one is gone or
+ * holds the same, so a change made in between is never written over: an
+ * acceptance read before a revocation cannot open the door again (RN-ACC-028).
+ */
+export interface ShareReading {
+  readonly side: ShareSide;
+  readonly state: ShareState;
+  readonly sharedAt: Instant;
+  readonly profile: ShareProfile;
+  readonly pendingProfile: ShareProfile | null;
+}
+
 export class Share {
   private readonly events: DomainEvent[] = [];
 
-  private constructor(private props: ShareProps) {}
+  private constructor(
+    private props: ShareProps,
+    /** What it was read as; null for a share just offered, which nothing stored yet. */
+    readonly reading: ShareReading | null,
+  ) {}
 
   /** A share the owner asks for, with the profile they chose (RN-ACC-024). */
   static offer(
@@ -112,22 +133,32 @@ export class Share {
     if (input.granteeUserId.equals(input.ownerUserId)) {
       return err(DomainError.validation('A notebook is not shared with its own owner'));
     }
-    const share = new Share({
-      ...input,
-      pendingProfile: null,
-      pendingSince: null,
-      state: 'pending',
-      sharedAt: by.at,
-      answeredAt: null,
-      notifyOwner: false,
-      ownerSeenAt: null,
-    });
+    const share = new Share(
+      {
+        ...input,
+        pendingProfile: null,
+        pendingSince: null,
+        state: 'pending',
+        sharedAt: by.at,
+        answeredAt: null,
+        notifyOwner: false,
+        ownerSeenAt: null,
+      },
+      null,
+    );
     share.record('NotebookShared', by);
     return ok(share);
   }
 
-  static rehydrate(props: ShareProps): Share {
-    return new Share(props);
+  /** A share as one of its items stores it, remembering what it was read as. */
+  static rehydrate(props: ShareProps, readFrom: ShareSide): Share {
+    return new Share(props, {
+      side: readFrom,
+      state: props.state,
+      sharedAt: props.sharedAt,
+      profile: props.profile,
+      pendingProfile: props.pendingProfile,
+    });
   }
 
   get notebookId(): NotebookId {

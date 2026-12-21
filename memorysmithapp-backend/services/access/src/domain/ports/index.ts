@@ -310,18 +310,25 @@ export interface PictureTypes {
  * subscription of the owner, read from the stored item and never from a
  * request.
  */
+/**
+ * Every save of a share is refused with a `ConcurrencyError`, writing nothing,
+ * when the share changed since it was read (`Share.reading`): the item it was
+ * read from no longer holds what it held, or the other one holds something
+ * else. A share just offered is refused when a share of the same notebook with
+ * the same person already waits for an answer or is accepted.
+ */
 export interface ShareRepository {
   /** Both items, written together with the events of the transition. */
-  save(share: Share): Promise<void>;
+  save(share: Share): Promise<Result<void, ConcurrencyError>>;
   /**
    * The owner revoked: their item goes, and the grantee's stays as the notice
    * of it until they dismiss it (RN-ACC-029).
    */
-  saveRevoked(share: Share): Promise<void>;
+  saveRevoked(share: Share): Promise<Result<void, ConcurrencyError>>;
   /** The grantee answered no or left: their item goes, the owner's says so. */
-  saveClosedByGrantee(share: Share): Promise<void>;
+  saveClosedByGrantee(share: Share): Promise<Result<void, ConcurrencyError>>;
   /** Only the owner's item, for what the grantee never sees: a notice dismissed. */
-  saveOwnerSide(share: Share): Promise<void>;
+  saveOwnerSide(share: Share): Promise<Result<void, ConcurrencyError>>;
   /** A rejected or departed line taken off the owner's list; the grantee holds nothing. */
   removeOutgoing(share: Share): Promise<void>;
   /** The share of one notebook with one person, from the owner's side. */

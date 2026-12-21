@@ -10,6 +10,7 @@
 
 import {
   type Authorship,
+  ConcurrencyError,
   DomainError,
   err,
   Instant,
@@ -56,6 +57,25 @@ export function ownerGrantsOnce(notebooks: SharedNotebooks): (share: Share) => P
     }
     return answer;
   };
+}
+
+/**
+ * Runs a change of a share again, from a fresh read, when the share changed
+ * between reading it and saving it, up to three times before answering the
+ * conflict. Each run reads what it decides on, so a revocation that landed in
+ * between is what the next run finds: an acceptance read before it answers
+ * that the notebook is not found, and the revocation itself still revokes
+ * (RN-ACC-028).
+ */
+async function onFreshRead(
+  run: () => Promise<Result<void, DomainError>>,
+): Promise<Result<void, DomainError>> {
+  let result = await run();
+  for (let attempt = 1; attempt < 3; attempt++) {
+    if (result.ok || !(result.error instanceof ConcurrencyError)) return result;
+    result = await run();
+  }
+  return result;
 }
 
 async function ownerOf(
@@ -126,6 +146,12 @@ export class ShareNotebook {
     acceptLicence?: boolean;
     by: Authorship;
   }): Promise<Result<void, DomainError>> {
+    return onFreshRead(() => this.attempt(input));
+  }
+
+  private async attempt(
+    input: Parameters<ShareNotebook['execute']>[0],
+  ): Promise<Result<void, DomainError>> {
     const owned = await ownerOf(this.deps, input.context);
     if (!owned.ok) return owned;
 
@@ -164,8 +190,7 @@ export class ShareNotebook {
       input.by,
     );
     if (!share.ok) return share;
-    await this.deps.shares.save(share.value);
-    return ok();
+    return this.deps.shares.save(share.value);
   }
 }
 
@@ -211,6 +236,12 @@ export class RevokeShare {
     grantee: UserId;
     by: Authorship;
   }): Promise<Result<void, DomainError>> {
+    return onFreshRead(() => this.attempt(input));
+  }
+
+  private async attempt(
+    input: Parameters<RevokeShare['execute']>[0],
+  ): Promise<Result<void, DomainError>> {
     const owned = await ownerOf(this.deps, input.context);
     if (!owned.ok) return owned;
     const share = await this.deps.shares.findOutgoing(
@@ -228,8 +259,7 @@ export class RevokeShare {
     }
     const revoked = share.revoke(input.by);
     if (!revoked.ok) return revoked;
-    await this.deps.shares.saveRevoked(share);
-    return ok();
+    return this.deps.shares.saveRevoked(share);
   }
 }
 
@@ -249,6 +279,12 @@ export class ChangeShareProfile {
     acceptLicence?: boolean;
     by: Authorship;
   }): Promise<Result<void, DomainError>> {
+    return onFreshRead(() => this.attempt(input));
+  }
+
+  private async attempt(
+    input: Parameters<ChangeShareProfile['execute']>[0],
+  ): Promise<Result<void, DomainError>> {
     const owned = await ownerOf(this.deps, input.context);
     if (!owned.ok) return owned;
     const notebook = await this.deps.notebooks.own(input.context, input.notebookId);
@@ -269,8 +305,7 @@ export class ChangeShareProfile {
     if (!distributable.ok) return distributable;
     const changed = share.changeProfile(input.profile, input.by);
     if (!changed.ok) return changed;
-    await this.deps.shares.save(share);
-    return ok();
+    return this.deps.shares.save(share);
   }
 }
 
@@ -284,14 +319,19 @@ export class AnswerShareIncrease {
     accept: boolean;
     by: Authorship;
   }): Promise<Result<void, DomainError>> {
+    return onFreshRead(() => this.attempt(input));
+  }
+
+  private async attempt(
+    input: Parameters<AnswerShareIncrease['execute']>[0],
+  ): Promise<Result<void, DomainError>> {
     const share = await this.deps.shares.findIncoming(input.user, input.notebookId);
     if (!share?.isOpen || !(await this.deps.notebooks.ownerGrantsAccess(share))) {
       return err(DomainError.notFound('Notebook not found'));
     }
     const answered = share.answerIncrease(input.accept, input.by);
     if (!answered.ok) return answered;
-    await this.deps.shares.save(share);
-    return ok();
+    return this.deps.shares.save(share);
   }
 }
 
@@ -304,6 +344,12 @@ export class DismissShareAnswer {
     notebookId: NotebookId;
     grantee: UserId;
   }): Promise<Result<void, DomainError>> {
+    return onFreshRead(() => this.attempt(input));
+  }
+
+  private async attempt(
+    input: Parameters<DismissShareAnswer['execute']>[0],
+  ): Promise<Result<void, DomainError>> {
     const owned = await ownerOf(this.deps, input.context);
     if (!owned.ok) return owned;
     const share = await this.deps.shares.findOutgoing(
@@ -313,8 +359,7 @@ export class DismissShareAnswer {
     );
     if (!share) return err(DomainError.notFound('This notebook is not shared with that person'));
     share.markSeen(Instant.now());
-    await this.deps.shares.saveOwnerSide(share);
-    return ok();
+    return this.deps.shares.saveOwnerSide(share);
   }
 }
 
@@ -361,18 +406,22 @@ export class AnswerShare {
     accept: boolean;
     by: Authorship;
   }): Promise<Result<void, DomainError>> {
+    return onFreshRead(() => this.attempt(input));
+  }
+
+  private async attempt(
+    input: Parameters<AnswerShare['execute']>[0],
+  ): Promise<Result<void, DomainError>> {
     const share = await this.visible(input.user, input.notebookId);
     if (!share) return err(DomainError.notFound('Notebook not found'));
     if (input.accept) {
       const accepted = share.accept(input.by);
       if (!accepted.ok) return accepted;
-      await this.deps.shares.save(share);
-      return ok();
+      return this.deps.shares.save(share);
     }
     const rejected = share.reject(input.by);
     if (!rejected.ok) return rejected;
-    await this.deps.shares.saveClosedByGrantee(share);
-    return ok();
+    return this.deps.shares.saveClosedByGrantee(share);
   }
 
   private async visible(user: UserId, notebookId: NotebookId): Promise<Share | null> {
@@ -393,13 +442,18 @@ export class LeaveShare {
     notifyOwner: boolean;
     by: Authorship;
   }): Promise<Result<void, DomainError>> {
+    return onFreshRead(() => this.attempt(input));
+  }
+
+  private async attempt(
+    input: Parameters<LeaveShare['execute']>[0],
+  ): Promise<Result<void, DomainError>> {
     const share = await this.deps.shares.findIncoming(input.user, input.notebookId);
     if (!share || share.state !== 'accepted')
       return err(DomainError.notFound('Notebook not found'));
     const left = share.leave(input.notifyOwner, input.by);
     if (!left.ok) return left;
-    await this.deps.shares.saveClosedByGrantee(share);
-    return ok();
+    return this.deps.shares.saveClosedByGrantee(share);
   }
 }
 
