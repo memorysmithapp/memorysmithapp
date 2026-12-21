@@ -14,6 +14,7 @@ import {
   checkClaude,
   checkFooters,
   checkLinks,
+  checkPinnedActions,
   checkVersion,
   checkWorkspaceVersions,
   headingAnchors,
@@ -56,6 +57,8 @@ const FILES = {
   'ARCHITECTURE.md':
     '# Architecture\n\n### INV-01 The version has one home\n\n```md\n[not a link](missing.md)\nLast revised: inside a code block is fine\n```\n',
   'docs/guide.md': 'Back to [the agents](../AGENTS.md).\n',
+  '.github/workflows/ci.yml':
+    'jobs:\n  quality:\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n      - uses: ./.github/actions/local\n',
 };
 
 let roots = [];
@@ -375,6 +378,72 @@ describe('7. every package of the workspace carries the one version', () => {
       }),
     );
     assert.match(problems[0], /playground\/package.json: version 9.9.9 differs/);
+  });
+});
+
+describe('8. every action of another repository is pinned by its commit', () => {
+  const PINNED = 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce';
+
+  test('passes on a commit with its release, a local action and a container', () => {
+    assert.deepEqual(
+      checkPinnedActions(
+        repository({
+          '.github/workflows/ci.yml': [
+            'jobs:',
+            '  quality:',
+            '    steps:',
+            `      - uses: ${PINNED} # v7.2.0`,
+            `      - uses: '${PINNED}' # v7.2.0`,
+            '      - uses: ./.github/actions/local',
+            '      - uses: docker://alpine:3.20',
+            '  reused:',
+            '    uses: ./.github/workflows/other.yml',
+            '',
+          ].join('\n'),
+          '.github/actions/local/action.yml': `runs:\n  steps:\n    - uses: ${PINNED} # v7.2.0\n`,
+        }),
+      ),
+      [],
+    );
+  });
+
+  test('passes in a repository with no workflow', () => {
+    assert.deepEqual(checkPinnedActions(repository({ '.github/workflows/ci.yml': null })), []);
+  });
+
+  test('fails on a tag, a branch, a short commit or no ref, wherever under .github', () => {
+    const problems = checkPinnedActions(
+      repository({
+        '.github/workflows/ci.yml': [
+          'jobs:',
+          '  quality:',
+          '    steps:',
+          '      - uses: actions/checkout@v7',
+          '      - uses: pnpm/action-setup@main',
+          '      - uses: actions/setup-node@8fccf15 # v7.2.0',
+          '      - uses: "aws-actions/configure-aws-credentials@v6.3.3"',
+          '      - uses: some/action',
+          '',
+        ].join('\n'),
+        '.github/actions/local/action.yml':
+          'runs:\n  steps:\n    - uses: actions/upload-artifact@v7\n',
+      }),
+    );
+    assert.equal(problems.length, 6);
+    assert.match(problems[0], /^\.github\/actions\/local\/action\.yml:3: actions\/upload-artifact/);
+    assert.match(
+      problems[1],
+      /^\.github\/workflows\/ci\.yml:4: actions\/checkout is taken by "v7"/,
+    );
+    assert.match(problems[5], /some\/action is taken by "no ref"/);
+  });
+
+  test('fails on a commit that names no release', () => {
+    const problems = checkPinnedActions(
+      repository({ '.github/workflows/ci.yml': `steps:\n  - uses: ${PINNED}\n` }),
+    );
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /names no release/);
   });
 });
 

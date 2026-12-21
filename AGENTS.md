@@ -93,7 +93,7 @@ Each command with the directory it runs in, what it does, and the date somebody 
 | Command | Run in | What it does | Last verified |
 |---|---|---|---|
 | `pnpm install` | The root | Installs the workspace, with the pnpm of `packageManager` | 2026-10-18 |
-| `pnpm quality` | The root | The checks of the documents and the version (`scripts/quality.mjs`) | 2026-10-18 |
+| `pnpm quality` | The root | The checks of the documents, the version and the pins of the workflows' actions (`scripts/quality.mjs`) | 2026-12-20 |
 | `pnpm test` | The root | The tests of those checks, then every unit suite of the workspace | 2026-10-18 |
 | `pnpm typecheck`, `pnpm lint`, `pnpm format`, `pnpm depcruise` | The root | The rest of what CI runs ([SDLC §8](docs/SDLC.md#8-tests-and-review)) | 2026-10-18 |
 | `pnpm release-checks`, `pnpm release-notes [X.Y.Z]` | `memorysmithapp-infra` | Whether the version can be released; the notes of a version | 2026-10-18 |

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// The checks of the Quality workflow: what the documents promise about themselves and the version.
+// The checks of the Quality workflow: what the documents promise about themselves and the version,
+// and that the workflows run the actions of other repositories by their commit.
 // No dependency beyond Node. Run from the root: `pnpm run quality`.
 
 import { execFileSync } from 'node:child_process';
@@ -414,6 +415,49 @@ export function checkWorkspaceVersions(root) {
   return problems;
 }
 
+// The `uses:` of a step or a job, its target unquoted, and what its comment says.
+const USES = /^\s*(?:-\s+)?uses:\s*(['"]?)([^'"\s#]+)\1\s*(?:#\s*(.*))?$/;
+
+// The YAML files under .github, at any depth: the workflows, and any action of the repository.
+function githubYamlFiles(root) {
+  const directory = join(root, '.github');
+  if (!existsSync(directory)) return [];
+  return walk(root, directory)
+    .filter((file) => /\.ya?ml$/.test(file))
+    .sort();
+}
+
+// 8. Every action a workflow takes from another repository is pinned by the full commit it runs,
+// with its release in a comment: a tag moved upstream then changes nothing here, and Dependabot
+// proposes the next commit as a pull request. A local action (`./…`) and a container
+// (`docker://…`) are not taken from another repository.
+export function checkPinnedActions(root) {
+  const problems = [];
+  for (const file of githubYamlFiles(root)) {
+    readText(root, file)
+      .split('\n')
+      .forEach((text, index) => {
+        const match = text.match(USES);
+        if (!match) return;
+        const target = match[2];
+        if (target.startsWith('./') || target.startsWith('docker://')) return;
+        const at = target.lastIndexOf('@');
+        const action = at === -1 ? target : target.slice(0, at);
+        const ref = at === -1 ? '' : target.slice(at + 1);
+        if (!/^[0-9a-f]{40}$/.test(ref)) {
+          problems.push(
+            `${file}:${index + 1}: ${action} is taken by "${ref || 'no ref'}"; pin it by the full 40-character commit its release names, the release in a comment: uses: ${action}@<sha> # vX.Y.Z`,
+          );
+        } else if (!match[3]?.trim()) {
+          problems.push(
+            `${file}:${index + 1}: ${action} names no release; write it in a comment after the commit: # vX.Y.Z`,
+          );
+        }
+      });
+  }
+  return problems;
+}
+
 export function runChecks(
   root,
   branch = currentBranch(root),
@@ -435,6 +479,10 @@ export function runChecks(
     {
       name: 'Every package of the workspace carries the one version',
       problems: checkWorkspaceVersions(root),
+    },
+    {
+      name: 'Every action of another repository is pinned by its commit',
+      problems: checkPinnedActions(root),
     },
   ];
 }
