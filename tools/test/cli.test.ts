@@ -25,6 +25,7 @@ describe('pnpm tools', () => {
       'free',
       'subscriptions',
       'enterprise',
+      'catalog',
       'accounts',
       'data',
       'report',
@@ -71,6 +72,13 @@ describe('pnpm tools', () => {
     expect(asksForHelp(['costs', '--month', '2026-11'])).toBe(false);
     expect(asksForHelp(['--project', 'api', '--', '--help'])).toBe(false);
     expect(helpOf(commandNamed('report')!)).toContain('pnpm tools report costs');
+  });
+
+  it('names the subcommand of catalog and what it takes in its help (RN-PRT-100)', () => {
+    const help = helpOf(commandNamed('catalog')!);
+    expect(help).toContain('withdraw');
+    expect(help).toContain('--model <publicId>');
+    expect(help).toContain('--reason');
   });
 
   it('has no command that delivers', () => {

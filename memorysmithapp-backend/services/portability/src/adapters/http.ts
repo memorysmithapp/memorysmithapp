@@ -196,6 +196,8 @@ function modelToDto(model: NotebookModel): Record<string, unknown> {
     updatedAt: model.updatedAt,
     // Null while the model was never distributed: it is its author's (#357).
     licence: model.licenceAcceptedAt ? MODEL_LICENCE : null,
+    // That the operator of the installation withdrew it, and why (RN-PRT-100).
+    withdrawal: model.withdrawal ?? null,
   };
 }
 
@@ -356,6 +358,8 @@ export function createPortabilityRoutes(
         name,
         sharedBy,
         publication: publications[at] ?? null,
+        // The community is its owner's business, not a reader's (#360).
+        ...(sharedBy === null ? {} : { withdrawal: null }),
       })),
     });
   });
@@ -368,7 +372,13 @@ export function createPortabilityRoutes(
     // Where it stands in the community catalog, for whoever reads it here (#360).
     const publication =
       sharedBy === null ? await useCases.publicationOf(request).execute(model.notebookId) : null;
-    return c.json({ ...modelToDto(model), name, sharedBy, publication });
+    return c.json({
+      ...modelToDto(model),
+      name,
+      sharedBy,
+      publication,
+      ...(sharedBy === null ? {} : { withdrawal: null }),
+    });
   });
 
   /** The model notebook as it stands, read whole (#431). */

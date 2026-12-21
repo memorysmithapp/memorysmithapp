@@ -8,6 +8,7 @@
  */
 
 import { join } from 'node:path';
+import { CATALOG_SUBCOMMANDS } from '../commands/lib/catalog.js';
 import { jobSummary, MAINTENANCE_JOBS } from '../commands/lib/maintenance.js';
 import { REPOSITORY_ROOT } from '../commands/lib/repository.js';
 
@@ -56,7 +57,7 @@ export const GROUPS: readonly Group[] = [
   {
     name: 'Platform',
     summary:
-      "What the platform administrator decides, through the platform's routes: the free subscription of an open installation (#705), the enterprise subscription of an organization's (#707)",
+      "What the platform administrator decides, through the platform's routes: the free subscription of an open installation (#705), the enterprise subscription of an organization's (#707), a model of the community taken out (RN-PRT-100)",
     commands: [
       {
         name: 'free',
@@ -91,6 +92,19 @@ export const GROUPS: readonly Group[] = [
           "  the account. Through the organization's provider, leaving is the provider's act.",
         ],
         runner: { kind: 'tsx', entry: join(TOOLS, 'commands/enterprise.ts') },
+      },
+      {
+        name: 'catalog',
+        summary: 'The community catalog: taking a published model out of it, saying why',
+        usage: [
+          'pnpm tools catalog withdraw --environment production --model <publicId> --reason "<text>"',
+          '  --model is the public identifier of the model, the 26 characters at the end of its',
+          '  address in the community. Its owner reads that the operator of this installation',
+          '  withdrew it, and the reason, and may publish it again, as a new publication.',
+        ],
+        runner: { kind: 'tsx', entry: join(TOOLS, 'commands/catalog.ts') },
+        subcommandsHeading: 'Subcommands',
+        subcommands: CATALOG_SUBCOMMANDS,
       },
       {
         name: 'accounts',

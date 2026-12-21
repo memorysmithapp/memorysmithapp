@@ -23,8 +23,8 @@ import {
   NoteId,
   NotebookId,
   ok,
+  SubscriptionId,
   type SubscriptionContext,
-  type SubscriptionId,
 } from '@memorysmithapp/kernel';
 import { CognitoTokenVerifier } from '@memorysmithapp/svc-access/adapters/auth';
 import type { AccessRequest, AccessUseCases } from '@memorysmithapp/svc-access/adapters/http';
@@ -247,6 +247,7 @@ import {
 } from '@memorysmithapp/svc-portability/application/uploads';
 import { createApp } from './app.js';
 import { DynamoCatalogStore } from '@memorysmithapp/svc-portability/adapters/catalog';
+import { DynamoModelStore } from '@memorysmithapp/svc-portability/adapters/dynamo';
 import {
   CreateFromCatalog,
   PublicationOf,
@@ -263,6 +264,7 @@ import {
   NO_EDGE_CACHE,
   closedCatalog,
   communityOf,
+  platformCatalogUseCasesOf,
   publicCatalogUseCasesOf,
 } from './catalog.js';
 import {
@@ -1128,6 +1130,20 @@ const app = createApp({
   discoveryUseCases,
   portabilityUseCases,
   publicCatalog: publicCatalogUseCasesOf(catalogReading, buildModelReadingOf(infra)),
+  // The operator's withdrawal writes in the subscription the entry names its
+  // model and the outbox of its notebook, and reads no note (RN-PRT-100, INV-12).
+  platformCatalog: platformCatalogUseCasesOf({
+    catalog,
+    cache: catalogCache,
+    of: (entry) => {
+      const subscriptionId = SubscriptionId.fromClaim(entry.subscriptionId);
+      if (!subscriptionId.ok) throw new Error('A catalog entry named an unusable subscription');
+      return {
+        models: new DynamoModelStore(infra.db, infra.portabilityTable, entry.subscriptionId),
+        events: new DynamoNotebookOutbox(infra.db, infra.knowledgeTable, subscriptionId.value),
+      };
+    },
+  }),
   community,
   nameOf: async (email) => {
     const parsed = Email.create(email);

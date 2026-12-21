@@ -1871,8 +1871,11 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'model is shared. A model shared with this person from another subscription names its ' +
       'owner in `sharedBy`, and only its owner changes it. `licence` is `CC0-1.0` once the ' +
       'model was distributed: whoever receives it may reuse and republish it freely, the ' +
-      'community included, so say so before the person shares one. A notebook that is no model ' +
-      'answers NOT_FOUND.',
+      'community included, so say so before the person shares one. `publication` is what the ' +
+      'model is published as in the community, or null; `withdrawal`, when not null, says the ' +
+      'operator of this installation withdrew it from the community, with its `reason` and ' +
+      'when, which tell the person: publishing it again is a new publication. A notebook that ' +
+      'is no model answers NOT_FOUND.',
     inputSchema: object({ notebook: notebookArgument }, ['notebook']),
     annotations: { readOnlyHint: true },
   },

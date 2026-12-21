@@ -61,6 +61,7 @@ describe('the catalog of a community turned off', () => {
       '/public/catalog/01JBQ2X0000000000000000009/contents',
       '/portability/catalog/01JBQ2X0000000000000000009/notebooks',
       '/portability/models/01JBQ2X0000000000000000001/publication',
+      '/access/platform/catalog/01JBQ2X0000000000000000009/withdraw',
       '/knowledge/community-tags',
       '/knowledge/community-tags/01JBQ2X0000000000000000009',
     ]) {
@@ -70,6 +71,7 @@ describe('the catalog of a community turned off', () => {
       '/portability/models/01JBQ2X0000000000000000001',
       '/portability/models/01JBQ2X0000000000000000001/notebooks',
       '/public/catalogue',
+      '/access/platform/subscriptions',
       '/knowledge/notebooks',
       '/knowledge/community-tagsx',
     ]) {

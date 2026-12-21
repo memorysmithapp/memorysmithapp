@@ -2,7 +2,8 @@
  * The community catalog (#360), against the deployed environment: a model
  * published by the owner of the second subscription of the run, found and read
  * with no account, created from by the owner of the first, and withdrawn by its
- * author, the one who withdraws a model (#439).
+ * author; and one the operator of the installation withdraws, saying why, which
+ * its author reads (RN-PRT-100). Nobody reports a model (#439).
  */
 
 import { randomBytes } from 'node:crypto';
@@ -121,6 +122,64 @@ test.describe('the community catalog', () => {
       }
     } finally {
       if (created) await owner.call('DELETE', `/knowledge/notebooks/${created}`);
+      await other.call('DELETE', `/knowledge/notebooks/${notebookId}`);
+    }
+  });
+
+  test('[route:POST /access/platform/catalog/:p/withdraw] lets the operator of the installation withdraw a published model, saying why, which its owner reads, and nobody else (RN-PRT-100)', async ({
+    admin,
+    other,
+    owner,
+    anonymous,
+  }) => {
+    const marker = `withdrawn${randomBytes(4).toString('hex')}`;
+    const reason = `A functional case withdraws it (${marker})`;
+    const notebookId = await modelOf(other, `Findings ${marker}`);
+
+    try {
+      const published = await other.ok<PublicModel>(
+        'PUT',
+        `/portability/models/${notebookId}/publication`,
+        { language: 'en', acceptLicence: true },
+      );
+      const path = `/access/platform/catalog/${published.publicId}/withdraw`;
+
+      // Nobody but the operator, the model's own author included.
+      expect((await owner.call('POST', path, { reason })).status).toBe(404);
+      expect((await other.call('POST', path, { reason })).status).toBe(404);
+      expect((await anonymous.call('GET', `/public/catalog/${published.publicId}`)).status).toBe(
+        200,
+      );
+
+      expect((await admin.call('POST', path, { reason: ' ' })).status).toBe(400);
+      expect((await admin.call('POST', path, { reason })).status).toBe(204);
+      expect((await anonymous.call('GET', `/public/catalog/${published.publicId}`)).status).toBe(
+        404,
+      );
+      expect((await admin.call('POST', path, { reason })).status).toBe(404);
+
+      // Its owner reads that the operator withdrew it, and why.
+      const model = await other.ok<{
+        publication: unknown;
+        withdrawal: { by: string; reason: string } | null;
+      }>('GET', `/portability/models/${notebookId}`);
+      expect(model.publication).toBeNull();
+      expect(model.withdrawal).toMatchObject({ by: 'operator', reason });
+
+      // And the trail of the notebook keeps it, with the reason.
+      const activity = await eventually(
+        'the withdrawal to reach the trail of the notebook',
+        () =>
+          other.ok<{ entries: Array<{ type: string; payload: Record<string, unknown> }> }>(
+            'GET',
+            `/audit/notebooks/${notebookId}/activity`,
+          ),
+        (answer) => answer.entries.some((entry) => entry.type === 'ModelWithdrawnByOperator'),
+      );
+      expect(
+        activity.entries.find((entry) => entry.type === 'ModelWithdrawnByOperator')?.payload,
+      ).toMatchObject({ reason });
+    } finally {
       await other.call('DELETE', `/knowledge/notebooks/${notebookId}`);
     }
   });

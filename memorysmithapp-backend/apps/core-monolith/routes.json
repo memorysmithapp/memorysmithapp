@@ -99,6 +99,7 @@
   "POST /access/notebooks/:v/shares",
   "POST /access/notebooks/:v/shares/:user/seen",
   "POST /access/password",
+  "POST /access/platform/catalog/:p/withdraw",
   "POST /access/platform/enterprise/migrate",
   "POST /access/platform/invitations",
   "POST /access/platform/subscriptions/:s/approve",

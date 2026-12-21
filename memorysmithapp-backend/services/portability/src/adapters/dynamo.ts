@@ -33,6 +33,7 @@ import type { KeptUsage, Transfer, TransferStore, TransferUpload } from '../doma
 import {
   PARAMETER_TYPES,
   type ModelStore,
+  type ModelWithdrawal,
   type NotebookModel,
   type ModelVersionMeta,
   type ParameterDeclaration,
@@ -766,7 +767,12 @@ export class DynamoModelStore implements ModelStore {
     await this.db.send(
       new PutCommand({
         TableName: this.tableName,
-        Item: { ...this.key(model.notebookId), entity: 'MODEL', ...model },
+        Item: {
+          ...this.key(model.notebookId),
+          entity: 'MODEL',
+          ...model,
+          withdrawal: model.withdrawal ?? null,
+        },
       }),
     );
   }
@@ -790,6 +796,19 @@ function modelOf(item: Item): NotebookModel {
     updatedAt: String(item['updatedAt'] ?? ''),
     licenceAcceptedAt: item['licenceAcceptedAt'] ? String(item['licenceAcceptedAt']) : null,
     publicId: item['publicId'] ? String(item['publicId']) : null,
+    withdrawal: withdrawalOf(item['withdrawal']),
+  };
+}
+
+/** What the operator's withdrawal of a model left on it (RN-PRT-100), or null. */
+function withdrawalOf(raw: unknown): ModelWithdrawal | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const written = raw as Item;
+  if (written['by'] !== 'operator') return null;
+  return {
+    by: 'operator',
+    reason: String(written['reason'] ?? ''),
+    at: String(written['at'] ?? ''),
   };
 }
 

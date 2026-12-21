@@ -328,6 +328,37 @@ describe('the Audit page', () => {
     expect(lines[1]).toContain('Assistant disconnected');
   });
 
+  it('says the operator of the installation withdrew a model, and why (RN-PRT-100)', async () => {
+    api.timeline.mockResolvedValue({
+      lines: [
+        {
+          id: 'w1',
+          at: '2026-12-20T10:00:00.000Z',
+          kind: 'ModelWithdrawnByOperator',
+          notebookId: NOTEBOOK,
+          subject: 'NOTEBOOK',
+          subjectId: NOTEBOOK,
+          userId: 'platform-admin',
+          you: false,
+          agent: null,
+          profile: null,
+          session: null,
+          detail: { reason: 'Exposes the personal data of a third party' },
+        },
+      ],
+      next: null,
+      notebooks: [{ notebookId: NOTEBOOK, name: 'Normas', deleted: false, shared: false }],
+    });
+    await mount('/audit');
+    const line = host.querySelector('.audit-line')?.textContent ?? '';
+    expect(line).toContain(
+      'Model withdrawn from the community by the operator of this installation',
+    );
+    expect(line).toContain('Reason: Exposes the personal data of a third party');
+    expect(line).toContain('by the operator of this installation');
+    expect(line).not.toContain('by a person');
+  });
+
   it('lists the connected assistants, says which was allowed at unexpected addresses, and disconnects one after asking (#695, #708)', async () => {
     api.connections.mockReset().mockResolvedValue([
       {

@@ -60,6 +60,19 @@ export interface NotebookModel {
   readonly licenceAcceptedAt: string | null;
   /** Its identifier in the community catalog while it is published, or null (#360). */
   readonly publicId: string | null;
+  /**
+   * That the operator of the installation withdrew it from the community, why
+   * and when (RN-PRT-100), kept until its owner publishes it again; absent or
+   * null otherwise.
+   */
+  readonly withdrawal?: ModelWithdrawal | null;
+}
+
+/** A model the operator of the installation withdrew from the community (RN-PRT-100). */
+export interface ModelWithdrawal {
+  readonly by: 'operator';
+  readonly reason: string;
+  readonly at: string;
 }
 
 /** The one licence every distribution of a model is under (#357). */

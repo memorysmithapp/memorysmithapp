@@ -268,6 +268,7 @@ import {
   closedCatalog,
   forgetPublication,
   NO_EDGE_CACHE,
+  platformCatalogUseCasesOf,
   publicCatalogUseCasesOf,
 } from '../src/catalog.js';
 import {
@@ -1061,13 +1062,15 @@ export function buildTestApp(
     return context.value;
   };
   const modelStores = new Map<string, InMemoryModelStore>();
-  const modelStoreOf = (context: SubscriptionContext): InMemoryModelStore => {
-    const held = modelStores.get(context.subscriptionId.value);
+  const modelStoreFor = (subscriptionId: string): InMemoryModelStore => {
+    const held = modelStores.get(subscriptionId);
     if (held) return held;
     const made = new InMemoryModelStore();
-    modelStores.set(context.subscriptionId.value, made);
+    modelStores.set(subscriptionId, made);
     return made;
   };
+  const modelStoreOf = (context: SubscriptionContext): InMemoryModelStore =>
+    modelStoreFor(context.subscriptionId.value);
   const modelsOfContext = (context: SubscriptionContext): ModelDependencies => ({
     models: modelStoreOf(context),
     notebooks: {
@@ -1432,6 +1435,16 @@ export function buildTestApp(
     discoveryUseCases,
     portabilityUseCases,
     publicCatalog: publicCatalogUseCasesOf(catalogReading, (entry) => readingOf(holderOf(entry))),
+    // The operator's withdrawal, over the models of the subscription the entry
+    // names and the one recorder of events (RN-PRT-100).
+    platformCatalog: platformCatalogUseCasesOf({
+      catalog,
+      cache: NO_EDGE_CACHE,
+      of: (entry) => ({
+        models: modelStoreFor(entry.subscriptionId),
+        events,
+      }),
+    }),
     community,
     nameOf: async (email) => {
       const parsed = Email.create(email);

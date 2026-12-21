@@ -54,6 +54,8 @@ export const SAID = [
   'role',
   'version',
   'rows',
+  // Why the operator of the installation withdrew a model, which its owner reads (RN-PRT-100).
+  'reason',
 ] as const;
 
 /** An entry of the trail as a line of the timeline. */

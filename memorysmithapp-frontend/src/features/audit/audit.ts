@@ -29,9 +29,11 @@ export const KIND_GROUPS = {
     'NotebookRenamed',
     'NotebookStyled',
     'NotebookTagged',
-    // A model notebook published to the community and withdrawn, by whom.
+    // A model notebook published to the community and withdrawn, by whom:
+    // its owner, or the operator of the installation (RN-PRT-100).
     'ModelPublished',
     'ModelWithdrawn',
+    'ModelWithdrawnByOperator',
     'NotebookDeleted',
     'NotebookRestored',
     'NotebookPurged',
@@ -197,6 +199,17 @@ export function deletedSubjects(lines: readonly TimelineLineDto[]): Set<string> 
 }
 
 /** What a line names beyond its kind, in the words it was written with. */
+/** A line of what the operator of the installation did, which names no person (RN-PRT-100). */
+export function isOperatorLine(line: Pick<TimelineLineDto, 'kind'>): boolean {
+  return line.kind === 'ModelWithdrawnByOperator';
+}
+
+/** Why it was done, when the line says it: the operator's reason for a withdrawal (RN-PRT-100). */
+export function reasonOf(line: TimelineLineDto): string | null {
+  const reason = line.detail['reason'];
+  return typeof reason === 'string' && reason.trim() !== '' ? reason : null;
+}
+
 export function nameOf(line: TimelineLineDto): string | null {
   const detail = line.detail;
   for (const key of ['name', 'path', 'title', 'slug', 'query', 'description', 'table', 'profile']) {

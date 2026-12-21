@@ -54,7 +54,10 @@ import {
 import type { NotebookWriter } from '@memorysmithapp/svc-portability/application/import';
 import type { FileKeeper } from '@memorysmithapp/svc-portability/application/uploads';
 import {
+  createPlatformCatalogRoutes,
   createPublicCatalogRoutes,
+  type PlatformCaller,
+  type PlatformCatalogUseCases,
   type PublicCatalogUseCases,
 } from '@memorysmithapp/svc-portability/adapters/catalog-http';
 import { annotate, type Channel, webClientOf } from '@memorysmithapp/observability';
@@ -82,6 +85,11 @@ export interface AppDependencies {
    * production by a handler of its own.
    */
   readonly publicCatalog: PublicCatalogUseCases;
+  /**
+   * What the platform administrator does to the catalog (RN-PRT-100):
+   * withdrawing a published model, through the routes of the platform.
+   */
+  readonly platformCatalog: PlatformCatalogUseCases;
   /**
    * Whether this installation keeps a community catalog. Off, every path of the
    * community answers 404 before it reaches a route, whoever asks; absent, it
@@ -170,6 +178,7 @@ type Variables = {
   audit: AuditRequest;
   discovery: DiscoveryRequest;
   portability: PortabilityRequest;
+  platformCaller: PlatformCaller;
 };
 
 function fail(c: Context, error: DomainError): Response {
@@ -590,6 +599,24 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
     },
   );
 
+  /**
+   * The platform administrator withdraws a published model (RN-PRT-100). It is
+   * a route of the platform, behind the session of Access, whose session
+   * carries no subscription (INV-12): the catalog entry names the one the
+   * withdrawal writes in, and a connector's token never reaches it (#646).
+   */
+  app.use(
+    '/access/platform/catalog/*',
+    async (c: Context<{ Variables: Variables }>, next: Next) => {
+      const session = c.get('access');
+      c.set('platformCaller', {
+        userId: session.profile.userId,
+        isPlatformAdmin: session.profile.isPlatformAdmin,
+      });
+      await next();
+    },
+  );
+  app.route('/access/platform/catalog', createPlatformCatalogRoutes(deps.platformCatalog));
   app.route('/access', createAccessRoutes(deps.accessUseCases));
   app.route('/knowledge', createKnowledgeRoutes(deps.knowledgeUseCases));
   app.route('/discovery', createDiscoveryRoutes(deps.discoveryUseCases));

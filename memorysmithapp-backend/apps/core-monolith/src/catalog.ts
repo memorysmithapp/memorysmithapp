@@ -2,19 +2,25 @@
  * The community catalog, joined where its parts meet (#360): its entries in
  * the portability table, whether the subscription an entry names grants
  * access, and the edge cache of the public route. Shared by the API, the
- * public handler and the in-memory wiring of the tests. Only an author
- * withdraws a model, and nobody reports one (#439).
+ * public handler and the in-memory wiring of the tests. An author withdraws a
+ * model, and so does the operator of the installation, saying why
+ * (RN-PRT-100); nobody reports one (#439).
  */
 
 import { CloudFrontClient, CreateInvalidationCommand } from '@aws-sdk/client-cloudfront';
 import { GetCommand, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { ulid } from '@memorysmithapp/kernel';
-import type { PublicCatalogUseCases } from '@memorysmithapp/svc-portability/adapters/catalog-http';
+import type {
+  PlatformCatalogUseCases,
+  PublicCatalogUseCases,
+} from '@memorysmithapp/svc-portability/adapters/catalog-http';
 import {
   ReadCatalogContents,
   ReadCatalogHistory,
   ReadCatalogModel,
   SearchCatalog,
+  WithdrawByOperator,
+  type OperatorWithdrawalDependencies,
   type CatalogCache,
   type CatalogReading,
   type ReadingOf,
@@ -81,11 +87,12 @@ export function communityOf(variables: Readonly<Record<string, string | undefine
 
 /**
  * The paths of the community, refused with a 404 where it is off: what anybody
- * reads of the catalog, publishing and withdrawing, creating a notebook from a
- * published model, and a person's tags on published models.
+ * reads of the catalog, publishing and withdrawing, the operator's withdrawal
+ * included, creating a notebook from a published model, and a person's tags on
+ * published models.
  */
 const COMMUNITY_PATH =
-  /^\/(?:public\/catalog(?:\/|$)|portability\/catalog\/|portability\/models\/[^/]+\/publication\/?$|knowledge\/community-tags(?:\/|$))/;
+  /^\/(?:public\/catalog(?:\/|$)|portability\/catalog\/|portability\/models\/[^/]+\/publication\/?$|access\/platform\/catalog\/|knowledge\/community-tags(?:\/|$))/;
 
 export function isCommunityPath(path: string): boolean {
   return COMMUNITY_PATH.test(path);
@@ -123,6 +130,17 @@ export function publicCatalogUseCasesOf(
     readContents: () => new ReadCatalogContents({ ...reading, readingOf }),
     readHistory: () => new ReadCatalogHistory({ ...reading, readingOf }),
   };
+}
+
+/**
+ * What the platform administrator does to the catalog (RN-PRT-100), over the
+ * same use case everywhere: the entry, the edge, and the model and the outbox
+ * of the subscription the entry names.
+ */
+export function platformCatalogUseCasesOf(
+  deps: OperatorWithdrawalDependencies,
+): PlatformCatalogUseCases {
+  return { withdraw: (operator) => new WithdrawByOperator(deps, operator) };
 }
 
 /**

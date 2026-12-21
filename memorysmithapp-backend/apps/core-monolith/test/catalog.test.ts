@@ -1,8 +1,9 @@
 /**
  * The community catalog (#360): a model its owner publishes, which a stranger
- * finds, reads with no account and creates a notebook from once signed in,
- * which anybody signed in may report and the operator may withdraw, and which
- * its owner withdraws at any time, with nothing created from it touched.
+ * finds, reads with no account and creates a notebook from once signed in, and
+ * which its owner withdraws at any time, with nothing created from it touched.
+ * Nobody reports one (#439); the operator of the installation withdraws one,
+ * saying why, which its owner reads (RN-PRT-100).
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -465,7 +466,7 @@ describe('publishing a model to the community (#360)', () => {
     );
   });
 
-  it('takes no report and has no withdrawal of the operator (#439)', async () => {
+  it('takes no report (#439)', async () => {
     const { publicId } = await json<{ publicId: string }>(await publish(OWNER.token, notebookId));
     expect(
       (
@@ -484,8 +485,132 @@ describe('publishing a model to the community (#360)', () => {
         })
       ).status,
     ).toBe(404);
-    // Only its author withdraws it.
+    // No path of old withdraws it: the operator's is a route of the platform (RN-PRT-100).
     expect((await call(null, `/public/catalog/${publicId}`)).status).toBe(200);
+  });
+});
+
+describe('the operator of the installation withdraws a published model (RN-PRT-100)', () => {
+  const REASON = 'Exposes the personal data of a third party';
+
+  function withdraw(token: string, publicId: string, body: unknown = { reason: REASON }) {
+    return call(token, `/access/platform/catalog/${publicId}/withdraw`, { method: 'POST', body });
+  }
+
+  it('takes it out of the catalog, says so to its owner with the reason, and leaves it in the trail', async () => {
+    const { publicId } = await json<{ publicId: string }>(await publish(OWNER.token, notebookId));
+    harness.events.published.length = 0;
+
+    expect((await withdraw(OPERATOR, publicId)).status).toBe(204);
+
+    // Gone from the catalog, for anybody.
+    expect((await call(null, `/public/catalog/${publicId}`)).status).toBe(404);
+    expect(
+      (await json<{ models: unknown[] }>(await call(null, '/public/catalog?q=procurement'))).models,
+    ).toEqual([]);
+    expect(await harness.catalog.list()).toEqual([]);
+
+    // Told in the outbox of the model notebook, under the operator's authorship (INV-07).
+    const told = harness.events.ofType('ModelWithdrawnByOperator');
+    expect(told).toHaveLength(1);
+    expect(told[0]?.subscriptionId.value).toBe(ownerSubscription);
+    expect([told[0]?.subject, told[0]?.subjectId]).toEqual(['NOTEBOOK', notebookId]);
+    expect(told[0]?.authorship.user.value).toBe('platform-admin');
+    expect(told[0]?.authorship.agent).toBeNull();
+    expect(told[0]?.payload).toEqual({ notebookId, publicId, reason: REASON });
+
+    // The owner reads it on the model, and among their models.
+    const model = await json<Record<string, unknown>>(
+      await call(OWNER.token, `/portability/models/${notebookId}`),
+    );
+    expect(model['publication']).toBeNull();
+    expect(model['withdrawal']).toMatchObject({ by: 'operator', reason: REASON });
+    const listed = await json<{ models: Array<Record<string, unknown>> }>(
+      await call(OWNER.token, '/portability/models'),
+    );
+    expect(listed.models.find((each) => each['notebookId'] === notebookId)).toMatchObject({
+      publication: null,
+      withdrawal: { by: 'operator', reason: REASON },
+    });
+
+    // And in the trail of the notebook: the activity and the Audit page, with the reason.
+    await drainTrail();
+    const activity = await json<{
+      entries: Array<{ type: string; payload: Record<string, unknown> }>;
+    }>(await call(OWNER.token, `/audit/notebooks/${notebookId}/activity`));
+    expect(
+      activity.entries.find((entry) => entry.type === 'ModelWithdrawnByOperator')?.payload,
+    ).toMatchObject({ reason: REASON });
+    const timeline = await json<{
+      lines: Array<{ kind: string; you: boolean; detail: Record<string, unknown> }>;
+    }>(
+      await call(
+        OWNER.token,
+        `/audit/timeline?from=${encodeURIComponent('2000-01-01T00:00:00.000Z')}`,
+      ),
+    );
+    expect(timeline.lines.find((line) => line.kind === 'ModelWithdrawnByOperator')).toMatchObject({
+      you: false,
+      detail: { reason: REASON },
+    });
+  });
+
+  it('lets its owner publish it again, as a new publication that forgets the withdrawal', async () => {
+    const { publicId } = await json<{ publicId: string }>(await publish(OWNER.token, notebookId));
+    expect((await withdraw(OPERATOR, publicId)).status).toBe(204);
+
+    const again = await publish(OWNER.token, notebookId);
+    expect(again.status).toBe(200);
+    const republished = await json<{ publicId: string }>(again);
+    expect(republished.publicId).not.toBe(publicId);
+    expect((await call(null, `/public/catalog/${republished.publicId}`)).status).toBe(200);
+    expect((await call(null, `/public/catalog/${publicId}`)).status).toBe(404);
+    const model = await json<Record<string, unknown>>(
+      await call(OWNER.token, `/portability/models/${notebookId}`),
+    );
+    expect(model['withdrawal']).toBeNull();
+    expect(model['publication']).toMatchObject({ publicId: republished.publicId });
+
+    // What was withdrawn stays withdrawn.
+    expect((await withdraw(OPERATOR, publicId)).status).toBe(404);
+  });
+
+  it('answers 404 to anybody who is not the operator, and touches nothing', async () => {
+    const { publicId } = await json<{ publicId: string }>(await publish(OWNER.token, notebookId));
+    harness.events.published.length = 0;
+
+    expect((await withdraw(STRANGER.token, publicId)).status).toBe(404);
+    expect((await withdraw(OWNER.token, publicId)).status).toBe(404);
+    expect(
+      (
+        await call(null, `/access/platform/catalog/${publicId}/withdraw`, {
+          method: 'POST',
+          body: { reason: REASON },
+        })
+      ).status,
+    ).not.toBe(204);
+
+    expect((await call(null, `/public/catalog/${publicId}`)).status).toBe(200);
+    expect(harness.events.ofType('ModelWithdrawnByOperator')).toEqual([]);
+  });
+
+  it('says why, and finds only a model that is published', async () => {
+    const { publicId } = await json<{ publicId: string }>(await publish(OWNER.token, notebookId));
+    expect((await withdraw(OPERATOR, publicId, {})).status).toBe(400);
+    expect((await withdraw(OPERATOR, publicId, { reason: '   ' })).status).toBe(400);
+    expect((await withdraw(OPERATOR, publicId, { reason: 'x'.repeat(501) })).status).toBe(400);
+    expect((await withdraw(OPERATOR, '01JBQ2X0000000000000000000')).status).toBe(404);
+    expect((await call(null, `/public/catalog/${publicId}`)).status).toBe(200);
+  });
+
+  it('withdraws a model of a subscription that grants no access too', async () => {
+    const { publicId } = await json<{ publicId: string }>(await publish(OWNER.token, notebookId));
+    await call(OPERATOR, `/access/platform/subscriptions/${ownerSubscription}/suspend`, {
+      method: 'POST',
+      body: {},
+    });
+    expect((await withdraw(OPERATOR, publicId)).status).toBe(204);
+    expect(await harness.catalog.list()).toEqual([]);
   });
 });
 
@@ -589,6 +714,14 @@ describe('an installation with its community off', () => {
         await call(STRANGER.token, '/portability/catalog/01JBQ2X0000000000000000000/notebooks', {
           method: 'POST',
           body: { name: 'Mine', values: { orgao: 'Prefeitura' } },
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await call(OPERATOR, '/access/platform/catalog/01JBQ2X0000000000000000000/withdraw', {
+          method: 'POST',
+          body: { reason: 'Moderation' },
         })
       ).status,
     ).toBe(404);
