@@ -45,6 +45,34 @@ test.describe('the API itself', () => {
     );
   });
 
+  test('[route:POST /public/sign-in-failures] takes a failed sign-in from the browser, with no session', async ({
+    anonymous,
+    state,
+  }) => {
+    // What the callback of the interface sends when the provider failed (#735).
+    const preflight = await anonymous.call('OPTIONS', '/public/sign-in-failures', undefined, {
+      origin: state.surfaces.site,
+      'access-control-request-method': 'POST',
+      'access-control-request-headers': 'content-type',
+    });
+    expect(preflight.status).toBeLessThan(300);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe(state.surfaces.site);
+
+    const answer = await anonymous.call('POST', '/public/sign-in-failures', {
+      failure: 'unavailable',
+      error: 'invalid_request',
+      description: 'Error response from Identity Provider; error=server_error',
+    });
+    expect(answer.status).toBe(204);
+
+    const tooLarge = await anonymous.call('POST', '/public/sign-in-failures', {
+      failure: 'provider',
+      error: null,
+      description: 'x'.repeat(4096),
+    });
+    expect(tooLarge.status).toBe(413);
+  });
+
   test('[route:POST /access/connector-bindings] is refused to anything the proxy role did not sign', async ({
     owner,
   }) => {

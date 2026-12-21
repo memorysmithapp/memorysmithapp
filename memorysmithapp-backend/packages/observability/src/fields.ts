@@ -32,6 +32,8 @@ export const OPERATION_FIELDS = [
   'channel',
   'agentClient',
   'webClient',
+  'signInFailure',
+  'providerCode',
   'mcpClient',
   'protocolVersion',
   'status',
@@ -81,6 +83,17 @@ export interface OperationLine {
    * itself, on the line of the call each load of the app makes (#526).
    */
   readonly webClient?: string;
+  /**
+   * Which failure the callback of the interface named, on the line of a
+   * sign-in that failed at the provider (#735): a word code chose, such as
+   * `unavailable` or `declined`.
+   */
+  readonly signInFailure?: string;
+  /**
+   * A code the provider put in its description of a failed sign-in, such as
+   * Microsoft's `AADSTS50020`, never the description itself (#735).
+   */
+  readonly providerCode?: string;
   /**
    * The name and version an MCP client gave itself in `initialize`, on the
    * line of that call: which assistant connected, before any Authorship exists.
@@ -152,6 +165,15 @@ export function sanitize(input: Readonly<Record<string, unknown>>): OperationLin
   const webClient = input['webClient'];
   if (typeof webClient === 'string' && /^[a-z]+-[a-z]+$/.test(webClient)) {
     line['webClient'] = webClient;
+  }
+  // A word the core chose from a closed list, and a code of the provider (#735).
+  const signInFailure = input['signInFailure'];
+  if (typeof signInFailure === 'string' && /^[a-z][A-Za-z]{0,31}$/.test(signInFailure)) {
+    line['signInFailure'] = signInFailure;
+  }
+  const providerCode = input['providerCode'];
+  if (typeof providerCode === 'string' && /^[A-Z]{2,12}\d{1,8}$/.test(providerCode)) {
+    line['providerCode'] = providerCode;
   }
   const mcpClient = input['mcpClient'];
   if (typeof mcpClient === 'string' && mcpClient.trim().length > 0) {

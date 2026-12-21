@@ -12,12 +12,15 @@
  */
 
 import { Hono, type Context, type Next } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { etag } from 'hono/etag';
 import { DomainError, httpStatusFor, ok } from '@memorysmithapp/kernel';
 import {
   DEPLOYMENT_HEADERS,
   type Deployment,
   type HealthDto,
+  SIGN_IN_FAILURE_MAX_BYTES,
+  SIGN_IN_FAILURES_ROUTE,
   WORK_PROFILE_HEADER,
   WORK_SESSION_HEADER,
   CONNECTION_REVOKED,
@@ -62,6 +65,7 @@ import {
 } from '@memorysmithapp/svc-portability/adapters/catalog-http';
 import { annotate, type Channel, webClientOf } from '@memorysmithapp/observability';
 import { operationErrorHandler, operationLog } from '@memorysmithapp/observability/hono';
+import { signInFailureFieldsOf } from './sign-in-failures.js';
 import { connectorRouteOf, targetsOf, WRITE_METHODS } from './work-gate.js';
 import {
   freeWriteRefusal,
@@ -389,6 +393,25 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
       version: deps.deployment.version,
       commit: deps.deployment.commit,
     } satisfies HealthDto),
+  );
+
+  /**
+   * A sign-in that failed at the provider, told by the callback of the
+   * interface (#735). Anybody may send it, since the sign-in failed and there
+   * is no session: it reads a small body, writes what has a shape on the line
+   * of this request, and answers the same whatever it held.
+   */
+  app.post(
+    SIGN_IN_FAILURES_ROUTE,
+    bodyLimit({
+      maxSize: SIGN_IN_FAILURE_MAX_BYTES,
+      onError: (c) => c.body(null, 413),
+    }),
+    async (c) => {
+      const report: unknown = await c.req.json().catch(() => null);
+      annotate(signInFailureFieldsOf(report, c.req.header('user-agent')));
+      return c.body(null, 204);
+    },
   );
 
   /**
