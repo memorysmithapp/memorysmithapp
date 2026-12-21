@@ -42,4 +42,10 @@ describe('the face of the sort marker of a table block (#722)', () => {
       expect(faces[1], face).toBe(FACE);
     }
   });
+
+  it('is the one a note draws in, not the sans stack of the renderer (#732)', () => {
+    // A note takes its sans face from --markdown-font-sans; left unset, the
+    // renderer falls back on a stack of its own with no face for the marker.
+    expect(styles).toMatch(/\.markdown\s*\{[^}]*--markdown-font-sans:\s*var\(--sans\);/);
+  });
 });
