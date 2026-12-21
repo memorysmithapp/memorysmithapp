@@ -68,6 +68,13 @@ export interface Transfer {
   /** A code the interface turns into words in the language of the person. */
   readonly failure: string | null;
   /**
+   * When the worker of an export or an import last said it was still at it
+   * (#728): every `HEARTBEAT_INTERVAL_MS` while it runs. A running transfer
+   * that has not said so for `STALLED_AFTER_MS` has no worker behind it any
+   * more, and is read as failed (RN-PRT-099).
+   */
+  readonly heartbeatAt?: string | null | undefined;
+  /**
    * The person marked the notice of its end as read (#454): kept on the
    * transfer, so the bell leaves it out on every device.
    */
@@ -199,6 +206,37 @@ export function uploadPartKeyOf(subscriptionId: string, transferId: string, part
   return `${uploadPrefixOf(subscriptionId, transferId)}part-${part}`;
 }
 
+/** How often the worker of an export or an import says it is still at it (#728). */
+export const HEARTBEAT_INTERVAL_MS = 60_000;
+
+/**
+ * How long a running export or import may go without its worker saying so
+ * before it is read as failed (RN-PRT-099). The worker stops at 15 minutes,
+ * and a message it did not finish comes back to another after the 16 minutes
+ * the queue hides it for; this is past both, with a margin, so a transfer
+ * whose message is merely waiting for its next delivery is never failed
+ * under it.
+ */
+export const STALLED_AFTER_MS = 20 * 60_000;
+
+/** The failure of a transfer whose worker stopped without saying how it ended (RN-PRT-099). */
+export const INTERRUPTED = 'INTERRUPTED';
+
+/**
+ * Whether a transfer is running with nobody behind it (RN-PRT-099): an export
+ * or an import still `running` whose worker last said so, or which was asked
+ * for, longer than `STALLED_AFTER_MS` ago. It is what a worker that ran out of
+ * time or memory, or a message that went to the dead-letter queue, leaves
+ * behind. An upload of an agent is not: it runs for as long as its parts may
+ * arrive, and its finish has a stale check of its own.
+ */
+export function stalled(transfer: Transfer, nowMs: number): boolean {
+  if (transfer.status !== 'running') return false;
+  if (transfer.kind !== 'export' && transfer.kind !== 'import') return false;
+  const last = Date.parse(transfer.heartbeatAt ?? transfer.requestedAt);
+  return Number.isFinite(last) && nowMs - last > STALLED_AFTER_MS;
+}
+
 /** What a transfer is when it starts, before a worker has touched it. */
 export function startedTransfer(input: {
   transferId: string;
@@ -237,6 +275,23 @@ export interface TransferStore {
   /** Newest first, which is how the panel and the page read them. */
   list(userId: string): Promise<Transfer[]>;
   patch(userId: string, transferId: string, changes: Partial<Transfer>): Promise<void>;
+  /**
+   * Says the worker of a running export or import is still at it, at `at`
+   * (RN-PRT-099). A transfer that ended or went keeps what it was.
+   */
+  beat(userId: string, transferId: string, at: string): Promise<void>;
+  /**
+   * Ends a transfer found stalled (RN-PRT-099), only if it is still running
+   * and its worker has not said anything since it was read (`heartbeatAt` is
+   * still `seen`): a worker that came back meanwhile keeps its transfer.
+   * Answers whether it ended it.
+   */
+  settle(
+    userId: string,
+    transferId: string,
+    seen: string | null,
+    changes: Partial<Transfer>,
+  ): Promise<boolean>;
   remove(userId: string, transferId: string): Promise<void>;
   /** What the kept exports of the SUBSCRIPTION occupy (RN-SUB-021). */
   keptBytes(): Promise<number>;

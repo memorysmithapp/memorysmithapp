@@ -150,6 +150,66 @@ export class DynamoTransferStore implements TransferStore {
       });
   }
 
+  async beat(userId: string, transferId: string, at: string): Promise<void> {
+    await this.db
+      .send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: this.key(userId, transferId),
+          UpdateExpression: 'SET #heartbeatAt = :at',
+          ExpressionAttributeNames: { '#heartbeatAt': 'heartbeatAt', '#status': 'status' },
+          ExpressionAttributeValues: { ':at': at, ':running': 'running' },
+          ConditionExpression: 'attribute_exists(SK) AND #status = :running',
+        }),
+      )
+      .catch((error: { name?: string }) => {
+        if (error?.name === 'ConditionalCheckFailedException') return;
+        throw error;
+      });
+  }
+
+  async settle(
+    userId: string,
+    transferId: string,
+    seen: string | null,
+    changes: Partial<Transfer>,
+  ): Promise<boolean> {
+    const names: Record<string, string> = { '#status': 'status', '#heartbeatAt': 'heartbeatAt' };
+    const values: Record<string, unknown> = { ':running': 'running' };
+    const sets: string[] = [];
+    for (const field of PATCHABLE) {
+      if (!(field in changes)) continue;
+      names[`#${field}`] = field;
+      values[`:${field}`] = changes[field];
+      sets.push(`#${field} = :${field}`);
+    }
+    if (sets.length === 0) return false;
+    // Still running, and nothing heard from its worker since it was read.
+    let unchanged = 'attribute_not_exists(#heartbeatAt) OR #heartbeatAt = :null';
+    values[':null'] = null;
+    if (seen !== null) {
+      unchanged = '#heartbeatAt = :seen';
+      delete values[':null'];
+      values[':seen'] = seen;
+    }
+    return this.db
+      .send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: this.key(userId, transferId),
+          UpdateExpression: `SET ${sets.join(', ')}`,
+          ExpressionAttributeNames: names,
+          ExpressionAttributeValues: values,
+          ConditionExpression: `attribute_exists(SK) AND #status = :running AND (${unchanged})`,
+        }),
+      )
+      .then(() => true)
+      .catch((error: { name?: string }) => {
+        if (error?.name === 'ConditionalCheckFailedException') return false;
+        throw error;
+      });
+  }
+
   async remove(userId: string, transferId: string): Promise<void> {
     await this.db.send(
       new DeleteCommand({ TableName: this.tableName, Key: this.key(userId, transferId) }),
@@ -471,6 +531,7 @@ function transferOf(item: Item): Transfer {
     fileName: item['fileName'] ? String(item['fileName']) : null,
     ...(item['noticeRead'] === true ? { noticeRead: true } : {}),
     ...(item['cancelRequested'] === true ? { cancelRequested: true } : {}),
+    ...(typeof item['heartbeatAt'] === 'string' ? { heartbeatAt: item['heartbeatAt'] } : {}),
     ...(item['upload'] ? { upload: uploadOf(item['upload'] as Item) } : {}),
     ...(item['model'] ? { model: modelVersionOf(item['model'] as Item) } : {}),
     ...(item['origin']
@@ -589,6 +650,23 @@ export class InMemoryTransferStore implements TransferStore {
     const found = this.of(userId).get(transferId);
     if (!found) return;
     this.of(userId).set(transferId, { ...found, ...changes });
+  }
+
+  async beat(userId: string, transferId: string, at: string): Promise<void> {
+    const found = this.of(userId).get(transferId);
+    if (found?.status === 'running') this.of(userId).set(transferId, { ...found, heartbeatAt: at });
+  }
+
+  async settle(
+    userId: string,
+    transferId: string,
+    seen: string | null,
+    changes: Partial<Transfer>,
+  ): Promise<boolean> {
+    const found = this.of(userId).get(transferId);
+    if (!found || found.status !== 'running' || (found.heartbeatAt ?? null) !== seen) return false;
+    this.of(userId).set(transferId, { ...found, ...changes });
+    return true;
   }
 
   async remove(userId: string, transferId: string): Promise<void> {

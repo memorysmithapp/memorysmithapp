@@ -9,6 +9,7 @@
 
 import type { Context } from 'hono';
 import { handle } from 'hono/aws-lambda';
+import { currentCorrelationId, writeOperation } from '@memorysmithapp/observability';
 import {
   deploymentFromVariables,
   EDGE_SECRET_VARIABLE,
@@ -210,6 +211,7 @@ import {
   ListTransfers,
   StartExport,
   StartImport,
+  type StallWatch,
 } from '@memorysmithapp/svc-portability/application/transfers';
 import {
   SqsPreviewQueue,
@@ -789,9 +791,14 @@ const portabilityUseCases: PortabilityUseCases = {
       request.subscription.userId.value,
       (transfer) =>
         new ObserveUpload(partsOf(), request.subscription.subscriptionId.value).execute(transfer),
+      stallWatchOf(request),
     ),
   getTransfer: (request) =>
-    new GetTransfer(buildTransfers(infra, request.subscription), request.subscription.userId.value),
+    new GetTransfer(
+      buildTransfers(infra, request.subscription),
+      request.subscription.userId.value,
+      stallWatchOf(request),
+    ),
   downloadTransfer: (request) =>
     new DownloadTransfer(
       buildTransfers(infra, request.subscription),
@@ -804,16 +811,19 @@ const portabilityUseCases: PortabilityUseCases = {
       new S3ArchiveStore(infra.s3, infra.contentBucket, infra.filesOrigin ?? null),
       request.subscription.userId.value,
       (transfer) => discardUpload(partsOf(), request.subscription.subscriptionId.value, transfer),
+      stallWatchOf(request),
     ),
   cancelTransfer: (request) =>
     new CancelTransfer(
       buildTransfers(infra, request.subscription),
       request.subscription.userId.value,
+      stallWatchOf(request),
     ),
   markTransferRead: (request) =>
     new MarkTransferRead(
       buildTransfers(infra, request.subscription),
       request.subscription.userId.value,
+      stallWatchOf(request),
     ),
   prepareImport: (request) =>
     new PrepareImport(
@@ -984,6 +994,32 @@ function modelCaller(request: PortabilityRequest): ModelCaller {
     subscriptionId: request.subscription.subscriptionId.value,
     userId: request.subscription.userId.value,
     isOwner: request.isOwner,
+  };
+}
+
+/**
+ * What reading a transfer does with an export or an import nobody is running
+ * any more (RN-PRT-099): the notebook an import had started goes down as the
+ * person who asked for it, and a line of its own says which transfer it was,
+ * beside the worker's own line of why it stopped.
+ */
+function stallWatchOf(request: PortabilityRequest): StallWatch {
+  return {
+    interrupted: (transfer) =>
+      writeOperation({
+        operation: 'transfer.interrupted',
+        outcome: 'error',
+        durationMs: 0,
+        ...(currentCorrelationId() ? { correlationId: currentCorrelationId() as string } : {}),
+        subscriptionId: request.subscription.subscriptionId.value,
+        userId: transfer.userId,
+        eventId: transfer.transferId,
+        errorCode: 'INTERRUPTED',
+      }),
+    abandon: async (notebookId) => {
+      if (!request.authorship.ok) return;
+      await request.write.deleteNotebook({ notebookId, by: request.authorship.value });
+    },
   };
 }
 

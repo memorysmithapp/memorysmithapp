@@ -42,7 +42,15 @@ import { createInflateRaw } from 'node:zlib';
 import type { ArchiveStore } from '../application/ExportNotebook.js';
 import type { StagedEntry, UploadedArchive, UploadStore } from '../application/ImportNotebook.js';
 import type { PartStore } from '../application/Uploads.js';
-import { DEFLATED, STORED, dataStartOf, readDirectory, readText, type RangeSource } from './zip.js';
+import {
+  DEFLATED,
+  STORED,
+  dataStartOf,
+  entryBytes,
+  readDirectory,
+  readText,
+  type RangeSource,
+} from './zip.js';
 import { dispositionNamed } from '@memorysmithapp/kernel';
 
 /**
@@ -438,6 +446,7 @@ export class S3UploadStore implements UploadStore {
       return 'not-an-archive';
     }
     const byName = new Map(directory.map((entry) => [entry.name, entry]));
+    const starts = new Map<string, number>();
 
     return {
       entries: directory.map((entry) => entry.name),
@@ -445,6 +454,37 @@ export class S3UploadStore implements UploadStore {
         const entry = byName.get(name);
         if (!entry) throw new Error(`no entry ${name}`);
         return readText(source, entry);
+      },
+      // One ranged read of the whole entry, its body inflated as it arrives:
+      // the document is never held whole (#728). Each reading starts again.
+      stream: (name) => {
+        const s3 = this.s3;
+        const bucket = this.bucket;
+        return {
+          async *[Symbol.asyncIterator]() {
+            const entry = byName.get(name);
+            if (!entry) throw new Error(`no entry ${name}`);
+            // Where its bytes start is read from its local header once.
+            const start = starts.get(name) ?? (await dataStartOf(source, entry));
+            starts.set(name, start);
+            if (entry.compressedSize === 0) return;
+            const found = await s3.send(
+              new GetObjectCommand({
+                Bucket: bucket,
+                Key: key,
+                ...(versionId ? { VersionId: versionId } : {}),
+                Range: `bytes=${start}-${start + entry.compressedSize - 1}`,
+              }),
+            );
+            const body = found.Body as (Readable & AsyncIterable<Uint8Array>) | undefined;
+            if (!body) throw new Error(`no body for the entry ${name}`);
+            try {
+              yield* entryBytes(body, entry);
+            } finally {
+              body.destroy();
+            }
+          },
+        };
       },
       stage: async (name, target): Promise<StagedEntry | null> => {
         const entry = byName.get(name);

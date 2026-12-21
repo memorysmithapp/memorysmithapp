@@ -8,6 +8,7 @@
     "./adapters/http": "./src/adapters/http.ts",
     "./adapters/s3": "./src/adapters/s3.ts",
     "./adapters/zip": "./src/adapters/zip.ts",
+    "./adapters/document-stream": "./src/adapters/document-stream.ts",
     "./application": "./src/application/ExportNotebook.ts",
     "./domain": "./src/domain/NotebookDocumentBuilder.ts",
     "./application/import": "./src/application/ImportNotebook.ts",

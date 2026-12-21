@@ -16,6 +16,8 @@ import {
   inflateEntry,
   readDirectory,
   readText,
+  entryBytes,
+  rangeChunks,
   type ZipDirectoryEntry,
 } from './zip.js';
 import type {
@@ -135,6 +137,14 @@ export async function archiveInMemory(
       if (!entry) throw new Error(`no entry ${name}`);
       return readText(source, entry);
     },
+    stream: (name) => ({
+      async *[Symbol.asyncIterator]() {
+        const entry = byName.get(name);
+        if (!entry) throw new Error(`no entry ${name}`);
+        const start = await dataStartOf(source, entry);
+        yield* entryBytes(rangeChunks(source, start, entry.compressedSize), entry);
+      },
+    }),
     stage: async (name, key): Promise<StagedEntry | null> => {
       const entry = byName.get(name);
       if (!entry) return null;

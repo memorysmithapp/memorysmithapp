@@ -547,6 +547,7 @@
       "VALIDATION": "That document was refused.",
       "NOT_FOUND": "The upload was not found. Choose the file again.",
       "INTERNAL": "Something went wrong on our side. Try again.",
+      "INTERRUPTED": "The transfer stopped before it finished, and nothing of it was kept. Try again.",
       "KEPT_UNREADABLE": "That export could not be read. Try again, or download it and import the file.",
       "HASH_MISMATCH": "The bytes that arrived do not match the hash that was declared, so nothing was kept. Ask the agent to send the file again.",
       "TYPE_MISMATCH": "The bytes that arrived are not of the declared type, so nothing was kept."

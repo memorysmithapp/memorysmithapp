@@ -580,3 +580,59 @@ describe('an archive whose entries unpack past what they may', () => {
     expect(s3.objects.get('s/SUB/uploads/B/entries/1')?.bytes.toString('utf8')).toBe(content);
   });
 });
+
+/**
+ * The document read from the store as a stream (#728, RN-PRT-098): one
+ * ranged read of its entry, inflated as it arrives, never past the size the
+ * directory declares (RN-PRT-093), and read again from its start each time.
+ */
+describe('the document of an upload read as a stream', () => {
+  async function collected(chunks: AsyncIterable<Uint8Array>): Promise<string> {
+    const all: Buffer[] = [];
+    for await (const chunk of chunks) all.push(Buffer.from(chunk));
+    return Buffer.concat(all).toString('utf8');
+  }
+
+  async function opened(archive: Buffer, s3: FakeS3) {
+    s3.objects.set('s/SUB/imports/S.notebook', { bytes: archive, versionId: 'v-upload' });
+    const found = await new S3UploadStore(s3.client, BUCKET).open('s/SUB/imports/S.notebook');
+    if (!found || found === 'not-an-archive') throw new Error('the archive did not open');
+    return found;
+  }
+
+  it('is the text of the entry, by one read of its range, as many times as it is asked', async () => {
+    const s3 = new FakeS3(true);
+    const content = JSON.stringify({ documentVersion: '1.10', body: 'olá ✓ '.repeat(100_000) });
+    const archive = createZip([{ path: 'notebook.json', content }], new Date());
+    const upload = await opened(archive, s3);
+    const before = s3.named('GetObjectCommand').length;
+
+    expect(await collected(upload.stream('notebook.json'))).toBe(content);
+    expect(await collected(upload.stream('notebook.json'))).toBe(content);
+    // Its local header once, then one ranged read of its bytes each time,
+    // and none of it the whole archive.
+    const reads = s3.named('GetObjectCommand').slice(before);
+    expect(reads).toHaveLength(3);
+    for (const read of reads) expect(String(read.input['Range'])).toMatch(/^bytes=\d+-\d+$/);
+    expect(reads[1]?.input['Range']).toBe(reads[2]?.input['Range']);
+  });
+
+  it('stops a document that inflates past the size its directory declares', async () => {
+    const s3 = new FakeS3(true);
+    const archive = createZip(
+      [{ path: 'notebook.json', content: '\0'.repeat(8 * MiB) }],
+      new Date(),
+    );
+    // The directory and the local header say 1 KiB.
+    for (let at = 0; at + 46 <= archive.length; at++) {
+      if (archive.readUInt32LE(at) !== 0x02014b50) continue;
+      archive.writeUInt32LE(1024, at + 24);
+      archive.writeUInt32LE(1024, archive.readUInt32LE(at + 42) + 22);
+      break;
+    }
+    const upload = await opened(archive, s3);
+    await expect(collected(upload.stream('notebook.json'))).rejects.toThrow(
+      /past the size it declares/,
+    );
+  });
+});

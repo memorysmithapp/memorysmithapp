@@ -12,12 +12,13 @@
  *
  * Deleted notes do not enter the export (RN-PRT-006).
  *
- * **It is written as a stream** (RN-PRT-093). The document is built in memory,
- * since it carries no bytes of any file, and each kept file follows it as an
- * entry of its own, read from the store as it is written into the archive,
- * which goes to the store in parts as it is made (RN-PRT-092). Nothing holds a
- * file whole, so the size of a file is not bounded by the memory of the worker
- * (#481).
+ * **It is written as a stream** (RN-PRT-093). The document is written piece
+ * by piece into its entry, each body, revision and row read from the store as
+ * its line is written, and deflated as it goes (#728): no string of the whole
+ * notebook exists, so the size of a notebook is not bounded by the memory of
+ * the worker. Each kept file follows the document as an entry of its own,
+ * read from the store as it is written into the archive, which goes to the
+ * store in parts as it is made (RN-PRT-092, #481).
  *
  * **It runs in a worker and not in a request** (RN-PRT-019). Building the
  * archive means reading every note of the notebook, and the function behind the
@@ -31,13 +32,16 @@ import { DomainError, err, ok, ulid, type Instant, type Result } from '@memorysm
 import {
   archiveNameOf,
   buildNotebookDocument,
+  buildStreamedDocument,
   carried,
+  materialized,
   subjectsOf,
   type CarriedSubjects,
-  type DocumentHistory,
   type DocumentModel,
-  type ExportInput,
+  type ExportHistory,
+  type LoadedNotebook,
   type NotebookDocument,
+  type StreamedDocument,
   type TableChoice,
   tablesChosen,
 } from '../domain/NotebookDocumentBuilder.js';
@@ -53,7 +57,7 @@ export interface ExportSource {
   load(
     notebookId: string,
     report?: (readNotes: number, totalNotes: number) => void,
-  ): Promise<ExportInput | null>;
+  ): Promise<LoadedNotebook | null>;
 }
 
 /**
@@ -71,7 +75,11 @@ export interface ExportSource {
  * revision the archive then threw away (#161).
  */
 export interface HistorySource {
-  of(notebookId: string, carried: CarriedSubjects | null): Promise<DocumentHistory>;
+  /**
+   * The revisions may come read, or each with a way to read it as its line
+   * of the document is written, which is how an export gets them (#728).
+   */
+  of(notebookId: string, carried: CarriedSubjects | null): Promise<ExportHistory>;
 }
 
 /** The model a notebook is declared as, which its export carries (#397, RN-PRT-073). */
@@ -86,11 +94,35 @@ export interface ModelCarrier {
  */
 export type ArchiveEntry =
   | { readonly path: string; readonly content: string }
+  /** The document as a stream of its text, deflated as it arrives (#728). */
+  | { readonly path: string; readonly text: () => AsyncIterable<string> }
   | {
       readonly path: string;
       readonly size: number;
       readonly open: () => Promise<AsyncIterable<Uint8Array>>;
     };
+
+/**
+ * Writes the document as the text of the one entry of the archive, piece by
+ * piece, validating each piece against the published schema on the way
+ * (RN-PRT-011, #728). It is injected because the schema lives in the
+ * contracts package, which neither the domain nor this layer may import.
+ */
+export interface DocumentWriter {
+  /** The name of the entry the document is written under. */
+  readonly entry: string;
+  write(document: StreamedDocument): AsyncIterable<string>;
+}
+
+/**
+ * A serializer of the whole document at once, as one string: what the
+ * harness of a test that does not exercise the document hands over. The
+ * export then reads every body first, as it did before #728.
+ */
+export type WholeDocumentSerializer = (document: NotebookDocument) => {
+  entry: string;
+  content: string;
+};
 
 /** Where the archive lands, and how the caller reaches it. */
 export interface ArchiveStore {
@@ -142,12 +174,11 @@ export class ExportNotebook {
     ) => AsyncIterable<Uint8Array>,
     private readonly subscriptionId: string,
     /**
-     * Turns the document into the bytes of the one entry of the archive, and
-     * validates it against the published schema on the way. It is injected
-     * because the schema lives in the contracts package, which neither the
-     * domain nor this layer may import (RN-PRT-011).
+     * Writes the document as the text of the one entry of the archive, and
+     * validates it against the published schema on the way (RN-PRT-011):
+     * piece by piece in production (#728), or whole, where a harness says so.
      */
-    private readonly serialize: (document: NotebookDocument) => { entry: string; content: string },
+    private readonly serialize: DocumentWriter | WholeDocumentSerializer,
     /**
      * Absent where no history can be reached — the harness of a test that does
      * not exercise it. An export that asks for one without it carries none.
@@ -219,14 +250,28 @@ export class ExportNotebook {
     // A model travels with its notebook (#397), and a copy made to create a
     // notebook from it, which is the notebook alone, never carries one.
     const model = !input.modelCopyAt && this.models ? await this.models.of(input.notebookId) : null;
-    const document = buildNotebookDocument({ ...wanted, history }, input.now.toISOString(), model);
-    const written = this.serialize(document);
+    const exportedAt = input.now.toISOString();
+    const loaded = { ...wanted, history };
+    let entry: ArchiveEntry;
+    let named: ReadonlyArray<{ readonly entry?: string | undefined }>;
+    if (typeof this.serialize === 'function') {
+      const document = buildNotebookDocument(await materialized(loaded), exportedAt, model);
+      const written = this.serialize(document);
+      entry = { path: written.entry, content: written.content };
+      named = document.files ?? [];
+    } else {
+      // Piece by piece: each body is read as its line is written (#728).
+      const document = buildStreamedDocument(loaded, exportedAt, model, input.report);
+      const writer = this.serialize;
+      entry = { path: writer.entry, text: () => writer.write(document) };
+      named = document.files ?? [];
+    }
     // The document first, then each file under the entry the document names
     // for it, in the same order (RN-PRT-092).
     const files = wanted.files ?? [];
     const entries: ArchiveEntry[] = [
-      { path: written.entry, content: written.content },
-      ...(document.files ?? []).map((file, index): ArchiveEntry => {
+      entry,
+      ...named.map((file, index): ArchiveEntry => {
         const kept = files[index];
         if (!kept || file.entry === undefined) {
           throw new Error('unreachable: the document names an entry for every file it carries');

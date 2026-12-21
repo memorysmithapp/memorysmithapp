@@ -548,6 +548,7 @@
       "VALIDATION": "Esse documento foi recusado.",
       "NOT_FOUND": "O envio não foi encontrado. Escolha o arquivo de novo.",
       "INTERNAL": "Algo deu errado do nosso lado. Tente de novo.",
+      "INTERRUPTED": "A transferência parou antes de terminar, e nada dela foi guardado. Tente de novo.",
       "KEPT_UNREADABLE": "Não foi possível ler essa exportação. Tente de novo, ou baixe e importe o arquivo.",
       "HASH_MISMATCH": "Os bytes que chegaram não conferem com o hash declarado, então nada foi guardado. Peça ao agente que envie o arquivo de novo.",
       "TYPE_MISMATCH": "Os bytes que chegaram não são do tipo declarado, então nada foi guardado."

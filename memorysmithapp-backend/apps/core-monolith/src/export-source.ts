@@ -28,7 +28,7 @@ import {
   tableSchema,
 } from '@memorysmithapp/svc-knowledge/domain';
 import type { ExportSource } from '@memorysmithapp/svc-portability/application';
-import type { ExportInput } from '@memorysmithapp/svc-portability/domain';
+import type { LoadedNotebook } from '@memorysmithapp/svc-portability/domain';
 
 /**
  * How many blobs are read from the object store at once. One at a time makes
@@ -75,10 +75,13 @@ interface KnowledgeSide {
 export class KnowledgeExportSource implements ExportSource {
   constructor(private readonly knowledge: KnowledgeSide) {}
 
-  async load(
-    notebookId: string,
-    report?: (readNotes: number, totalNotes: number) => void,
-  ): Promise<ExportInput | null> {
+  /**
+   * What the notebook is and where every part of it is, without reading a
+   * body or a row (#728): the export reads each as it writes its line, and
+   * says how far it got as it does (RN-PRT-019), so the bodies of a notebook
+   * are never held together.
+   */
+  async load(notebookId: string): Promise<LoadedNotebook | null> {
     const parsed = NotebookId.create(notebookId);
     if (!parsed.ok) return null;
 
@@ -121,24 +124,11 @@ export class KnowledgeExportSource implements ExportSource {
       name: table.name,
       columns: table.columns,
     }));
-    const rowsOf = await mapWithConcurrency(tables, READ_CONCURRENCY, (table) =>
-      this.knowledge.tables.rows(table),
-    );
-
-    let read = 0;
-    const [guidance, templates, bodies] = await Promise.all([
+    const [guidance, templates] = await Promise.all([
       guidanceSlot ? this.knowledge.content.read(guidanceSlot.ref) : Promise.resolve(null),
       mapWithConcurrency(folders, READ_CONCURRENCY, async (folder) => {
         const ref = templateOf.get(folder.id.value);
         return ref ? this.knowledge.content.read(ref) : null;
-      }),
-      // Each body read is told, so an export moves its bar as it reads, as
-      // RN-PRT-019 says it has a progress (#453).
-      mapWithConcurrency(notes, READ_CONCURRENCY, async (note) => {
-        const body = await this.knowledge.content.read(note.bodyRef);
-        read += 1;
-        report?.(read, notes.length);
-        return body;
       }),
     ]);
 
@@ -166,14 +156,15 @@ export class KnowledgeExportSource implements ExportSource {
           : {}),
       })),
       // Nothing derived travels: no name and no slug, because the name is
-      // read from the body wherever it is needed (RN-PRT-010).
-      notes: notes.map((note, index) => ({
+      // read from the body wherever it is needed (RN-PRT-010). Each body is
+      // read when its line of the document is written (#728).
+      notes: notes.map((note) => ({
         noteId: note.id.value,
         folderId: note.folderId.value,
         position: note.position.value,
         createdAt: note.createdBy.at.toISOString(),
         updatedAt: note.updatedBy.at.toISOString(),
-        content: bodies[index] ?? '',
+        read: () => this.knowledge.content.read(note.bodyRef),
       })),
       /**
        * The files, with no identifier of their own: an import mints one, and
@@ -199,20 +190,25 @@ export class KnowledgeExportSource implements ExportSource {
       /**
        * The tables, as JSON Schema and rows by column name, in the order they
        * were inserted: what an agent wrote is what an import writes back, and
-       * no identifier travels (#366).
+       * no identifier travels (#366). The rows of a table are read when the
+       * table is written, one table at a time (#728).
        */
-      tables: tables.map((table, index) => ({
+      tables: tables.map((table) => ({
         name: table.name,
         description: table.description,
         schema: tableSchema(table.columns),
         key: table.keyNames,
-        rows: (rowsOf[index] ?? []).map((row) =>
-          Object.fromEntries(
-            table.columns
-              .filter((column) => row.values[column.id] !== undefined)
-              .map((column) => [column.name, presentCell(column, row.values[column.id] as never)]),
+        readRows: async () =>
+          (await this.knowledge.tables.rows(table)).map((row) =>
+            Object.fromEntries(
+              table.columns
+                .filter((column) => row.values[column.id] !== undefined)
+                .map((column) => [
+                  column.name,
+                  presentCell(column, row.values[column.id] as never),
+                ]),
+            ),
           ),
-        ),
       })),
       dashboards: dashboards.map((dashboard) => ({
         name: dashboard.name,

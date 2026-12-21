@@ -26,11 +26,8 @@ import type { HistorySource } from '@memorysmithapp/svc-portability/application'
 import {
   carriesEntry,
   type CarriedSubjects,
-  type DocumentHistory,
+  type LazyHistory,
 } from '@memorysmithapp/svc-portability/domain';
-
-/** How many revisions are read from the object store at once. */
-const READ_CONCURRENCY = 24;
 
 export class AuditHistorySource implements HistorySource {
   constructor(
@@ -38,7 +35,12 @@ export class AuditHistorySource implements HistorySource {
     private readonly revisions: RevisionReader,
   ) {}
 
-  async of(notebookId: string, carried: CarriedSubjects | null): Promise<DocumentHistory> {
+  /**
+   * The entries, and each revision they name with a way to read it: the
+   * export reads a revision when its line of the document is written, a few
+   * at a time, so the bodies of the past are never held together (#728).
+   */
+  async of(notebookId: string, carried: CarriedSubjects | null): Promise<LazyHistory> {
     const entries = await this.trail.activityOf(notebookId, null, null);
     // Oldest first: a history is read forwards, and an import replays it.
     const ordered = [...entries]
@@ -58,24 +60,6 @@ export class AuditHistorySource implements HistorySource {
       }
     }
 
-    const revisions: Record<string, string> = {};
-    const keys = [...wanted.keys()];
-    let next = 0;
-    await Promise.all(
-      Array.from({ length: Math.min(READ_CONCURRENCY, keys.length) }, async () => {
-        for (let index = next++; index < keys.length; index = next++) {
-          const key = keys[index] as string;
-          const entry = wanted.get(key);
-          if (!entry?.contentRef) continue;
-          try {
-            revisions[key] = await this.revisions.read(entry.contentRef);
-          } catch {
-            // Already destroyed, or never reachable. The entry stays.
-          }
-        }
-      }),
-    );
-
     return {
       entries: ordered.map((entry) => ({
         eventId: entry.eventId,
@@ -87,7 +71,18 @@ export class AuditHistorySource implements HistorySource {
         contentRef: entry.contentRef ? entry.contentRef.toJSON() : null,
         payload: entry.payload,
       })),
-      revisions,
+      revisionsToRead: [...wanted].map(([key, entry]) => ({
+        key,
+        read: async () => {
+          if (!entry.contentRef) return null;
+          try {
+            return await this.revisions.read(entry.contentRef);
+          } catch {
+            // Already destroyed, or never reachable. The entry stays.
+            return null;
+          }
+        },
+      })),
     };
   }
 }

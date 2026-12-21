@@ -9,8 +9,12 @@
  *
  * Two kinds of entry (RN-PRT-092):
  *
- *  - **The document**, `notebook.json`, built in memory and deflated: it is
- *    text, and since `1.6` it carries no bytes of any file.
+ *  - **The document**, `notebook.json`, deflated: it is text, and since `1.6`
+ *    it carries no bytes of any file. Since #728 it is written as a stream of
+ *    its pieces and deflated as they arrive, so no string of the whole
+ *    document exists: its CRC-32 and its sizes are known only at its end, and
+ *    follow its data in a descriptor (bit 3), as a file's do. A document under
+ *    4 GiB, which is every document, is a classic entry, with no ZIP64 field.
  *  - **Each kept file**, an entry of its own, STORED (a photo, a PDF, a video
  *    are compressed already) and streamed: its bytes go from the store into
  *    the archive as they arrive, never held whole. Its CRC-32 is known only
@@ -27,7 +31,14 @@
  */
 
 import { constants } from 'node:buffer';
-import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib';
+import { Readable, type Transform } from 'node:stream';
+import {
+  createDeflateRaw,
+  createInflateRaw,
+  crc32,
+  deflateRawSync,
+  inflateRawSync,
+} from 'node:zlib';
 
 const LOCAL = 0x04034b50;
 const CENTRAL = 0x02014b50;
@@ -62,7 +73,70 @@ export interface ZipStreamEntry {
   readonly open: () => Promise<AsyncIterable<Uint8Array>>;
 }
 
-export type ZipEntry = ZipTextEntry | ZipStreamEntry;
+/**
+ * An entry written from a stream of text, deflated as it arrives: the
+ * document, a piece at a time (#728). `text` is called once, when the entry
+ * is written.
+ */
+export interface ZipTextStreamEntry {
+  readonly path: string;
+  readonly text: () => AsyncIterable<string>;
+}
+
+export type ZipEntry = ZipTextEntry | ZipTextStreamEntry | ZipStreamEntry;
+
+/**
+ * How much text is gathered before it is handed to the deflate: the pieces of
+ * a document are small, a note at a time, and one call of the deflate for each
+ * would cost more than the bytes it compresses.
+ */
+const TEXT_BATCH_BYTES = 64 * 1024;
+
+/**
+ * The bytes of a stream of text, in batches, each counted into `seen` before
+ * it goes: the CRC-32 and the size of what was written, which the descriptor
+ * of the entry says once it ends.
+ */
+async function* utf8Of(
+  text: AsyncIterable<string>,
+  seen: { crc: number; size: number },
+): AsyncGenerator<Buffer> {
+  let batch: string[] = [];
+  let batchLength = 0;
+  const flush = (): Buffer => {
+    const bytes = Buffer.from(batch.join(''), 'utf8');
+    batch = [];
+    batchLength = 0;
+    seen.crc = crc32(bytes, seen.crc);
+    seen.size += bytes.length;
+    return bytes;
+  };
+  for await (const piece of text) {
+    batch.push(piece);
+    batchLength += piece.length;
+    if (batchLength >= TEXT_BATCH_BYTES) yield flush();
+  }
+  if (batchLength > 0) yield flush();
+}
+
+/**
+ * The chunks of `input` passed through a zlib transform, read as they come.
+ * An error on either side ends both, and so does a reader that stops early.
+ */
+async function* through(
+  input: AsyncIterable<Uint8Array>,
+  transform: Transform,
+): AsyncGenerator<Buffer> {
+  const source = Readable.from(input, { objectMode: false });
+  source.on('error', (error) => transform.destroy(error));
+  source.pipe(transform);
+  try {
+    for await (const chunk of transform as AsyncIterable<Buffer>) yield chunk;
+  } finally {
+    source.destroy();
+    transform.destroy();
+  }
+}
 
 interface Written {
   readonly name: Buffer;
@@ -164,6 +238,49 @@ export async function* zipStream(entries: readonly ZipEntry[], now: Date): Async
 
   for (const entry of entries) {
     const name = Buffer.from(entry.path, 'utf8');
+    if ('text' in entry) {
+      const record: Written = {
+        name,
+        method: DEFLATED,
+        flags: UTF8_NAMES | SIZES_AFTER,
+        zip64: false,
+        offset,
+        crc: 0,
+        compressed: 0,
+        uncompressed: 0,
+      };
+      const header = localHeader(record, stamp, 0);
+      yield header;
+      offset += header.length;
+
+      const seen = { crc: 0, size: 0 };
+      let compressed = 0;
+      for await (const chunk of through(utf8Of(entry.text(), seen), createDeflateRaw())) {
+        compressed += chunk.length;
+        yield chunk;
+      }
+      record.crc = seen.crc;
+      record.compressed = compressed;
+      record.uncompressed = seen.size;
+
+      // The sizes in 32 bits where they fit, which is every document; in 64
+      // past them, which the central directory then says in its ZIP64 field.
+      const wide = compressed >= MAX32 || seen.size >= MAX32;
+      const descriptor = Buffer.alloc(wide ? 24 : 16);
+      descriptor.writeUInt32LE(DESCRIPTOR, 0);
+      descriptor.writeUInt32LE(seen.crc, 4);
+      if (wide) {
+        writeUInt64(descriptor, compressed, 8);
+        writeUInt64(descriptor, seen.size, 16);
+      } else {
+        descriptor.writeUInt32LE(compressed, 8);
+        descriptor.writeUInt32LE(seen.size, 12);
+      }
+      yield descriptor;
+      offset += compressed + descriptor.length;
+      written.push(record);
+      continue;
+    }
     if ('content' in entry) {
       const data = Buffer.from(entry.content, 'utf8');
       const compressed = deflateRawSync(data);
@@ -237,7 +354,9 @@ export async function* zipStream(entries: readonly ZipEntry[], now: Date): Async
   const centralSize = offset - centralStart;
 
   const zip64 =
-    written.some((record) => record.zip64) ||
+    written.some(
+      (record) => record.zip64 || record.compressed >= MAX32 || record.uncompressed >= MAX32,
+    ) ||
     written.length >= MAX16 ||
     centralStart >= MAX32 ||
     centralSize >= MAX32;
@@ -502,6 +621,42 @@ function decoded(data: Buffer, entry: ZipDirectoryEntry): string {
   if (entry.method === STORED) return data.toString('utf8');
   if (entry.method === DEFLATED) return inflateEntry(data, entry.uncompressedSize).toString('utf8');
   throw new Error(`unsupported compression method ${entry.method}`);
+}
+
+/**
+ * The bytes of one entry as a stream (#728): its data, as `compressed` gives
+ * it from where it starts, inflated as it arrives when it is deflated, and
+ * never past the size its central directory declares. It is how the document
+ * is read since it stopped being read whole.
+ */
+export async function* entryBytes(
+  compressed: AsyncIterable<Uint8Array>,
+  entry: ZipDirectoryEntry,
+): AsyncGenerator<Uint8Array> {
+  if (entry.method !== STORED && entry.method !== DEFLATED) {
+    throw new Error(`unsupported compression method ${entry.method}`);
+  }
+  const chunks = entry.method === STORED ? compressed : through(compressed, createInflateRaw());
+  let total = 0;
+  for await (const chunk of chunks) {
+    total += chunk.byteLength;
+    if (total > entry.uncompressedSize) {
+      throw new Error('an entry inflates past the size it declares');
+    }
+    yield chunk;
+  }
+}
+
+/** The data of an entry, read off a source a slice at a time. */
+export async function* rangeChunks(
+  source: RangeSource,
+  start: number,
+  length: number,
+  slice: number = 1024 * 1024,
+): AsyncGenerator<Uint8Array> {
+  for (let at = 0; at < length; at += slice) {
+    yield await source.read(start + at, Math.min(slice, length - at));
+  }
 }
 
 /** One entry whole, as text: the document, which is the one entry read so. */

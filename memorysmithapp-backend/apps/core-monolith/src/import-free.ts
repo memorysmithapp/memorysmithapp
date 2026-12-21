@@ -34,8 +34,10 @@ import { freshUploadKey, ImportNotebook } from '@memorysmithapp/svc-portability/
 import { S3UploadStore, UPLOAD_LIFECYCLE_TAG } from '@memorysmithapp/svc-portability/adapters/s3';
 import {
   bufferSource,
+  dataStartOf,
+  entryBytes,
+  rangeChunks,
   readDirectory,
-  readText,
 } from '@memorysmithapp/svc-portability/adapters/zip';
 import { DynamoAuditTrail } from '@memorysmithapp/svc-audit/adapters/trail';
 import { parseNotebookDocument, type Infrastructure } from './composition-root.js';
@@ -53,17 +55,31 @@ function option(argv: readonly string[], name: string): string | null {
   return at >= 0 ? (argv[at + 1] ?? null) : null;
 }
 
-/** What the archive holds, read from the file before anything is written. */
+/**
+ * What the archive holds, read from the file before anything is written, a
+ * piece of its document at a time, as an import reads it (#728).
+ */
 async function describe(archive: Buffer): Promise<string> {
   const source = bufferSource(archive);
   const directory = await readDirectory(source);
   const entry = directory.find((found) => found.name.endsWith('.json'));
   if (!entry) throw new Error('That archive carries no notebook document.');
-  const document = parseNotebookDocument(await readText(source, entry));
+  const start = await dataStartOf(source, entry);
+  const counted = { name: '', folders: 0, notes: 0, files: 0, history: false };
+  for await (const piece of parseNotebookDocument.read(
+    entryBytes(rangeChunks(source, start, entry.compressedSize), entry),
+    new Set(['notebook', 'folder', 'note', 'file', 'historyEntry'] as const),
+  )) {
+    if (piece.kind === 'notebook') counted.name = piece.value.name;
+    if (piece.kind === 'folder') counted.folders += 1;
+    if (piece.kind === 'note') counted.notes += 1;
+    if (piece.kind === 'file') counted.files += 1;
+    if (piece.kind === 'historyEntry') counted.history = true;
+  }
   return (
-    `"${document.notebook.name}": ${document.folders.length} folder(s), ` +
-    `${document.notes.length} note(s), ${document.files?.length ?? 0} file(s)` +
-    `${document.history ? ', with its history' : ''}`
+    `"${counted.name}": ${counted.folders} folder(s), ` +
+    `${counted.notes} note(s), ${counted.files} file(s)` +
+    `${counted.history ? ', with its history' : ''}`
   );
 }
 

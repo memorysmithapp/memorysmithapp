@@ -22,8 +22,6 @@ import {
   fileTypeOf,
   opensInBrowser,
   RESERVED_FRONTMATTER_KEYS,
-  NOTEBOOK_DOCUMENT_ENTRY,
-  notebookDocumentSchema,
   WORK_KIND_SPECS,
   WORK_NOTEBOOKLESS,
   WORK_PROFILE_STEP,
@@ -32,7 +30,12 @@ import {
   WORK_SESSION_INTENT_LIMIT,
   WORK_SESSION_OPEN_LIMIT,
 } from '@memorysmithapp/contracts';
-import type { NotebookDocument } from '@memorysmithapp/svc-portability/domain';
+import type { DocumentWriter } from '@memorysmithapp/svc-portability/application';
+import type { DocumentReader } from '@memorysmithapp/svc-portability/application/import';
+import {
+  notebookDocumentReader,
+  notebookDocumentWriter,
+} from '@memorysmithapp/svc-portability/adapters/document-stream';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { S3Client } from '@aws-sdk/client-s3';
 import { Role, SubscriptionContext } from '@memorysmithapp/kernel';
@@ -144,28 +147,21 @@ export function buildAccess(infra: Infrastructure, context: SubscriptionContext 
  * takes a SubscriptionContext, so a platform session has nothing to pass.
  */
 /**
- * The one entry of a `.notebook` archive, validated against the schema the
- * contracts package publishes before a byte of it is written (RN-PRT-011).
+ * The one entry of a `.notebook` archive, written piece by piece, each piece
+ * validated against the schema the contracts package publishes before it is
+ * written (RN-PRT-011, #728).
  *
- * It lives here because the schema is zod and neither `domain/` nor
- * `application/` may import it — and because the version of the specification
- * the build implements is a fact of the composition root, not of the export.
+ * It is named here because the version of the specification the build
+ * implements is a fact of the composition root, not of the export.
  */
-export function serializeNotebookDocument(document: unknown): { entry: string; content: string } {
-  return {
-    entry: NOTEBOOK_DOCUMENT_ENTRY,
-    content: JSON.stringify(notebookDocumentSchema.parse(document), null, 2),
-  };
-}
+export const serializeNotebookDocument: DocumentWriter = notebookDocumentWriter;
 
 /**
- * Reads a notebook document, validated against the published schema. The mirror
- * of `serializeNotebookDocument`, and here for the same reason: the schema is zod
- * and neither `domain/` nor `application/` may import it (RN-PRT-014).
+ * Reads a notebook document a piece at a time, each validated against the
+ * published schema as it arrives (RN-PRT-014, #728). The mirror of
+ * `serializeNotebookDocument`.
  */
-export function parseNotebookDocument(json: string): NotebookDocument {
-  return notebookDocumentSchema.parse(JSON.parse(json)) as NotebookDocument;
-}
+export const parseNotebookDocument: DocumentReader = notebookDocumentReader;
 
 /**
  * The history of a model notebook as Audit summarizes its trail (#446): who
