@@ -8757,6 +8757,10 @@ button.attachment-thumb:focus-visible {
    block may choose: Source Serif 4, decided by the owner (#492, #493), and
    the app's code face, on the screen and on paper alike (#584). */
 .markdown {
+  /* The renderer's own sans stack holds no face for a table block's sort
+     marker, ▲ and ▼: a note draws in the app's, which falls back on one that
+     does (#722, #732). */
+  --markdown-font-sans: var(--sans);
   --markdown-font-serif: var(--serif);
   --markdown-font-mono: var(--mono);
   --markdown-title-size: var(--title-size);
