@@ -45,6 +45,8 @@ issues each entry cites.
 
 ### Fixed
 
+- **An embedded section or block shows its footnotes.** `![[Note#Section]]` and `![[Note#^id]]` now bring the footnotes the passage cites from the rest of its note, numbered within the embed, where the reference used to show as its characters, `[^x]`. This comes with the MemorySmith Markdown renderer 0.16.1.
+
 - **Exporting or importing a notebook keeps a dashboard drawn over its notes.** A dashboard that draws from `system-notes`, the table of the notes themselves, was counted as one whose table stays out: the whole notebook said one dashboard fewer than it carried, and part of it kept Export off until the dashboard was unticked. It now goes like any other, since the notebook that receives the notes has their table (#727).
 
 - **The preview of a note an assistant asks for draws a table's sort marker.** The ▲ or ▼ beside the sorted column of a `table` block came out as an empty box in every preview and PDF, which are drawn on a server with no face holding those two characters; the page now loads a face for them alone, and the preview waits for it (#722).
