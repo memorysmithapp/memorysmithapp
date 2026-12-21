@@ -51,6 +51,25 @@ test.describe('signing in', () => {
     await expect(page.getByText('Refused by a functional case')).toBeVisible();
     await expect(page.getByRole('button', { name: words.tryAgain })).toBeVisible();
   });
+
+  test('[page:/auth/callback] says in the language of the interface that the provider did not authorize the sign-in', async ({
+    page,
+    state,
+    appLocale,
+    words,
+  }) => {
+    await speak(page, state, appLocale);
+    // As Cognito forwards a refusal of Microsoft's consent (#730).
+    const description =
+      'The user has denied access to the scope requested by the client application.; error=access_denied';
+    await page.goto(
+      `${state.surfaces.site}/auth/callback?error=access_denied&error_description=${encodeURIComponent(description)}`,
+    );
+
+    await expect(page.getByText(words.signInDeclined)).toBeVisible();
+    await expect(page.getByText('error=access_denied')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: words.tryAgain })).toBeVisible();
+  });
 });
 
 test.describe('the pages of an account', () => {

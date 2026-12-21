@@ -11,10 +11,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   beginSignIn,
+  callbackFailure,
   claimsOf,
+  completeSignIn,
   readableFailure,
   readTokens,
   refresh,
+  SignInFailed,
   type AuthConfig,
 } from './oauth';
 
@@ -185,5 +188,64 @@ describe('a refusal of the first federated sign-in (#395)', () => {
 
   it('keeps any other failure as it came', () => {
     expect(readableFailure('access_denied')).toBe('access_denied');
+  });
+});
+
+describe('the failure the provider sends back to the callback (#730)', () => {
+  it('names a consent the person declined at Microsoft, as Cognito forwards it', () => {
+    expect(
+      callbackFailure(
+        'invalid_request',
+        'The user has denied access to the scope requested by the client application.; error=access_denied',
+      ),
+    ).toEqual({ kind: 'declined' });
+  });
+
+  it('names a bare access_denied, with or without a description', () => {
+    expect(callbackFailure('access_denied', null)).toEqual({ kind: 'declined' });
+    expect(callbackFailure(null, 'access_denied')).toEqual({ kind: 'declined' });
+  });
+
+  it('keeps the message of a PreSignUp refusal, whatever the error', () => {
+    expect(
+      callbackFailure(
+        'access_denied',
+        'PreSignUp failed with error Only personal accounts are accepted. ',
+      ),
+    ).toEqual({ kind: 'provider', message: 'Only personal accounts are accepted.' });
+  });
+
+  it("keeps any other description as the provider's text", () => {
+    expect(callbackFailure('access_denied', 'Refused by a functional case')).toEqual({
+      kind: 'provider',
+      message: 'Refused by a functional case',
+    });
+    expect(callbackFailure('server_error', null)).toEqual({
+      kind: 'provider',
+      message: 'server_error',
+    });
+  });
+
+  it('finds no failure when the provider sent none', () => {
+    expect(callbackFailure(null, null)).toBeNull();
+    expect(callbackFailure('', ' ')).toBeNull();
+  });
+});
+
+describe('the exchange of the code says which failure it met (#730)', () => {
+  it('a sign-in not started in this browser', async () => {
+    vi.stubGlobal('sessionStorage', memoryStorage());
+    const failed = await completeSignIn(config, 'code').catch((reason: unknown) => reason);
+    expect(failed).toBeInstanceOf(SignInFailed);
+    expect((failed as SignInFailed).failure).toEqual({ kind: 'notStarted' });
+  });
+
+  it('a code the provider refuses', async () => {
+    vi.stubGlobal('sessionStorage', memoryStorage());
+    sessionStorage.setItem('memorysmith.pkce', 'verifier');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false } as Response));
+    const failed = await completeSignIn(config, 'code').catch((reason: unknown) => reason);
+    expect(failed).toBeInstanceOf(SignInFailed);
+    expect((failed as SignInFailed).failure).toEqual({ kind: 'codeRefused' });
   });
 });

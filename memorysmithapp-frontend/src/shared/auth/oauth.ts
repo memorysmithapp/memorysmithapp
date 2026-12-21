@@ -106,10 +106,52 @@ export function readableFailure(raw: string): string {
   return wrapped?.[1] ? `${wrapped[1]}.` : raw;
 }
 
+/**
+ * Why a sign-in did not complete. The failures the product knows are named,
+ * so the page says them in the person's language (#730); any other keeps the
+ * provider's own text.
+ */
+export type SignInFailure =
+  | { readonly kind: 'declined' }
+  | { readonly kind: 'notStarted' }
+  | { readonly kind: 'codeRefused' }
+  | { readonly kind: 'provider'; readonly message: string };
+
+/** A failure of the exchange of the code, carrying which one it was. */
+export class SignInFailed extends Error {
+  constructor(readonly failure: SignInFailure) {
+    super(failure.kind === 'provider' ? failure.message : failure.kind);
+    this.name = 'SignInFailed';
+  }
+}
+
+/**
+ * The failure the provider sent back to the callback. A person who declines
+ * the provider's consent screen comes back as `access_denied`: bare from a
+ * provider that sends no description, and from Microsoft through Cognito as
+ * `<description>; error=access_denied` (#730).
+ */
+export function callbackFailure(
+  error: string | null,
+  description: string | null,
+): SignInFailure | null {
+  if (description !== null && description.trim() !== '') {
+    const text = description.trim();
+    if (text === 'access_denied' || /(?:^|[;\s])error=access_denied$/.test(text)) {
+      return { kind: 'declined' };
+    }
+    return { kind: 'provider', message: readableFailure(text) };
+  }
+  if (error === null || error.trim() === '') return null;
+  return error.trim() === 'access_denied'
+    ? { kind: 'declined' }
+    : { kind: 'provider', message: error };
+}
+
 /** Exchanges the code for tokens. Called once, on the callback route. */
 export async function completeSignIn(config: AuthConfig, code: string): Promise<Tokens> {
   const verifier = sessionStorage.getItem(VERIFIER_KEY);
-  if (!verifier) throw new Error('The sign-in flow was not started in this browser');
+  if (!verifier) throw new SignInFailed({ kind: 'notStarted' });
 
   const response = await fetch(`${config.domain}/oauth2/token`, {
     method: 'POST',
@@ -123,7 +165,7 @@ export async function completeSignIn(config: AuthConfig, code: string): Promise<
     }),
   });
   sessionStorage.removeItem(VERIFIER_KEY);
-  if (!response.ok) throw new Error('The identity provider refused the authorization code');
+  if (!response.ok) throw new SignInFailed({ kind: 'codeRefused' });
 
   return store(await response.json());
 }
