@@ -12,6 +12,7 @@
         "account": "364362227104",
         "region": "us-east-1",
         "hostedZoneName": "memorysmith.app",
+        "inbox": ["privacy"],
         "hostedZoneId": "Z1003210YHFJUFXNHOVX",
         "delegations": [
           {
@@ -42,6 +43,7 @@
         "account": "188369548256",
         "region": "us-east-1",
         "hostedZoneName": "stg.memorysmith.app",
+        "inbox": ["privacy"],
         "hostedZoneId": "Z1001618GUR74JR2OL6D",
         "delegations": [
           {

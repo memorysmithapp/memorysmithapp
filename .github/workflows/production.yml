@@ -156,6 +156,7 @@ jobs:
           IDP_DIRECTORY: ${{ vars.IDP_DIRECTORY }}
           SIGN_IN: ${{ vars.SIGN_IN }}
           SESSION_DAYS: ${{ vars.SESSION_DAYS }}
+          INBOX: ${{ vars.INBOX }}
           # The edition, and the social providers of the open one (#705): the
           # project names its client ids in cdk.json, and an installation here.
           EDITION: ${{ vars.EDITION }}

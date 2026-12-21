@@ -283,6 +283,13 @@ export interface BrandedMessage {
   readonly action?: { readonly label: string; readonly href: string };
   /** The site of the environment, where the lockup is served from. */
   readonly site: string;
+  /**
+   * Text somebody else wrote, quoted as it came, its lines kept, after the
+   * paragraphs (#731): the body of a message the inbox received.
+   */
+  readonly quote?: string;
+  /** Paragraphs after the quote. */
+  readonly closing?: readonly string[];
 }
 
 export function brandedHtml(message: BrandedMessage): string {
@@ -301,6 +308,15 @@ export function brandedHtml(message: BrandedMessage): string {
       `padding:16px 32px 0;font-family:${DISPLAY};font-size:22px;font-weight:700;color:${TINTA};`,
     ),
     ...message.paragraphs.map((text, index) => paragraph(text, index === 0 ? 12 : 16)),
+    ...(message.quote !== undefined
+      ? [
+          row(
+            `<div style="padding:12px 16px;border-left:3px solid ${AZUL_COFRE};background:${PAPEL};white-space:pre-wrap;word-break:break-word;">${escape(message.quote)}</div>`,
+            `padding:16px 32px 0;font-family:${TEXT};font-size:14px;line-height:1.5;color:${TINTA};`,
+          ),
+        ]
+      : []),
+    ...(message.closing ?? []).map((text) => paragraph(text)),
     ...(message.action
       ? [
           row(

@@ -476,6 +476,25 @@ export interface PlatformNotices {
   subscriptionRequested(input: { readonly email: string }): Promise<void>;
   /** The ceiling of the free subscription refused somebody, and how many wait. */
   freePlacesTaken(input: { readonly waiting: number }): Promise<void>;
+  /** A message arrived at an address of the inbox (#731): its text, and what it carries. */
+  mailReceived(input: ReceivedMailNotice): Promise<void>;
+}
+
+/** What the platform administrator is told of a message the inbox kept (#731). */
+export interface ReceivedMailNotice {
+  /** The address of the inbox it arrived at, e.g. support@memorysmith.app. */
+  readonly address: string;
+  /** Who sent it, as its From says it, e.g. `Ana <ana@example.com>`. */
+  readonly from: string;
+  readonly subject: string;
+  /** Its body as text: its text part, or its HTML turned into text. */
+  readonly text: string;
+  /** Each attachment, named and measured; the notice never carries one. */
+  readonly attachments: readonly { readonly name: string; readonly size: number }[];
+  /** The identifier `tools inbox` reads and answers it by. */
+  readonly id: string;
+  /** Whether SES found it spam, or carrying a virus. */
+  readonly suspicious: boolean;
 }
 
 /**

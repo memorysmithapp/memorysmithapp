@@ -26,6 +26,7 @@ import {
   budgetOf,
   choiceOf,
   DEFAULT_SESSION_DAYS,
+  inboxOf,
   installationEnvironmentOf,
   socialProvidersOf,
   type ContextReader,
@@ -38,6 +39,7 @@ import {
 
 export {
   edgeSecretName,
+  inboxOf,
   GITHUB_ISSUER,
   MICROSOFT_CONSUMERS_ISSUER,
   physicalName,
@@ -183,6 +185,18 @@ export function environmentOf(
 
   const region = text('region');
   const waf = wafOf(node, region);
+  // The addresses memorysmith.app receives mail at (#731), as local parts.
+  const declaredInbox = raw['inbox'] ?? [];
+  if (!Array.isArray(declaredInbox) || !declaredInbox.every((part) => typeof part === 'string')) {
+    throw new Error(
+      `The ${requested} environment in cdk.json names its "inbox" as a list of local parts, e.g. ["support", "privacy"].`,
+    );
+  }
+  const inbox = inboxOf(declaredInbox as string[], {
+    zone: text('hostedZoneName'),
+    relay: false,
+    origin: `The ${requested} environment in cdk.json`,
+  });
 
   return {
     name: requested as EnvironmentName,
@@ -210,5 +224,6 @@ export function environmentOf(
     sessionDays: DEFAULT_SESSION_DAYS,
     socialProviders,
     ...(waf ? { waf } : {}),
+    ...(inbox ? { inbox } : {}),
   };
 }

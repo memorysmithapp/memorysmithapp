@@ -17,15 +17,19 @@
     "@aws-sdk/client-lambda": "^3.1165.0",
     "@aws-sdk/client-organizations": "^3.1165.0",
     "@aws-sdk/client-s3": "^3.1165.0",
+    "@aws-sdk/client-sesv2": "^3.1165.0",
     "@aws-sdk/client-sfn": "^3.1165.0",
     "@aws-sdk/client-sts": "^3.1165.0",
     "@aws-sdk/util-dynamodb": "^3.996.9",
-    "@memorysmithapp/contracts": "workspace:*"
+    "@memorysmithapp/contracts": "workspace:*",
+    "nodemailer": "^10.3.1",
+    "postal-mime": "^4.2.1"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@playwright/test": "^1.63.0",
     "@types/node": "^24.3.0",
+    "@types/nodemailer": "^8.0.2",
     "tsx": "^4.20.4",
     "typescript": "~5.7.3"
   }

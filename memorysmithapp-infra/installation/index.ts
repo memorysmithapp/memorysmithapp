@@ -260,6 +260,12 @@ export interface EnvironmentConfig {
    * `deliver --waf` or `WAF=true` passes. Absent, nothing of it is declared.
    */
   readonly waf?: WafConfig;
+  /**
+   * The addresses of the zone that receive mail, by their local part, e.g.
+   * `support` for `support@memorysmith.app` (#731): absent, the installation
+   * receives none, and nothing of it is declared.
+   */
+  readonly inbox?: readonly string[];
 }
 
 /**
@@ -759,6 +765,11 @@ export function installationEnvironmentOf(
   const relay = relayOf(value);
   const region = required('AWS_REGION');
   const waf = wafOf(node, region);
+  const inbox = inboxOf(listOf(value('INBOX')), {
+    zone: domain || null,
+    relay: relay !== null,
+    origin: 'The installation',
+  });
 
   return {
     name,
@@ -786,7 +797,45 @@ export function installationEnvironmentOf(
     ...(socialProviders ? { socialProviders } : {}),
     ...(relay ? { relay } : {}),
     ...(waf ? { waf } : {}),
+    ...(inbox ? { inbox } : {}),
   };
+}
+
+/** A local part an address of the inbox may have: what the zone's addresses are made of. */
+const LOCAL_PART = /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/;
+
+/**
+ * The addresses an environment receives mail at (#731), by their local part,
+ * or null when it declares none. Receiving needs the zone, whose MX it writes,
+ * and SES, which a reply leaves through: an installation on the default
+ * endpoints, or one that sends through its own relay (#396), is refused.
+ */
+export function inboxOf(
+  given: readonly string[],
+  where: { readonly zone: string | null; readonly relay: boolean; readonly origin: string },
+): readonly string[] | null {
+  if (given.length === 0) return null;
+  const parts = given.map((part) => part.trim().toLowerCase());
+  const wrong = parts.filter((part) => !LOCAL_PART.test(part));
+  if (wrong.length > 0) {
+    throw new Error(
+      `${where.origin} names ${wrong.map((part) => `"${part}"`).join(', ')} in its inbox: each is the part of an address before the @, e.g. support,privacy.`,
+    );
+  }
+  if (new Set(parts).size !== parts.length) {
+    throw new Error(`${where.origin} names an address of its inbox twice.`);
+  }
+  if (!where.zone) {
+    throw new Error(
+      `${where.origin} declares an inbox, and has no domain of its own: receiving mail writes the MX of the zone, so name DOMAIN_NAME and HOSTED_ZONE_ID, or leave INBOX out.`,
+    );
+  }
+  if (where.relay) {
+    throw new Error(
+      `${where.origin} declares an inbox, and sends through its own relay: a reply from the inbox leaves through SES, which the installation does not use. Leave INBOX out, or set MAIL=ses.`,
+    );
+  }
+  return parts;
 }
 
 /**

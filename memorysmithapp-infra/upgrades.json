@@ -93,6 +93,12 @@
           "when": "after",
           "name": "WAF_RATE_LIMIT",
           "reason": "with WAF=true, the requests one address may make to one distribution in five minutes before it is refused: a whole number from 100 to 2000000000, 5000 when left out. Raise it if many people reach the product from one address, an office behind one gateway. Optional."
+        },
+        {
+          "kind": "variable",
+          "when": "after",
+          "name": "INBOX",
+          "reason": "an installation with a domain of its own may now receive mail at addresses of it, named in INBOX by the part before the @, e.g. INBOX=privacy: the delivery writes the MX of the zone to SES, keeps each message in a bucket of the installation, and tells the platform administrators with its text; pnpm tools inbox reads and answers it. An account has one active receipt rule set in a region, and the delivery makes the inbox's the active one. Optional; refused on the default endpoints of AWS and with MAIL=smtp."
         }
       ]
     }

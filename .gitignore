@@ -46,3 +46,6 @@ tools/agent-eval/runs/
 # agents and the settings of one person
 .claude/worktrees/
 .claude/settings.local.json
+
+# What pnpm tools inbox read saves: a message received and its attachments (#731).
+inbox-*/

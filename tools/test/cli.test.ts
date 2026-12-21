@@ -27,6 +27,7 @@ describe('pnpm tools', () => {
       'enterprise',
       'catalog',
       'accounts',
+      'inbox',
       'data',
       'report',
       'functional',

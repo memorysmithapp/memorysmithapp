@@ -116,6 +116,20 @@ export const GROUPS: readonly Group[] = [
         ],
         runner: { kind: 'tsx', entry: join(TOOLS, 'commands/accounts.ts') },
       },
+      {
+        name: 'inbox',
+        summary:
+          'The mail the addresses of the environment received (#731): list, read, and answer; sends only with --send',
+        usage: [
+          'pnpm tools inbox --environment production',
+          'pnpm tools inbox read <id> --environment production [--to <folder>]',
+          'pnpm tools inbox reply <id> --file <answer.txt> --environment production [--send]',
+          '  read prints the message and saves it whole, with its attachments, to inbox-<id>;',
+          '  reply answers from the address that received it, threaded under it, and keeps',
+          '  the answer in the bucket. It runs with the credentials of the environment.',
+        ],
+        runner: { kind: 'tsx', entry: join(TOOLS, 'commands/inbox.ts') },
+      },
     ],
   },
   {

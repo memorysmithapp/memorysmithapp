@@ -14,7 +14,7 @@
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { SendEmailCommand, SESv2Client } from '@aws-sdk/client-sesv2';
 import { AccountLocale, type AccountLocaleName } from '../../../domain/values.js';
-import type { PlatformNotices } from '../../../domain/ports/index.js';
+import type { PlatformNotices, ReceivedMailNotice } from '../../../domain/ports/index.js';
 import { brandedHtml } from '../../inbound/pool-messages.js';
 
 export interface OutgoingNotice {
@@ -94,6 +94,87 @@ interface Words {
   readonly heading: string;
   readonly paragraphs: readonly string[];
   readonly action?: string;
+  /** Text somebody else wrote, quoted as it came (#731). */
+  readonly quote?: string;
+  readonly closing?: readonly string[];
+}
+
+/**
+ * The most of a message's text a notice quotes (#731): a message longer than
+ * this is cut, and read whole with `tools inbox read`.
+ */
+export const QUOTED_TEXT_LIMIT = 50_000;
+
+/** A size the way a person reads it, in the language of the notice. */
+export function sizeOf(bytes: number, locale: AccountLocaleName): string {
+  const [value, unit] =
+    bytes >= 1024 * 1024
+      ? [bytes / (1024 * 1024), 'MB']
+      : bytes >= 1024
+        ? [bytes / 1024, 'KB']
+        : [bytes, 'B'];
+  const digits = unit === 'B' || value >= 10 ? 0 : 1;
+  const tag = locale === 'pt_BR' ? 'pt-BR' : 'en-US';
+  return `${value.toLocaleString(tag, { maximumFractionDigits: digits })} ${unit}`;
+}
+
+function mailWords(
+  locale: AccountLocaleName,
+  mail: ReceivedMailNotice,
+  environment: string,
+): Words {
+  const cut = mail.text.length > QUOTED_TEXT_LIMIT;
+  const text = cut ? `${mail.text.slice(0, QUOTED_TEXT_LIMIT)}…` : mail.text;
+  const files = mail.attachments.map((file) => `${file.name} (${sizeOf(file.size, locale)})`);
+  const read = `pnpm tools inbox read ${mail.id} --environment ${environment}`;
+  const reply = `pnpm tools inbox reply ${mail.id} --file <answer> --environment ${environment}`;
+  const subject = mail.subject.trim();
+  if (locale === 'en_US') {
+    return {
+      subject: `To ${mail.address}: ${subject || '(no subject)'}`,
+      heading: `A message to ${mail.address}`,
+      paragraphs: [
+        `From: ${mail.from}`,
+        `Subject: ${subject || '(none)'}`,
+        ...(mail.suspicious
+          ? [
+              'SES marked it as spam or as carrying a virus: be careful with its links and its attachments.',
+            ]
+          : []),
+      ],
+      quote: text.trim() === '' ? '(no text)' : text,
+      closing: [
+        ...(files.length > 0
+          ? [
+              `It carries ${files.length === 1 ? 'an attachment' : `${String(files.length)} attachments`}, kept with it and not in this notice: ${files.join(', ')}.`,
+            ]
+          : []),
+        ...(cut ? ['The text was cut here.'] : []),
+        `Read it whole and save its attachments with ${read}. Answer it from ${mail.address} with ${reply}.`,
+      ],
+    };
+  }
+  return {
+    subject: `Para ${mail.address}: ${subject || '(sem assunto)'}`,
+    heading: `Uma mensagem para ${mail.address}`,
+    paragraphs: [
+      `De: ${mail.from}`,
+      `Assunto: ${subject || '(nenhum)'}`,
+      ...(mail.suspicious
+        ? ['O SES marcou esta mensagem como spam ou com vírus: cuidado com os links e os anexos.']
+        : []),
+    ],
+    quote: text.trim() === '' ? '(sem texto)' : text,
+    closing: [
+      ...(files.length > 0
+        ? [
+            `Ela traz ${files.length === 1 ? 'um anexo' : `${String(files.length)} anexos`}, guardados com ela e fora deste aviso: ${files.join(', ')}.`,
+          ]
+        : []),
+      ...(cut ? ['O texto foi cortado aqui.'] : []),
+      `Leia a mensagem inteira e salve os anexos com ${read}. Responda como ${mail.address} com ${reply}.`,
+    ],
+  };
 }
 
 function invitationWords(locale: AccountLocaleName, host: string): Words {
@@ -182,6 +263,10 @@ export class MailedPlatformNotices implements PlatformNotices {
     await this.toAdministrators((locale) => ceilingWords(locale, input.waiting));
   }
 
+  async mailReceived(input: ReceivedMailNotice): Promise<void> {
+    await this.toAdministrators((locale) => mailWords(locale, input, this.setting.environment));
+  }
+
   /** One message to each administrator, in the language of their account. */
   private async toAdministrators(words: (locale: AccountLocaleName) => Words): Promise<void> {
     for (const recipient of await this.setting.administrators()) {
@@ -211,6 +296,8 @@ export class MailedPlatformNotices implements PlatformNotices {
         ...(withDoor && words.action
           ? { action: { label: words.action, href: this.setting.site } }
           : {}),
+        ...(words.quote !== undefined ? { quote: words.quote } : {}),
+        ...(words.closing ? { closing: words.closing } : {}),
         site: this.setting.site,
       }),
     });

@@ -28,6 +28,7 @@ import { ARecord, RecordTarget, type IHostedZone } from 'aws-cdk-lib/aws-route53
 import { UserPoolDomainTarget } from 'aws-cdk-lib/aws-route53-targets';
 import type { ICertificate } from 'aws-cdk-lib/aws-certificatemanager';
 import { ServiceLambda } from '../constructs/service-lambda.js';
+import { Inbox } from '../constructs/inbox.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { readFileSync } from 'node:fs';
@@ -575,6 +576,19 @@ export class IdentityStack extends Stack {
         useCognitoProvidedValues: false,
         settings: brandingSettings,
         assets: brandingAssets,
+      });
+    }
+
+    // The addresses of the zone that receive mail (#731). It needs the zone,
+    // whose MX it writes, and the pool, whose administrators it tells.
+    if (props.environment.inbox && props.hostedZone) {
+      new Inbox(this, 'Inbox', {
+        environment: props.environment,
+        zone: props.hostedZone,
+        addresses: props.environment.inbox,
+        userPool: this.userPool,
+        senderAddress: props.senderAddress,
+        siteOrigin: `https://${props.siteDomainName}`,
       });
     }
 

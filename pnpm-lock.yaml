@@ -147,6 +147,9 @@ importers:
       '@aws-sdk/client-lambda':
         specifier: ^3.1165.0
         version: 3.1165.0
+      '@aws-sdk/client-s3':
+        specifier: ^3.1165.0
+        version: 3.1165.0
       '@aws-sdk/client-secrets-manager':
         specifier: ^3.1165.0
         version: 3.1165.0
@@ -174,6 +177,9 @@ importers:
       nodemailer:
         specifier: ^10.3.1
         version: 10.3.1
+      postal-mime:
+        specifier: ^4.2.1
+        version: 4.2.1
     devDependencies:
       '@types/nodemailer':
         specifier: ^8.0.2
@@ -514,6 +520,9 @@ importers:
       '@aws-sdk/client-s3':
         specifier: ^3.1165.0
         version: 3.1165.0
+      '@aws-sdk/client-sesv2':
+        specifier: ^3.1165.0
+        version: 3.1165.0
       '@aws-sdk/client-sfn':
         specifier: ^3.1165.0
         version: 3.1165.0
@@ -526,6 +535,12 @@ importers:
       '@memorysmithapp/contracts':
         specifier: workspace:*
         version: link:../memorysmithapp-backend/packages/contracts
+      nodemailer:
+        specifier: ^10.3.1
+        version: 10.3.1
+      postal-mime:
+        specifier: ^4.2.1
+        version: 4.2.1
     devDependencies:
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
@@ -536,6 +551,9 @@ importers:
       '@types/node':
         specifier: ^24.3.0
         version: 24.13.3
+      '@types/nodemailer':
+        specifier: ^8.0.2
+        version: 8.0.2
       tsx:
         specifier: ^4.20.4
         version: 4.23.12
@@ -3333,6 +3351,10 @@ packages:
 
   points-on-path@0.2.1:
     resolution: {integrity: sha512-25ClnWWuw7JbWZcgqY/gJ4FQWadKxGWk+3kR/7kD0tCaDtPPMj7oHu2ToLaVhfpnHrZzYby2w6tUA0eOIuUg8g==}
+
+  postal-mime@4.2.1:
+    resolution: {integrity: sha512-uFQnu6TPJe5IGzj3ZIjzAYCk7qnVYM3KFvo0JpRFftJKtxJcUSMgTaWsIXDakTKfN71fUULhjNNVbNonim5f0Q==}
+    engines: {node: '>=20'}
 
   postcss-safe-parser@7.1.0:
     resolution: {integrity: sha512-1WzZxRLaAFwEh6Do+zyGpjWV3nGJNxxhuh7Ubu/q1ICImMgZJnLwhoaEpRbG4pJppp2Y1ncL9ffA2f+LhrefQg==}
@@ -7417,6 +7439,8 @@ snapshots:
     dependencies:
       path-data-parser: 0.1.0
       points-on-curve: 0.2.0
+
+  postal-mime@4.2.1: {}
 
   postcss-safe-parser@7.1.0(postcss@8.5.33):
     dependencies:

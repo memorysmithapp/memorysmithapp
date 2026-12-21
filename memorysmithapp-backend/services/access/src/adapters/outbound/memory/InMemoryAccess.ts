@@ -35,6 +35,7 @@ import type {
   FreeSettings,
   FreeSubscriptionStore,
   PlatformNotices,
+  ReceivedMailNotice,
   AccountDirectory,
   AvatarRepository,
   MemberAvatar,
@@ -696,6 +697,10 @@ export class RecordingPlatformNotices implements PlatformNotices {
 
   async freePlacesTaken(input: { readonly waiting: number }): Promise<void> {
     this.sent.push({ kind: 'full', detail: input.waiting });
+  }
+
+  async mailReceived(input: ReceivedMailNotice): Promise<void> {
+    this.sent.push({ kind: 'mail', detail: `${input.address} ${input.id}` });
   }
 }
 
