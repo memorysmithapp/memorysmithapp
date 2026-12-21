@@ -499,70 +499,172 @@ function end64Of(record: Buffer): Directory {
   };
 }
 
-function entriesOf(central: Buffer, count: number): ZipDirectoryEntry[] {
-  const entries: ZipDirectoryEntry[] = [];
-  let at = 0;
-  for (let index = 0; index < count; index++) {
-    if (at + 46 > central.length || central.readUInt32LE(at) !== CENTRAL) {
-      throw new Error('corrupt central directory');
-    }
-    const nameLength = central.readUInt16LE(at + 28);
-    const extraLength = central.readUInt16LE(at + 30);
-    const commentLength = central.readUInt16LE(at + 32);
-    let compressedSize = central.readUInt32LE(at + 20);
-    let uncompressedSize = central.readUInt32LE(at + 24);
-    let localOffset = central.readUInt32LE(at + 42);
-    const name = central.subarray(at + 46, at + 46 + nameLength).toString('utf8');
+/** One record of the central directory, whole, as an entry. */
+function entryOf(record: Buffer): ZipDirectoryEntry {
+  const nameLength = record.readUInt16LE(28);
+  const extraLength = record.readUInt16LE(30);
+  let compressedSize = record.readUInt32LE(20);
+  let uncompressedSize = record.readUInt32LE(24);
+  let localOffset = record.readUInt32LE(42);
+  const name = record.subarray(46, 46 + nameLength).toString('utf8');
 
-    // The ZIP64 field holds, in this order, each of the three whose own field
-    // says it could not.
-    let extraAt = at + 46 + nameLength;
-    const extraEnd = extraAt + extraLength;
-    while (extraAt + 4 <= extraEnd) {
-      const id = central.readUInt16LE(extraAt);
-      const length = central.readUInt16LE(extraAt + 2);
-      if (id === ZIP64_EXTRA) {
-        let field = extraAt + 4;
-        if (uncompressedSize === MAX32) {
-          uncompressedSize = readUInt64(central, field);
-          field += 8;
-        }
-        if (compressedSize === MAX32) {
-          compressedSize = readUInt64(central, field);
-          field += 8;
-        }
-        if (localOffset === MAX32) localOffset = readUInt64(central, field);
+  // The ZIP64 field holds, in this order, each of the three whose own field
+  // says it could not.
+  let extraAt = 46 + nameLength;
+  const extraEnd = extraAt + extraLength;
+  while (extraAt + 4 <= extraEnd) {
+    const id = record.readUInt16LE(extraAt);
+    const length = record.readUInt16LE(extraAt + 2);
+    if (id === ZIP64_EXTRA) {
+      let field = extraAt + 4;
+      if (uncompressedSize === MAX32) {
+        uncompressedSize = readUInt64(record, field);
+        field += 8;
       }
-      extraAt += 4 + length;
+      if (compressedSize === MAX32) {
+        compressedSize = readUInt64(record, field);
+        field += 8;
+      }
+      if (localOffset === MAX32) localOffset = readUInt64(record, field);
     }
-
-    entries.push({
-      name,
-      method: central.readUInt16LE(at + 10),
-      crc: central.readUInt32LE(at + 16),
-      compressedSize,
-      uncompressedSize,
-      localOffset,
-    });
-    at += 46 + nameLength + extraLength + commentLength;
+    extraAt += 4 + length;
   }
-  return entries;
+
+  return {
+    name,
+    method: record.readUInt16LE(10),
+    crc: record.readUInt32LE(16),
+    compressedSize,
+    uncompressedSize,
+    localOffset,
+  };
 }
 
-/**
- * The entries of an archive, out of its central directory, which is the
- * authoritative index of a zip: a local header may declare a size of zero and
- * defer it to a descriptor. It reads the tail, the ZIP64 end record when
- * there is one, and the directory, and nothing else.
- */
-export async function readDirectory(source: RangeSource): Promise<ZipDirectoryEntry[]> {
+/** Where the central directory is, as the end records say, checked against the archive. */
+async function directoryOf(source: RangeSource): Promise<Directory> {
   if (source.size < 22) throw new Error('not a zip archive');
   const tailStart = Math.max(0, source.size - TAIL);
   const found = endOf(await source.read(tailStart, source.size - tailStart));
   const directory =
     found.end64At === null ? found.directory : end64Of(await source.read(found.end64At, 56));
   if (directory.start + directory.size > source.size) throw new Error('corrupt central directory');
-  return entriesOf(await source.read(directory.start, directory.size), directory.count);
+  return directory;
+}
+
+/**
+ * How much of the central directory is read at once. A record is at most
+ * 46 bytes and three fields of 64 KiB, so what is held is this and one
+ * record, whatever the size of the directory.
+ */
+export const DIRECTORY_CHUNK_BYTES = 1024 * 1024;
+
+/**
+ * The entries of an archive, out of its central directory, one at a time as
+ * it is read in chunks of `DIRECTORY_CHUNK_BYTES`: what is held never grows
+ * with the directory, however many entries it lists. The central directory
+ * is the authoritative index of a zip: a local header may declare a size of
+ * zero and defer it to a descriptor. It reads the tail, the ZIP64 end record
+ * when there is one, and the directory, and nothing else; stopping early
+ * reads no more of it.
+ */
+export async function* directoryEntries(
+  source: RangeSource,
+  chunk: number = DIRECTORY_CHUNK_BYTES,
+  /** Where the directory is, and its first chunk, when they were read already. */
+  read?: { readonly directory: Directory; readonly head: Buffer },
+): AsyncGenerator<ZipDirectoryEntry> {
+  const directory = read?.directory ?? (await directoryOf(source));
+  const end = directory.start + directory.size;
+  let offset = directory.start + (read?.head.length ?? 0);
+  let held = read?.head ?? Buffer.alloc(0);
+  const fill = async (bytes: number): Promise<void> => {
+    while (held.length < bytes) {
+      if (offset >= end) throw new Error('corrupt central directory');
+      const length = Math.min(chunk, end - offset);
+      held = Buffer.concat([held, await source.read(offset, length)]);
+      offset += length;
+    }
+  };
+  for (let index = 0; index < directory.count; index++) {
+    await fill(46);
+    if (held.readUInt32LE(0) !== CENTRAL) throw new Error('corrupt central directory');
+    const length = 46 + held.readUInt16LE(28) + held.readUInt16LE(30) + held.readUInt16LE(32);
+    await fill(length);
+    yield entryOf(held.subarray(0, length));
+    held = held.subarray(length);
+  }
+}
+
+/**
+ * Every entry of an archive at once, for what reads an archive it wrote or
+ * was handed whole: an import reads them one at a time, through
+ * `DirectoryLookup`.
+ */
+export async function readDirectory(source: RangeSource): Promise<ZipDirectoryEntry[]> {
+  const entries: ZipDirectoryEntry[] = [];
+  for await (const entry of directoryEntries(source)) entries.push(entry);
+  return entries;
+}
+
+/**
+ * The entries of an archive an import reads, looked up by name in its
+ * central directory as each is asked for, the directory read a chunk at a
+ * time and stopped at the entry: only the entries asked for are kept, never
+ * the whole directory.
+ */
+export class DirectoryLookup {
+  private readonly known = new Map<string, ZipDirectoryEntry>();
+
+  private constructor(
+    private readonly source: RangeSource,
+    /** Where the directory is, and its first chunk, kept: most directories are no more. */
+    private readonly read: { readonly directory: Directory; readonly head: Buffer },
+  ) {}
+
+  /** The directory of `source`, refused if its end records are not those of a zip. */
+  static async of(source: RangeSource): Promise<DirectoryLookup> {
+    const directory = await directoryOf(source);
+    const head = await source.read(
+      directory.start,
+      Math.min(DIRECTORY_CHUNK_BYTES, directory.size),
+    );
+    return new DirectoryLookup(source, { directory, head });
+  }
+
+  private entries(): AsyncGenerator<ZipDirectoryEntry> {
+    return directoryEntries(this.source, DIRECTORY_CHUNK_BYTES, this.read);
+  }
+
+  /** The names of the entries, in the order of the directory, read as they are asked for. */
+  async *names(): AsyncGenerator<string> {
+    for await (const entry of this.entries()) yield entry.name;
+  }
+
+  /** The entry of that name, or nothing; the first of the directory when it lists two. */
+  async entry(name: string): Promise<ZipDirectoryEntry | null> {
+    const known = this.known.get(name);
+    if (known) return known;
+    for await (const entry of this.entries()) {
+      if (entry.name !== name) continue;
+      this.known.set(name, entry);
+      return entry;
+    }
+    return null;
+  }
+
+  /** Which of `names` the directory lists, by one reading of it; each found is then known. */
+  async holds(names: ReadonlySet<string>): Promise<ReadonlySet<string>> {
+    const found = new Set<string>();
+    for (const name of names) if (this.known.has(name)) found.add(name);
+    if (found.size === names.size) return found;
+    for await (const entry of this.entries()) {
+      if (!names.has(entry.name) || found.has(entry.name)) continue;
+      this.known.set(entry.name, entry);
+      found.add(entry.name);
+      if (found.size === names.size) break;
+    }
+    return found;
+  }
 }
 
 function localDataStart(header: Buffer, entry: ZipDirectoryEntry, size: number): number {
@@ -664,6 +766,24 @@ export async function readText(source: RangeSource, entry: ZipDirectoryEntry): P
   readableAsText(entry);
   const start = await dataStartOf(source, entry);
   return decoded(await source.read(start, entry.compressedSize), entry);
+}
+
+/** The records of a central directory held whole, one entry at a time. */
+function* entriesOf(central: Buffer, count: number): Generator<ZipDirectoryEntry> {
+  let at = 0;
+  for (let index = 0; index < count; index++) {
+    if (at + 46 > central.length || central.readUInt32LE(at) !== CENTRAL) {
+      throw new Error('corrupt central directory');
+    }
+    const length =
+      46 +
+      central.readUInt16LE(at + 28) +
+      central.readUInt16LE(at + 30) +
+      central.readUInt16LE(at + 32);
+    if (at + length > central.length) throw new Error('corrupt central directory');
+    yield entryOf(central.subarray(at, at + length));
+    at += length;
+  }
 }
 
 /**

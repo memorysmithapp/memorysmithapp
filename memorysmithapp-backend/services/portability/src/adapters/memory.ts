@@ -14,7 +14,7 @@ import {
   bufferSource,
   dataStartOf,
   inflateEntry,
-  readDirectory,
+  DirectoryLookup,
   readText,
   entryBytes,
   rangeChunks,
@@ -123,30 +123,30 @@ export async function archiveInMemory(
   keep: (key: string, bytes: Uint8Array) => string,
 ): Promise<UploadedArchive | 'not-an-archive'> {
   const source = bufferSource(archive);
-  let directory: ZipDirectoryEntry[];
+  let directory: DirectoryLookup;
   try {
-    directory = await readDirectory(source);
+    directory = await DirectoryLookup.of(source);
   } catch {
     return 'not-an-archive';
   }
-  const byName = new Map(directory.map((entry) => [entry.name, entry]));
+  const named = async (name: string): Promise<ZipDirectoryEntry> => {
+    const entry = await directory.entry(name);
+    if (!entry) throw new Error(`no entry ${name}`);
+    return entry;
+  };
   return {
-    entries: directory.map((entry) => entry.name),
-    text: async (name) => {
-      const entry = byName.get(name);
-      if (!entry) throw new Error(`no entry ${name}`);
-      return readText(source, entry);
-    },
+    names: () => directory.names(),
+    holds: (names) => directory.holds(names),
+    text: async (name) => readText(source, await named(name)),
     stream: (name) => ({
       async *[Symbol.asyncIterator]() {
-        const entry = byName.get(name);
-        if (!entry) throw new Error(`no entry ${name}`);
+        const entry = await named(name);
         const start = await dataStartOf(source, entry);
         yield* entryBytes(rangeChunks(source, start, entry.compressedSize), entry);
       },
     }),
     stage: async (name, key): Promise<StagedEntry | null> => {
-      const entry = byName.get(name);
+      const entry = await directory.entry(name);
       if (!entry) return null;
       const start = await dataStartOf(source, entry);
       const data = await source.read(start, entry.compressedSize);

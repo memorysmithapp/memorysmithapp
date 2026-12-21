@@ -47,7 +47,8 @@ import {
   STORED,
   dataStartOf,
   entryBytes,
-  readDirectory,
+  DirectoryLookup,
+  type ZipDirectoryEntry,
   readText,
   type RangeSource,
 } from './zip.js';
@@ -439,22 +440,25 @@ export class S3UploadStore implements UploadStore {
       },
     };
 
-    let directory: Awaited<ReturnType<typeof readDirectory>>;
+    // The central directory is read a piece at a time, as entries are asked
+    // for, and never held whole.
+    let directory: DirectoryLookup;
     try {
-      directory = await readDirectory(source);
+      directory = await DirectoryLookup.of(source);
     } catch {
       return 'not-an-archive';
     }
-    const byName = new Map(directory.map((entry) => [entry.name, entry]));
+    const named = async (name: string): Promise<ZipDirectoryEntry> => {
+      const entry = await directory.entry(name);
+      if (!entry) throw new Error(`no entry ${name}`);
+      return entry;
+    };
     const starts = new Map<string, number>();
 
     return {
-      entries: directory.map((entry) => entry.name),
-      text: async (name) => {
-        const entry = byName.get(name);
-        if (!entry) throw new Error(`no entry ${name}`);
-        return readText(source, entry);
-      },
+      names: () => directory.names(),
+      holds: (names) => directory.holds(names),
+      text: async (name) => readText(source, await named(name)),
       // One ranged read of the whole entry, its body inflated as it arrives:
       // the document is never held whole (#728). Each reading starts again.
       stream: (name) => {
@@ -462,8 +466,7 @@ export class S3UploadStore implements UploadStore {
         const bucket = this.bucket;
         return {
           async *[Symbol.asyncIterator]() {
-            const entry = byName.get(name);
-            if (!entry) throw new Error(`no entry ${name}`);
+            const entry = await named(name);
             // Where its bytes start is read from its local header once.
             const start = starts.get(name) ?? (await dataStartOf(source, entry));
             starts.set(name, start);
@@ -487,7 +490,7 @@ export class S3UploadStore implements UploadStore {
         };
       },
       stage: async (name, target): Promise<StagedEntry | null> => {
-        const entry = byName.get(name);
+        const entry = await directory.entry(name);
         if (!entry) return null;
         let start: number;
         try {

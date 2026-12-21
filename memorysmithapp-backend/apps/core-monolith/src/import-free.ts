@@ -37,7 +37,8 @@ import {
   dataStartOf,
   entryBytes,
   rangeChunks,
-  readDirectory,
+  directoryEntries,
+  type ZipDirectoryEntry,
 } from '@memorysmithapp/svc-portability/adapters/zip';
 import { DynamoAuditTrail } from '@memorysmithapp/svc-audit/adapters/trail';
 import { parseNotebookDocument, type Infrastructure } from './composition-root.js';
@@ -61,8 +62,12 @@ function option(argv: readonly string[], name: string): string | null {
  */
 async function describe(archive: Buffer): Promise<string> {
   const source = bufferSource(archive);
-  const directory = await readDirectory(source);
-  const entry = directory.find((found) => found.name.endsWith('.json'));
+  let entry: ZipDirectoryEntry | undefined;
+  for await (const found of directoryEntries(source)) {
+    if (!found.name.endsWith('.json')) continue;
+    entry = found;
+    break;
+  }
   if (!entry) throw new Error('That archive carries no notebook document.');
   const start = await dataStartOf(source, entry);
   const counted = { name: '', folders: 0, notes: 0, files: 0, history: false };

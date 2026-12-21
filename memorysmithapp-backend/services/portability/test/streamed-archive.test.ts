@@ -350,6 +350,12 @@ describe('the copy of a model an import reads (#729)', () => {
     expect(large.named('CreateMultipartUploadCommand')[0]?.input['Tagging']).toBeUndefined();
   });
 });
+/** The names an archive's central directory lists, read as the import reads them. */
+async function namesOf(archive: { names(): AsyncIterable<string> }): Promise<string[]> {
+  const names: string[] = [];
+  for await (const name of archive.names()) names.push(name);
+  return names;
+}
 
 describe('an import of a 1.6 archive from the store', () => {
   /** A file of `size` bytes, different at every offset, so a range off by one is seen. */
@@ -395,7 +401,11 @@ describe('an import of a 1.6 archive from the store', () => {
 
     const opened = await new S3UploadStore(s3.client, BUCKET).open('s/SUB/imports/U.notebook');
     if (!opened || opened === 'not-an-archive') throw new Error('the archive did not open');
-    expect(opened.entries).toEqual(['notebook.json', 'files/1/aula.mp4', 'files/2/capa.png']);
+    expect(await namesOf(opened)).toEqual([
+      'notebook.json',
+      'files/1/aula.mp4',
+      'files/2/capa.png',
+    ]);
     expect(JSON.parse(await opened.text('notebook.json'))).toEqual({ documentVersion: '1.6' });
 
     const stagedLarge = await opened.stage('files/1/aula.mp4', 's/SUB/uploads/U/entries/1');
@@ -455,7 +465,7 @@ describe('an import of a 1.6 archive from the store', () => {
 
     const opened = await new S3UploadStore(s3.client, BUCKET).open('s/SUB/imports/O.notebook');
     if (!opened || opened === 'not-an-archive') throw new Error('the archive did not open');
-    expect(opened.entries).toEqual(['notebook.json']);
+    expect(await namesOf(opened)).toEqual(['notebook.json']);
     expect(JSON.parse(await opened.text('notebook.json'))).toEqual(document);
   });
 });

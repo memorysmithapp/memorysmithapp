@@ -145,8 +145,13 @@ export interface StagedEntry {
  * whole by whoever imports it.
  */
 export interface UploadedArchive {
-  /** The names of its entries, as its central directory says them. */
-  readonly entries: readonly string[];
+  /**
+   * The names of its entries, in the order of its central directory, read a
+   * piece at a time as they are asked for: never the whole directory at once.
+   */
+  names(): AsyncIterable<string>;
+  /** Which of `names` its central directory lists, by one reading of it. */
+  holds(names: ReadonlySet<string>): Promise<ReadonlySet<string>>;
   /** One entry whole, as text, which nothing of an import reads any more (#728). */
   text(name: string): Promise<string>;
   /**
@@ -692,7 +697,17 @@ export class ImportNotebook {
     archive: UploadedArchive,
     selection: ImportSelection | null,
   ): Promise<Result<DocumentIndex, DomainError>> {
-    const entry = archive.entries.find((name) => name.endsWith('.json'));
+    // The first entry the directory lists as JSON, which an export writes first.
+    let entry: string | undefined;
+    try {
+      for await (const name of archive.names()) {
+        if (!name.endsWith('.json')) continue;
+        entry = name;
+        break;
+      }
+    } catch {
+      return notAnArchive();
+    }
     if (entry === undefined) {
       return err(
         DomainError.validation('That archive carries no notebook document', {
@@ -714,7 +729,8 @@ export class ImportNotebook {
       model: null,
     };
     const wantedNotes = selection ? new Set(selection.notes) : null;
-    const held = new Set(archive.entries);
+    /** The entries the document names for its files, looked up in the directory once it is read. */
+    const named = new Map<string, string>();
     /**
      * A folder holds one live note of each name (RN-KNW-042), and a document
      * that says otherwise is refused here, whole, before anything is written:
@@ -765,9 +781,8 @@ export class ImportNotebook {
             // the archive is refused here, whole, before the first write:
             // finding it missing at the file would mean undoing a notebook
             // half written (RN-PRT-014, RN-PRT-092).
-            if (file.entry !== undefined && !held.has(file.entry) && missing === null) {
-              missing = file.name;
-            }
+            if (file.entry !== undefined && !named.has(file.entry))
+              named.set(file.entry, file.name);
             index.files.push({ index: piece.index, file, embedded: bytes !== undefined });
             break;
           }
@@ -805,13 +820,7 @@ export class ImportNotebook {
         }
       }
     } catch (error) {
-      if (error instanceof UnreadableEntry) {
-        return err(
-          DomainError.validation('That file is not a .notebook archive', {
-            reason: IMPORT_REFUSALS.notAnArchive,
-          }),
-        );
-      }
+      if (error instanceof UnreadableEntry) return notAnArchive();
       if (error instanceof MalformedDocument) {
         return err(
           DomainError.validation('That notebook document does not match the format', {
@@ -830,6 +839,19 @@ export class ImportNotebook {
           { reason: IMPORT_REFUSALS.unreadableVersion, version },
         ),
       );
+    }
+    if (named.size > 0) {
+      let held: ReadonlySet<string>;
+      try {
+        held = await archive.holds(new Set(named.keys()));
+      } catch {
+        return notAnArchive();
+      }
+      for (const [name, file] of named) {
+        if (held.has(name)) continue;
+        missing = file;
+        break;
+      }
     }
     if (missing !== null) {
       return err(
@@ -1529,6 +1551,15 @@ const FILES: ReadonlySet<DocumentPieceKind> = new Set<DocumentPieceKind>(['file'
 const TABLES: ReadonlySet<DocumentPieceKind> = new Set<DocumentPieceKind>(['table', 'row']);
 const REVISIONS: ReadonlySet<DocumentPieceKind> = new Set<DocumentPieceKind>(['revision']);
 const ENTRIES: ReadonlySet<DocumentPieceKind> = new Set<DocumentPieceKind>(['historyEntry']);
+
+/** The refusal of an archive whose directory or document cannot be read (RN-PRT-014). */
+function notAnArchive(): Result<never, DomainError> {
+  return err(
+    DomainError.validation('That file is not a .notebook archive', {
+      reason: IMPORT_REFUSALS.notAnArchive,
+    }),
+  );
+}
 
 /** A failure reading the bytes of the document out of the archive, rather than of what they say. */
 class UnreadableEntry extends Error {}
