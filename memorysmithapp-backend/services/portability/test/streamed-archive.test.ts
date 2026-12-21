@@ -309,6 +309,48 @@ describe('an export of a large file', () => {
   });
 });
 
+describe('the copy of a model an import reads (#729)', () => {
+  const UPLOAD = 's/SUB/imports/01JBQ2X00000000000000000M1.notebook';
+
+  async function written(size: number, modelCopyAt?: string): Promise<FakeS3> {
+    const counted = { read: 0, opened: 0 };
+    const s3 = new FakeS3(false, () => counted.read);
+    const result = await new ExportNotebook(
+      notebookOf({ size, chunk: Buffer.alloc(256 * 1024, 3), counted }),
+      new S3ArchiveStore(s3.client, BUCKET),
+      zipStream,
+      'SUB',
+      serialize,
+    ).execute({ notebookId: 'n', now: Instant.now(), modelCopyAt });
+    expect(result.ok).toBe(true);
+    return s3;
+  }
+
+  it('wears the lifecycle tag when it is one PUT, so the revision its import deletes expires', async () => {
+    const s3 = await written(100_000, UPLOAD);
+
+    const [put] = s3.named('PutObjectCommand');
+    expect(put?.input['Key']).toBe(UPLOAD);
+    expect(put?.input['Tagging']).toBe('lifecycle=export');
+  });
+
+  it('wears it when it goes in parts too', async () => {
+    const s3 = await written(20 * MiB, UPLOAD);
+
+    const [opened] = s3.named('CreateMultipartUploadCommand');
+    expect(opened?.input['Key']).toBe(UPLOAD);
+    expect(opened?.input['Tagging']).toBe('lifecycle=export');
+  });
+
+  it('leaves a kept export untagged, which no rule of the bucket may expire', async () => {
+    const small = await written(100_000);
+    const large = await written(20 * MiB);
+
+    expect(small.named('PutObjectCommand')[0]?.input['Tagging']).toBeUndefined();
+    expect(large.named('CreateMultipartUploadCommand')[0]?.input['Tagging']).toBeUndefined();
+  });
+});
+
 describe('an import of a 1.6 archive from the store', () => {
   /** A file of `size` bytes, different at every offset, so a range off by one is seen. */
   function bytesOf(size: number): Buffer {

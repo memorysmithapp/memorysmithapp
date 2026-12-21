@@ -115,6 +115,14 @@ export const CATALOG_QUERY_STRINGS = ['q', 'language', 'tag', 'limit', 'cursor']
  */
 export const API_TAGGED_OBJECTS = ['s/*/imports/*', 's/*/previews/*'] as const;
 
+/**
+ * Where the transfer worker writes an object wearing that tag: the copy of a
+ * model an import of a notebook created from it reads, an upload like any
+ * other (#729). An export it builds is kept untagged (RN-PRT-020), and the
+ * entries an import stages are discarded by revision, so it tags nothing else.
+ */
+export const TRANSFER_TAGGED_OBJECTS = ['s/*/imports/*'] as const;
+
 export interface ApiStackProps extends StackProps {
   readonly environment: EnvironmentConfig;
   readonly data: DataStack;
@@ -602,9 +610,10 @@ export class ApiStack extends Stack {
     // Read alone: the projections are written by the projector, from events (#517).
     props.data.discoveryTable.table.grantReadData(transfers.function);
     props.data.contentBucket.grantRead(transfers.function);
-    // It tags nothing: an export is kept untagged (RN-PRT-020), and the copy
-    // of a model and the entries an import stages are discarded by revision.
-    grantUntaggedPut(props.data.contentBucket, transfers.function, []);
+    // It tags the copy of a model under `imports/` and nothing else (#729):
+    // an export is kept untagged (RN-PRT-020), and the entries an import
+    // stages are discarded by revision.
+    grantUntaggedPut(props.data.contentBucket, transfers.function, TRANSFER_TAGGED_OBJECTS);
     /**
      * An import discards its upload once it ends, whichever way it ended
      * (RN-PRT-014). The API used to hold this, because the import used to run

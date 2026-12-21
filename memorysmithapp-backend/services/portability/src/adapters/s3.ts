@@ -282,12 +282,22 @@ export class S3ArchiveStore implements ArchiveStore {
    * never overwritten, so this version IS the object, and deleting it destroys
    * the bytes without listing versions and without leaving a delete marker
    * (RN-PRT-020).
+   *
+   * A temporary archive, the copy of a model an import reads, wears the
+   * lifecycle tag as every upload of an import does (#729): the import deletes
+   * it, and the bucket rule expires the revision the delete leaves behind.
    */
   async write(
     key: string,
     archive: AsyncIterable<Uint8Array>,
+    options: { readonly temporary?: boolean } = {},
   ): Promise<{ versionId: string | null; bytes: number }> {
-    return writeInParts(this.s3, this.bucket, key, archive, { contentType: 'application/zip' });
+    return writeInParts(this.s3, this.bucket, key, archive, {
+      contentType: 'application/zip',
+      ...(options.temporary
+        ? { tagging: `${UPLOAD_LIFECYCLE_TAG.key}=${UPLOAD_LIFECYCLE_TAG.value}` }
+        : {}),
+    });
   }
 
   /**

@@ -460,8 +460,8 @@ describe('the deletion of the versions models kept before #431', () => {
  * version by (`lifecycle=export`, a day), so whoever may tag an object may
  * have it destroyed. No function that writes notes or files may tag one: the
  * API tags only the upload of an import and the draft of a preview, the
- * transfer worker tags nothing, and the renderer tags only what it draws
- * (INV-08).
+ * transfer worker only the copy of a model it writes as an upload (#729), and
+ * the renderer only what it draws (INV-08).
  */
 describe('tagging an object of the content bucket', () => {
   const API = 'MemorySmith core API: access, knowledge, discovery and audit reads.';
@@ -479,7 +479,7 @@ describe('tagging an object of the content bucket', () => {
   it('names, for every function that puts, only the objects that expire by it', () => {
     for (const [description, expected] of [
       [API, ['s/*/imports/*', 's/*/previews/*']],
-      [TRANSFER_WORKER, []],
+      [TRANSFER_WORKER, ['s/*/imports/*']],
       [PRINTER, ['s/*/previews/*', 's/*/prints/*']],
     ] as const) {
       const role = roles.get(description);

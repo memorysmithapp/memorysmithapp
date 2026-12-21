@@ -101,10 +101,16 @@ export interface ArchiveStore {
    * deleting it by version destroys the bytes without listing anything and
    * without leaving a delete marker behind (RN-PRT-020). An archive that
    * failed midway leaves nothing.
+   *
+   * `temporary` marks an archive made to be read once and thrown away, the
+   * copy of a model an import reads (#431): it wears the tag the bucket
+   * expires on, so the revision its import's delete leaves behind is
+   * expired too (#729). A kept export never is (RN-PRT-020).
    */
   write(
     key: string,
     archive: AsyncIterable<Uint8Array>,
+    options?: { readonly temporary?: boolean },
   ): Promise<{ versionId: string | null; bytes: number }>;
   /**
    * A short-lived URL for that one object. `filename` is what the browser
@@ -232,7 +238,12 @@ export class ExportNotebook {
 
     // The archive lives under the same subscription prefix as everything else.
     const key = input.modelCopyAt ?? `s/${this.subscriptionId}/exports/${ulid()}.notebook`;
-    const stored = await this.archives.write(key, archive);
+    // A copy of a model is an upload its import discards (#729); an export is kept.
+    const stored = await this.archives.write(
+      key,
+      archive,
+      input.modelCopyAt ? { temporary: true } : undefined,
+    );
 
     return ok({
       key,
