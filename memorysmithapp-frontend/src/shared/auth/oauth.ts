@@ -127,8 +127,9 @@ export class SignInFailed extends Error {
 }
 
 /**
- * The errors of OAuth that say the provider could not answer now, rather than
- * that anybody refused anything: a new attempt may well pass (#733).
+ * The errors of OAuth that say the provider could not finish the sign-in,
+ * rather than that anybody refused anything: a new attempt may well pass, and
+ * the page says so in the person's language (#733).
  */
 const UNAVAILABLE = ['server_error', 'temporarily_unavailable'];
 
@@ -158,38 +159,6 @@ export function callbackFailure(
   if (named === 'access_denied') return { kind: 'declined' };
   if (UNAVAILABLE.includes(named)) return { kind: 'unavailable' };
   return { kind: 'provider', message: error };
-}
-
-/**
- * Marks that this attempt already started the sign-in again after the
- * provider failed (#733), so a provider that keeps failing reaches the person
- * as a message instead of a loop. It lives in sessionStorage, as the loop
- * guard of the sign-in screen does, because it is about this visit.
- */
-const RETRIED_KEY = 'memorysmith.signin.retried';
-
-/**
- * Whether a sign-in the provider failed may start again on its own: once, and
- * then not until a sign-in completes. Without storage it never retries, since
- * nothing could stop the second one.
- */
-export function takeRetry(): boolean {
-  try {
-    if (sessionStorage.getItem(RETRIED_KEY) === 'yes') return false;
-    sessionStorage.setItem(RETRIED_KEY, 'yes');
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Forgets the retry, once a sign-in completed. */
-export function clearRetry(): void {
-  try {
-    sessionStorage.removeItem(RETRIED_KEY);
-  } catch {
-    // Nothing was kept, so there is nothing to forget.
-  }
 }
 
 /** Exchanges the code for tokens. Called once, on the callback route. */

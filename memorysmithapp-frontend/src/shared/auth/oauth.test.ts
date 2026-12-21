@@ -13,13 +13,11 @@ import {
   beginSignIn,
   callbackFailure,
   claimsOf,
-  clearRetry,
   completeSignIn,
   readableFailure,
   readTokens,
   refresh,
   SignInFailed,
-  takeRetry,
   type AuthConfig,
 } from './oauth';
 
@@ -258,7 +256,7 @@ describe('the exchange of the code says which failure it met (#730)', () => {
   });
 });
 
-describe('a provider that failed, rather than refused (#733)', () => {
+describe('a provider that could not finish the sign-in (#733)', () => {
   it('names server_error as Cognito forwards it from Microsoft', () => {
     expect(
       callbackFailure('server_error', 'Error response from Identity Provider; error=server_error'),
@@ -275,27 +273,5 @@ describe('a provider that failed, rather than refused (#733)', () => {
     expect(callbackFailure('server_error', null)).toEqual({ kind: 'unavailable' });
     expect(callbackFailure('temporarily_unavailable', null)).toEqual({ kind: 'unavailable' });
     expect(callbackFailure(null, 'temporarily_unavailable')).toEqual({ kind: 'unavailable' });
-  });
-
-  it('starts again once, and again only after a sign-in completed', () => {
-    vi.stubGlobal('sessionStorage', memoryStorage());
-    expect(takeRetry()).toBe(true);
-    expect(takeRetry()).toBe(false);
-    expect(takeRetry()).toBe(false);
-    clearRetry();
-    expect(takeRetry()).toBe(true);
-  });
-
-  it('never starts again where the browser keeps nothing', () => {
-    vi.stubGlobal('sessionStorage', {
-      getItem: () => {
-        throw new Error('storage disabled');
-      },
-      setItem: () => {
-        throw new Error('storage disabled');
-      },
-      removeItem: () => undefined,
-    } as unknown as Storage);
-    expect(takeRetry()).toBe(false);
   });
 });

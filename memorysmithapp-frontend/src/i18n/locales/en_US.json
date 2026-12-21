@@ -34,7 +34,6 @@
     "declined": "The sign-in was not authorized at the provider. If it asked whether MemorySmith may read your profile and e-mail, try again and accept: that is all MemorySmith reads.",
     "notStarted": "This sign-in was not started in this browser. Try again from here.",
     "codeRefused": "The sign-in provider did not accept the return to MemorySmith. Try again.",
-    "retrying": "The sign-in provider did not finish the sign-in. Trying again...",
     "unavailable": "The sign-in provider could not finish the sign-in. Try again in a moment.",
     "handingOver": "Taking you to the sign-in page...",
     "handoverFailed": "The sign-in did not complete. Try again.",
