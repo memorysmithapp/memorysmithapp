@@ -5,7 +5,9 @@
  * describing the client. Before any redirect, the proxy fetches and validates
  * that document (ADR-009):
  *   - the client_id must be an HTTPS URL;
- *   - the URL must not resolve to a private or otherwise non-public address (anti-SSRF);
+ *   - the URL must not resolve to a private or otherwise non-public address
+ *     (anti-SSRF), checked inside the one resolution the connection uses, so
+ *     the address checked is the address connected to;
  *   - the document is capped in size and fetch time;
  *   - the client_id inside the document must be byte-identical to the URL;
  *   - the requested redirect_uri must be listed in the document, where loopback
@@ -15,7 +17,9 @@
  */
 
 import { lookup as dnsLookup } from 'node:dns/promises';
+import type { LookupAddress, LookupOptions } from 'node:dns';
 import { isIP } from 'node:net';
+import { Agent, fetch as undiciFetch } from 'undici';
 
 export const MAX_DOCUMENT_BYTES = 64 * 1024;
 export const FETCH_TIMEOUT_MS = 5_000;
@@ -86,8 +90,12 @@ export function isPrivateIp(address: string): boolean {
   return true; // not an IP literal at all: caller resolves via DNS first
 }
 
-/** Resolves the host and rejects anything that lands on a non-public address. */
-async function assertPublicHost(url: URL): Promise<CimdError | null> {
+/**
+ * Rejects a host that names a non-public place by itself: a local name or a
+ * non-public IP literal. A name is resolved only once, by the connection, in
+ * `pinnedLookup`.
+ */
+function assertPublicHost(url: URL): CimdError | null {
   const host = url.hostname.replace(/^\[|\]$/g, '');
   if (
     host === 'localhost' ||
@@ -97,23 +105,84 @@ async function assertPublicHost(url: URL): Promise<CimdError | null> {
   ) {
     return { code: 'PRIVATE_ADDRESS', detail: `Host ${host} is not public` };
   }
-  if (isIP(host)) {
-    return isPrivateIp(host)
-      ? { code: 'PRIVATE_ADDRESS', detail: `IP ${host} is not public` }
-      : null;
+  if (isIP(host) && isPrivateIp(host)) {
+    return { code: 'PRIVATE_ADDRESS', detail: `IP ${host} is not public` };
   }
-  try {
-    const results = await dnsLookup(host, { all: true });
-    for (const { address } of results) {
-      if (isPrivateIp(address)) {
-        return {
-          code: 'PRIVATE_ADDRESS',
-          detail: `Host ${host} resolves to non-public address ${address}`,
-        };
-      }
-    }
-  } catch (error) {
-    return { code: 'FETCH_FAILED', detail: `DNS resolution failed for ${host}: ${String(error)}` };
+  return null;
+}
+
+/** Resolves a host name to every address it has. */
+export type HostResolver = (hostname: string) => Promise<readonly LookupAddress[]>;
+
+const resolveHost: HostResolver = (hostname) => dnsLookup(hostname, { all: true });
+
+/** The code of the error the lookup fails with when a name lands on a non-public address. */
+const PRIVATE_ADDRESS_CODE = 'ERR_CIMD_PRIVATE_ADDRESS';
+
+type LookupCallback = (
+  error: NodeJS.ErrnoException | null,
+  address: string | LookupAddress[],
+  family?: number,
+) => void;
+
+/**
+ * The `lookup` of the socket that fetches a document: it resolves the name once,
+ * refuses it when any of its addresses is not public, and hands the socket the
+ * very addresses it checked, so nothing resolves the name again between the
+ * check and the connection. TLS still verifies the certificate against the
+ * name, which stays the SNI and the Host.
+ */
+export function pinnedLookup(
+  resolve: HostResolver = resolveHost,
+  isRefused: (address: string) => boolean = isPrivateIp,
+) {
+  return (hostname: string, options: LookupOptions, callback: LookupCallback): void => {
+    resolve(hostname).then(
+      (resolved) => {
+        const wanted = resolved.filter(
+          (entry) => !options.family || options.family === entry.family,
+        );
+        const refused = resolved.find((entry) => isRefused(entry.address));
+        if (refused) {
+          const error: NodeJS.ErrnoException = new Error(
+            `Host ${hostname} resolves to non-public address ${refused.address}`,
+          );
+          error.code = PRIVATE_ADDRESS_CODE;
+          callback(error, '');
+          return;
+        }
+        const [first] = wanted;
+        if (!first) {
+          const error: NodeJS.ErrnoException = new Error(`Host ${hostname} has no address`);
+          error.code = 'ENOTFOUND';
+          callback(error, '');
+          return;
+        }
+        if (options.all)
+          callback(
+            null,
+            wanted.map((entry) => ({ ...entry })),
+          );
+        else callback(null, first.address, first.family);
+      },
+      (error: unknown) => {
+        callback(error instanceof Error ? error : new Error(String(error)), '');
+      },
+    );
+  };
+}
+
+/** The refusal of `pinnedLookup`, wherever fetch wrapped it in the error it threw. */
+function privateAddressIn(error: unknown): string | null {
+  for (let current = error, depth = 0; current && depth < 5; depth++) {
+    if (typeof current !== 'object') return null;
+    const { code, message, cause } = current as {
+      code?: unknown;
+      message?: unknown;
+      cause?: unknown;
+    };
+    if (code === PRIVATE_ADDRESS_CODE) return String(message);
+    current = cause;
   }
   return null;
 }
@@ -214,8 +283,13 @@ export interface FetchClientMetadataOptions {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   maxBytes?: number;
-  /** Skip DNS resolution (used by unit tests that stub fetch). */
+  /** Skip the check of the host's name and IP literal (used by unit tests that stub fetch). */
   skipDnsCheck?: boolean;
+  /**
+   * How the host's name resolves when the document is fetched for real, with
+   * no `fetchImpl` (tests point a name at an address of their own).
+   */
+  resolve?: HostResolver;
   /**
    * Documents this host publishes itself, by their client_id (#665): one of
    * them is validated as it is, without fetching it back through the network.
@@ -280,12 +354,6 @@ export async function resolveClientMetadata(
   requestedRedirectUri: string,
   options: FetchClientMetadataOptions = {},
 ): Promise<CimdResult> {
-  const {
-    fetchImpl = fetch,
-    timeoutMs = FETCH_TIMEOUT_MS,
-    maxBytes = MAX_DOCUMENT_BYTES,
-  } = options;
-
   // Refused before anything is fetched: no document could make it acceptable.
   if (!isAcceptableRedirectUri(requestedRedirectUri)) {
     return {
@@ -308,10 +376,34 @@ export async function resolveClientMetadata(
     };
   }
   if (!options.skipDnsCheck) {
-    const addressError = await assertPublicHost(url);
+    const addressError = assertPublicHost(url);
     if (addressError) return { ok: false, error: addressError };
   }
 
+  if (options.fetchImpl) return fetchDocument(url, clientId, requestedRedirectUri, options);
+  // One connection, whose socket resolves the name through the check.
+  const dispatcher = new Agent({ connect: { lookup: pinnedLookup(options.resolve) } });
+  const fetchImpl = ((input: URL, init: RequestInit) =>
+    undiciFetch(input, { ...(init as object), dispatcher })) as unknown as typeof fetch;
+  try {
+    return await fetchDocument(url, clientId, requestedRedirectUri, { ...options, fetchImpl });
+  } finally {
+    await dispatcher.destroy().catch(() => undefined);
+  }
+}
+
+/** Fetches the document at `url` and validates it, with the redirect_uri requested. */
+async function fetchDocument(
+  url: URL,
+  clientId: string,
+  requestedRedirectUri: string,
+  options: FetchClientMetadataOptions,
+): Promise<CimdResult> {
+  const {
+    fetchImpl = fetch,
+    timeoutMs = FETCH_TIMEOUT_MS,
+    maxBytes = MAX_DOCUMENT_BYTES,
+  } = options;
   let response: Response;
   try {
     response = await fetchImpl(url, {
@@ -320,6 +412,9 @@ export async function resolveClientMetadata(
       headers: { accept: 'application/json' },
     });
   } catch (error) {
+    const privateAddress = privateAddressIn(error);
+    if (privateAddress)
+      return { ok: false, error: { code: 'PRIVATE_ADDRESS', detail: privateAddress } };
     return {
       ok: false,
       error: { code: 'FETCH_FAILED', detail: `Failed to fetch client metadata: ${String(error)}` },

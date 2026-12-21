@@ -16,7 +16,8 @@
     "@smithy/signature-v4": "5.7.5",
     "hono": "^4.13.27",
     "jose": "^6.0.13",
-    "katex": "^0.18.5"
+    "katex": "^0.18.5",
+    "undici": "^8.14.1"
   },
   "devDependencies": {
     "@types/aws-lambda": "^8.10.152",
