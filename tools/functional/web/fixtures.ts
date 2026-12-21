@@ -64,6 +64,10 @@ export interface Words {
   readonly tryAgain: string;
   /** What the callback says when the provider did not authorize the sign-in (#730). */
   readonly signInDeclined: string;
+  /** What the callback says while it starts again a sign-in the provider failed (#733). */
+  readonly signInRetrying: string;
+  /** What it says when the provider failed again (#733). */
+  readonly signInUnavailable: string;
   readonly deleteSlot: string;
   /** The delete control of a Template, which names what it deletes (#230). */
   readonly deleteTemplate: string;
@@ -207,6 +211,8 @@ export const WORDS: Record<AppLocale, Words> = {
     version: 'MemorySmith.app',
     tryAgain: 'Try again',
     signInDeclined: 'The sign-in was not authorized at the provider.',
+    signInRetrying: 'The sign-in provider did not finish the sign-in. Trying again',
+    signInUnavailable: 'The sign-in provider could not finish the sign-in.',
     deleteSlot: 'Delete',
     deleteTemplate: 'Delete the Template',
     deleteSlotForGood: 'Delete for good',
@@ -317,6 +323,8 @@ export const WORDS: Record<AppLocale, Words> = {
     version: 'MemorySmith.app',
     tryAgain: 'Tentar de novo',
     signInDeclined: 'A entrada não foi autorizada no provedor.',
+    signInRetrying: 'O provedor de entrada não concluiu a entrada. Tentando de novo',
+    signInUnavailable: 'O provedor de entrada não conseguiu concluir a entrada.',
     deleteSlot: 'Apagar',
     deleteTemplate: 'Apagar o Modelo de nota',
     deleteSlotForGood: 'Apagar de vez',

@@ -13,11 +13,13 @@ import {
   beginSignIn,
   callbackFailure,
   claimsOf,
+  clearRetry,
   completeSignIn,
   readableFailure,
   readTokens,
   refresh,
   SignInFailed,
+  takeRetry,
   type AuthConfig,
 } from './oauth';
 
@@ -220,9 +222,15 @@ describe('the failure the provider sends back to the callback (#730)', () => {
       kind: 'provider',
       message: 'Refused by a functional case',
     });
-    expect(callbackFailure('server_error', null)).toEqual({
+    expect(callbackFailure('invalid_request', null)).toEqual({
       kind: 'provider',
-      message: 'server_error',
+      message: 'invalid_request',
+    });
+    expect(
+      callbackFailure('invalid_request', 'Something else went wrong; error=invalid_request'),
+    ).toEqual({
+      kind: 'provider',
+      message: 'Something else went wrong; error=invalid_request',
     });
   });
 
@@ -247,5 +255,47 @@ describe('the exchange of the code says which failure it met (#730)', () => {
     const failed = await completeSignIn(config, 'code').catch((reason: unknown) => reason);
     expect(failed).toBeInstanceOf(SignInFailed);
     expect((failed as SignInFailed).failure).toEqual({ kind: 'codeRefused' });
+  });
+});
+
+describe('a provider that failed, rather than refused (#733)', () => {
+  it('names server_error as Cognito forwards it from Microsoft', () => {
+    expect(
+      callbackFailure('server_error', 'Error response from Identity Provider; error=server_error'),
+    ).toEqual({ kind: 'unavailable' });
+    expect(
+      callbackFailure(
+        'invalid_request',
+        'Error response from Identity Provider; error=server_error',
+      ),
+    ).toEqual({ kind: 'unavailable' });
+  });
+
+  it('names a bare server_error or temporarily_unavailable', () => {
+    expect(callbackFailure('server_error', null)).toEqual({ kind: 'unavailable' });
+    expect(callbackFailure('temporarily_unavailable', null)).toEqual({ kind: 'unavailable' });
+    expect(callbackFailure(null, 'temporarily_unavailable')).toEqual({ kind: 'unavailable' });
+  });
+
+  it('starts again once, and again only after a sign-in completed', () => {
+    vi.stubGlobal('sessionStorage', memoryStorage());
+    expect(takeRetry()).toBe(true);
+    expect(takeRetry()).toBe(false);
+    expect(takeRetry()).toBe(false);
+    clearRetry();
+    expect(takeRetry()).toBe(true);
+  });
+
+  it('never starts again where the browser keeps nothing', () => {
+    vi.stubGlobal('sessionStorage', {
+      getItem: () => {
+        throw new Error('storage disabled');
+      },
+      setItem: () => {
+        throw new Error('storage disabled');
+      },
+      removeItem: () => undefined,
+    } as unknown as Storage);
+    expect(takeRetry()).toBe(false);
   });
 });

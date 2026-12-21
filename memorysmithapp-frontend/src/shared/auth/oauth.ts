@@ -115,6 +115,7 @@ export type SignInFailure =
   | { readonly kind: 'declined' }
   | { readonly kind: 'notStarted' }
   | { readonly kind: 'codeRefused' }
+  | { readonly kind: 'unavailable' }
   | { readonly kind: 'provider'; readonly message: string };
 
 /** A failure of the exchange of the code, carrying which one it was. */
@@ -126,10 +127,19 @@ export class SignInFailed extends Error {
 }
 
 /**
+ * The errors of OAuth that say the provider could not answer now, rather than
+ * that anybody refused anything: a new attempt may well pass (#733).
+ */
+const UNAVAILABLE = ['server_error', 'temporarily_unavailable'];
+
+/**
  * The failure the provider sent back to the callback. A person who declines
  * the provider's consent screen comes back as `access_denied`: bare from a
  * provider that sends no description, and from Microsoft through Cognito as
- * `<description>; error=access_denied` (#730).
+ * `<description>; error=access_denied` (#730). A provider that failed comes
+ * back the same two ways as `server_error` or `temporarily_unavailable`, which
+ * Cognito forwards as `Error response from Identity Provider; error=server_error`
+ * (#733).
  */
 export function callbackFailure(
   error: string | null,
@@ -137,15 +147,49 @@ export function callbackFailure(
 ): SignInFailure | null {
   if (description !== null && description.trim() !== '') {
     const text = description.trim();
-    if (text === 'access_denied' || /(?:^|[;\s])error=access_denied$/.test(text)) {
-      return { kind: 'declined' };
-    }
+    const forwarded = /(?:^|[;\s])error=([a-z_]+)$/.exec(text)?.[1];
+    const named = forwarded ?? text;
+    if (named === 'access_denied') return { kind: 'declined' };
+    if (UNAVAILABLE.includes(named)) return { kind: 'unavailable' };
     return { kind: 'provider', message: readableFailure(text) };
   }
   if (error === null || error.trim() === '') return null;
-  return error.trim() === 'access_denied'
-    ? { kind: 'declined' }
-    : { kind: 'provider', message: error };
+  const named = error.trim();
+  if (named === 'access_denied') return { kind: 'declined' };
+  if (UNAVAILABLE.includes(named)) return { kind: 'unavailable' };
+  return { kind: 'provider', message: error };
+}
+
+/**
+ * Marks that this attempt already started the sign-in again after the
+ * provider failed (#733), so a provider that keeps failing reaches the person
+ * as a message instead of a loop. It lives in sessionStorage, as the loop
+ * guard of the sign-in screen does, because it is about this visit.
+ */
+const RETRIED_KEY = 'memorysmith.signin.retried';
+
+/**
+ * Whether a sign-in the provider failed may start again on its own: once, and
+ * then not until a sign-in completes. Without storage it never retries, since
+ * nothing could stop the second one.
+ */
+export function takeRetry(): boolean {
+  try {
+    if (sessionStorage.getItem(RETRIED_KEY) === 'yes') return false;
+    sessionStorage.setItem(RETRIED_KEY, 'yes');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Forgets the retry, once a sign-in completed. */
+export function clearRetry(): void {
+  try {
+    sessionStorage.removeItem(RETRIED_KEY);
+  } catch {
+    // Nothing was kept, so there is nothing to forget.
+  }
 }
 
 /** Exchanges the code for tokens. Called once, on the callback route. */

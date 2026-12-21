@@ -70,6 +70,31 @@ test.describe('signing in', () => {
     await expect(page.getByText('error=access_denied')).toHaveCount(0);
     await expect(page.getByRole('button', { name: words.tryAgain })).toBeVisible();
   });
+
+  test('[page:/auth/callback] starts again on its own, once, a sign-in the provider failed', async ({
+    page,
+    state,
+    appLocale,
+    words,
+  }) => {
+    await speak(page, state, appLocale);
+    // As Cognito forwards a server_error of Microsoft (#733).
+    const failed = `${state.surfaces.site}/auth/callback?error=server_error&error_description=${encodeURIComponent('Error response from Identity Provider; error=server_error')}`;
+
+    await page.goto(failed);
+    await expect(page.getByText(words.signInRetrying)).toBeVisible();
+    await expect(page.getByText('error=server_error')).toHaveCount(0);
+    // It leaves for the sign-in of the pool on its own.
+    await page.waitForURL((url) => !url.pathname.startsWith('/auth/callback'), {
+      timeout: 15_000,
+    });
+
+    // The same failure again in this visit is said, not retried.
+    await page.goto(failed);
+    await expect(page.getByText(words.signInUnavailable)).toBeVisible();
+    await expect(page.getByText('error=server_error')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: words.tryAgain })).toBeVisible();
+  });
 });
 
 test.describe('the pages of an account', () => {
