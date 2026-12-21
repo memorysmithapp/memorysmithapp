@@ -100,6 +100,24 @@ describe('authorize (item 3 of 13.3)', () => {
     expect(response.status).toBe(400);
   });
 
+  it('refuses a plain http redirect_uri outside loopback without fetching or redirecting', async () => {
+    const fetched = vi.fn();
+    vi.stubGlobal('fetch', fetched);
+    const query = new URLSearchParams({
+      response_type: 'code',
+      client_id: 'https://c.example.com/m.json',
+      redirect_uri: 'http://a.example.com/cb',
+      code_challenge: 'x',
+      code_challenge_method: 'S256',
+    });
+    const response = await app.request(`/authorize?${query.toString()}`);
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body['error']).toBe('invalid_client');
+    expect(String(body['error_description'])).toContain('REDIRECT_URI_NOT_REGISTERED');
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
   it('refuses a client_id that is not an HTTPS URL without redirecting', async () => {
     const response = await app.request(
       '/authorize?response_type=code&client_id=plain-id&redirect_uri=https://a.example.com/cb&code_challenge=x&code_challenge_method=S256',

@@ -9,7 +9,9 @@
  *   - the document is capped in size and fetch time;
  *   - the client_id inside the document must be byte-identical to the URL;
  *   - the requested redirect_uri must be listed in the document, where loopback
- *     redirect URIs (RFC 8252) match with the port ignored.
+ *     redirect URIs (RFC 8252) match with the port ignored;
+ *   - a redirect_uri over plain http is accepted only on a loopback address
+ *     (OAuth 2.1); https and the private-use schemes of native apps stay.
  */
 
 import { lookup as dnsLookup } from 'node:dns/promises';
@@ -116,19 +118,34 @@ async function assertPublicHost(url: URL): Promise<CimdError | null> {
   return null;
 }
 
-/** RFC 8252: loopback redirect URIs match regardless of port. Everything else matches exactly. */
-export function redirectUriMatches(requested: string, registered: string): boolean {
-  if (requested === registered) return true;
-  let requestedUrl: URL;
-  let registeredUrl: URL;
+const isLoopbackHost = (h: string): boolean =>
+  h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '::1';
+
+/**
+ * OAuth 2.1, and the MCP authorization that follows it: a redirect URI is an
+ * absolute URI, and one over plain http only on a loopback address. https and
+ * the private-use schemes of native apps (RFC 8252) are accepted as they are.
+ */
+export function isAcceptableRedirectUri(uri: string): boolean {
+  let url: URL;
   try {
-    requestedUrl = new URL(requested);
-    registeredUrl = new URL(registered);
+    url = new URL(uri);
   } catch {
     return false;
   }
-  const isLoopbackHost = (h: string): boolean =>
-    h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '::1';
+  if (url.protocol === 'http:') return isLoopbackHost(url.hostname);
+  return true;
+}
+
+/**
+ * RFC 8252: loopback redirect URIs match regardless of port. Everything else
+ * matches exactly. A URI over plain http outside loopback matches nothing.
+ */
+export function redirectUriMatches(requested: string, registered: string): boolean {
+  if (!isAcceptableRedirectUri(requested) || !isAcceptableRedirectUri(registered)) return false;
+  if (requested === registered) return true;
+  const requestedUrl = new URL(requested);
+  const registeredUrl = new URL(registered);
   if (!isLoopbackHost(requestedUrl.hostname) || !isLoopbackHost(registeredUrl.hostname)) {
     return false;
   }
@@ -268,6 +285,17 @@ export async function resolveClientMetadata(
     timeoutMs = FETCH_TIMEOUT_MS,
     maxBytes = MAX_DOCUMENT_BYTES,
   } = options;
+
+  // Refused before anything is fetched: no document could make it acceptable.
+  if (!isAcceptableRedirectUri(requestedRedirectUri)) {
+    return {
+      ok: false,
+      error: {
+        code: 'REDIRECT_URI_NOT_REGISTERED',
+        detail: 'redirect_uri must be https, or http on a loopback address',
+      },
+    };
+  }
 
   const hosted = options.hosted?.get(clientId);
   if (hosted) return withRegisteredRedirect(hosted, requestedRedirectUri);

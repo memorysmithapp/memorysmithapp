@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isAcceptableRedirectUri,
   isPrivateIp,
   parseClientIdUrl,
   redirectUriMatches,
@@ -94,6 +95,36 @@ describe('redirectUriMatches (RFC 8252)', () => {
   });
 });
 
+describe('isAcceptableRedirectUri (OAuth 2.1)', () => {
+  it.each([
+    'https://claude.ai/api/mcp/auth_callback',
+    'http://localhost:8787/callback',
+    'http://127.0.0.1:53171/cb',
+    'http://[::1]:4000/cb',
+    'cursor://anysphere.cursor-mcp/oauth',
+    'com.example.app:/oauth2redirect',
+  ])('accepts %s', (uri) => {
+    expect(isAcceptableRedirectUri(uri)).toBe(true);
+  });
+
+  it.each([
+    'http://app.example.com/cb',
+    'http://10.0.0.5/cb',
+    'http://localhost.example.com/cb',
+    'http://127.0.0.1.example.com/cb',
+    'not a uri',
+    '',
+  ])('refuses %s', (uri) => {
+    expect(isAcceptableRedirectUri(uri)).toBe(false);
+  });
+
+  it('never matches a plain http URI outside loopback, even exactly', () => {
+    expect(redirectUriMatches('http://app.example.com/cb', 'http://app.example.com/cb')).toBe(
+      false,
+    );
+  });
+});
+
 describe('resolveClientMetadata', () => {
   const validDocument = {
     client_id: CLIENT_ID,
@@ -152,6 +183,34 @@ describe('resolveClientMetadata', () => {
       skipDnsCheck: true,
     });
     expect(result).toMatchObject({ ok: false, error: { code: 'REDIRECT_URI_NOT_REGISTERED' } });
+  });
+
+  it('refuses a plain http redirect_uri outside loopback, even when the document lists it', async () => {
+    const fetched: typeof fetch = async () =>
+      documentResponse({ ...validDocument, redirect_uris: ['http://app.example.com/cb'] });
+    const result = await resolveClientMetadata(CLIENT_ID, 'http://app.example.com/cb', {
+      fetchImpl: fetched,
+      skipDnsCheck: true,
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: 'REDIRECT_URI_NOT_REGISTERED' } });
+  });
+
+  it('keeps a loopback http redirect_uri and a private-use scheme the document lists', async () => {
+    const document = {
+      ...validDocument,
+      redirect_uris: ['http://localhost:8787/callback', 'cursor://anysphere.cursor-mcp/oauth'],
+    };
+    for (const redirect of [
+      'http://localhost:8787/callback',
+      'http://localhost:51234/callback',
+      'cursor://anysphere.cursor-mcp/oauth',
+    ]) {
+      const result = await resolveClientMetadata(CLIENT_ID, redirect, {
+        fetchImpl: stubFetch(documentResponse(document)),
+        skipDnsCheck: true,
+      });
+      expect(result.ok).toBe(true);
+    }
   });
 
   it('rejects a document above the size cap', async () => {
