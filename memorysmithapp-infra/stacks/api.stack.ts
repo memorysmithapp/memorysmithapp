@@ -107,6 +107,13 @@ export const PURGE_DELAY = Duration.minutes(1);
 export const CATALOG_QUERY_STRINGS = ['q', 'language', 'tag', 'limit', 'cursor'] as const;
 
 /**
+ * The paths the edge of the community catalog forwards to the API: the public
+ * route and everything under it (catalog-http.ts), and nothing else. Any other
+ * path is answered `404` at the edge and never reaches the API.
+ */
+export const CATALOG_PATHS = ['/public/catalog', '/public/catalog/*'] as const;
+
+/**
  * Where the API writes an object wearing the tag the content bucket expires
  * with every version in a day (`lifecycle=export`): the upload of an import,
  * which a browser puts through a link the API signs and a kept export is
@@ -1003,6 +1010,12 @@ function handler(event) {
    * distribution's own host, so no certificate or record is needed, and it
    * carries the CORS of the site itself: the Origin of a request is not part
    * of what it keeps, so the gateway's answer to it cannot be.
+   *
+   * It forwards the paths of the public route alone (`CATALOG_PATHS`). Its
+   * origin is the API, reached behind the WAF at its own address with the
+   * header of the edge, so a path outside the catalog would reach every
+   * route of the API past the WAF; the default behavior answers `404` by a
+   * function at the edge instead, and nothing behind it runs.
    */
   private catalogEdge(props: ApiStackProps): Distribution {
     const catalogCors = new ResponseHeadersPolicy(this, 'CatalogHeaders', {
@@ -1028,27 +1041,55 @@ function handler(event) {
       headerBehavior: CacheHeaderBehavior.none(),
       cookieBehavior: CacheCookieBehavior.none(),
     });
+    // Behind the WAF it reaches the API at its own address, with the header
+    // of the edge, so the rate per address of the API's own distribution
+    // never counts the edge of the catalog (#709).
+    const api = props.environment.waf
+      ? new HttpOrigin(Lazy.string({ produce: () => hostOf(this.httpApi.apiEndpoint) }), {
+          protocolPolicy: OriginProtocolPolicy.HTTPS_ONLY,
+          customHeaders: { [EDGE_HEADER]: edgeSecretOf(props.environment) },
+        })
+      : new HttpOrigin(props.apiDomainName, {
+          protocolPolicy: OriginProtocolPolicy.HTTPS_ONLY,
+        });
+    const catalog = {
+      origin: api,
+      allowedMethods: AllowedMethods.ALLOW_GET_HEAD_OPTIONS,
+      cachePolicy: catalogCache,
+      originRequestPolicy: OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+      responseHeadersPolicy: catalogCors,
+      viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+    };
+    const elsewhere = new CloudFrontFunction(this, 'CatalogElsewhere', {
+      comment: 'Answers 404 at the edge of the catalog to any path outside it',
+      runtime: FunctionRuntime.JS_2_0,
+      code: FunctionCode.fromInline(`
+function handler(event) {
+  return {
+    statusCode: 404,
+    statusDescription: 'Not Found',
+    headers: {
+      'content-type': { value: 'application/json' },
+      'cache-control': { value: 'no-store' },
+    },
+    body: { encoding: 'text', data: '{"code":"NOT_FOUND","message":"Not found"}' },
+  };
+}
+`),
+    });
     return new Distribution(this, 'CatalogDistribution', {
       comment: `MemorySmith community catalog (${props.environment.name})`,
       priceClass: PriceClass.PRICE_CLASS_100,
       defaultBehavior: {
-        // Behind the WAF it reaches the API at its own address, with the
-        // header of the edge, so the rate per address of the API's own
-        // distribution never counts the edge of the catalog (#709).
-        origin: props.environment.waf
-          ? new HttpOrigin(Lazy.string({ produce: () => hostOf(this.httpApi.apiEndpoint) }), {
-              protocolPolicy: OriginProtocolPolicy.HTTPS_ONLY,
-              customHeaders: { [EDGE_HEADER]: edgeSecretOf(props.environment) },
-            })
-          : new HttpOrigin(props.apiDomainName, {
-              protocolPolicy: OriginProtocolPolicy.HTTPS_ONLY,
-            }),
-        allowedMethods: AllowedMethods.ALLOW_GET_HEAD_OPTIONS,
-        cachePolicy: catalogCache,
-        originRequestPolicy: OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
-        responseHeadersPolicy: catalogCors,
+        origin: api,
+        allowedMethods: AllowedMethods.ALLOW_GET_HEAD,
+        cachePolicy: CachePolicy.CACHING_DISABLED,
         viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        functionAssociations: [
+          { function: elsewhere, eventType: FunctionEventType.VIEWER_REQUEST },
+        ],
       },
+      additionalBehaviors: Object.fromEntries(CATALOG_PATHS.map((path) => [path, catalog])),
     });
   }
 
