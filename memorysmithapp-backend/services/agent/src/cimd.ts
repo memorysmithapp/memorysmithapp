@@ -227,6 +227,34 @@ function withRegisteredRedirect(
 }
 
 /**
+ * The body as text, read chunk by chunk and given up as soon as it passes
+ * `maxBytes`, whatever Content-Length said or did not say: null when it is too
+ * large, the error when the stream fails.
+ */
+async function readCapped(response: Response, maxBytes: number): Promise<string | null | Error> {
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    return error instanceof Error ? error : new Error(String(error));
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/**
  * Fetches and validates the client metadata document for a CIMD client_id,
  * then checks that the requested redirect_uri is registered in it.
  */
@@ -286,11 +314,17 @@ export async function resolveClientMetadata(
       error: { code: 'DOCUMENT_TOO_LARGE', detail: `Document exceeds ${maxBytes} bytes` },
     };
   }
-  const raw = await response.text();
-  if (Buffer.byteLength(raw, 'utf8') > maxBytes) {
+  const raw = await readCapped(response, maxBytes);
+  if (raw === null) {
     return {
       ok: false,
       error: { code: 'DOCUMENT_TOO_LARGE', detail: `Document exceeds ${maxBytes} bytes` },
+    };
+  }
+  if (raw instanceof Error) {
+    return {
+      ok: false,
+      error: { code: 'FETCH_FAILED', detail: `Failed to read client metadata: ${String(raw)}` },
     };
   }
 

@@ -163,6 +163,33 @@ describe('resolveClientMetadata', () => {
     expect(result).toMatchObject({ ok: false, error: { code: 'DOCUMENT_TOO_LARGE' } });
   });
 
+  it('stops reading a body with no Content-Length once it passes the cap', async () => {
+    const chunk = new Uint8Array(16 * 1024).fill(0x20);
+    let pulled = 0;
+    let cancelled = false;
+    // Far more than the cap, sent in chunks with no length declared.
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += chunk.byteLength;
+        if (pulled > 64 * 1024 * 1024) controller.close();
+        else controller.enqueue(chunk);
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const response = new Response(body, { status: 200 });
+    expect(response.headers.get('content-length')).toBeNull();
+    const result = await resolveClientMetadata(CLIENT_ID, 'https://app.example.com/cb', {
+      fetchImpl: stubFetch(response),
+      skipDnsCheck: true,
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: 'DOCUMENT_TOO_LARGE' } });
+    expect(cancelled).toBe(true);
+    // The read stops within a few chunks of the 64 KB cap, never near the 64 MB sent.
+    expect(pulled).toBeLessThan(64 * 1024 + 4 * chunk.byteLength);
+  });
+
   it('rejects malformed JSON', async () => {
     const result = await resolveClientMetadata(CLIENT_ID, 'https://app.example.com/cb', {
       fetchImpl: stubFetch(documentResponse('not-json{')),
