@@ -265,12 +265,7 @@
   },
   "note": {
     "archived": "Arquivada",
-    "archivedOn": "Arquivada em {{day}}",
-    "archive": "Arquivar",
-    "unarchive": "Desarquivar",
-    "archiveHint": "Deixar esta nota de lado: você continua a ler e a encontrar, e os assistentes não recebem o conteúdo dela",
-    "unarchiveHint": "Trazer esta nota de volta, para os assistentes voltarem a ler",
-    "archiveFailed": "A mudança não foi feita. Tente de novo.",
+    "archivedOn": "Arquivada em {{day}}. Para trazer de volta, peça ao seu assistente.",
     "embedArchived": "Esta nota está arquivada, e o conteúdo dela não é entregue a um assistente.",
     "propertyTrue": "Sim",
     "propertyFalse": "Não",

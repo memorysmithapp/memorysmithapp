@@ -1057,18 +1057,6 @@ export async function updateNote(
   });
 }
 
-/** Archives a note, or brings an archived one back: its content is not touched (RN-KNW-120). */
-export async function setNoteArchived(
-  notebookId: string,
-  noteId: string,
-  archived: boolean,
-): Promise<NoteSummaryDto> {
-  return request<NoteSummaryDto>(
-    `/knowledge/notebooks/${notebookId}/notes/${noteId}/${archived ? 'archive' : 'unarchive'}`,
-    { method: 'POST' },
-  );
-}
-
 // ---- Discovery and audit ----------------------------------------------------
 
 export interface BacklinkDto {
