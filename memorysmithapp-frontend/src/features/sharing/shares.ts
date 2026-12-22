@@ -8,9 +8,10 @@
  * brings the other side's act in.
  */
 
-import type { ShareProfileDto } from '@memorysmithapp/contracts';
+import type { InvitationRefusal, ShareProfileDto } from '@memorysmithapp/contracts';
 import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { useLiveInterval } from '../../shared/api/live';
+import { ApiError, messageKeyOf } from '../../shared/api/error-mapper';
 import { queryKeys } from '../../shared/api/query-keys';
 import { listIncomingShares, listNotifications, listOwnShares } from '../../shared/api/source';
 
@@ -45,6 +46,8 @@ export async function sharesChanged(client: QueryClient): Promise<void> {
   await Promise.all([
     client.invalidateQueries({ queryKey: queryKeys.ownShares() }),
     client.invalidateQueries({ queryKey: ['notebook-shares'] }),
+    client.invalidateQueries({ queryKey: ['notebook-invitations'] }),
+    client.invalidateQueries({ queryKey: queryKeys.ownInvitations() }),
     client.invalidateQueries({ queryKey: queryKeys.incomingShares() }),
     client.invalidateQueries({ queryKey: queryKeys.notifications() }),
   ]);
@@ -78,4 +81,27 @@ export function profileKey(profile: ShareProfileDto): string {
     case 'reader':
       return 'reader';
   }
+}
+
+const REFUSALS: Record<InvitationRefusal, string> = {
+  NO_SUBSCRIPTION: 'sharing.invite.errors.noSubscription',
+  NOT_INVITABLE: 'sharing.invite.errors.notInvitable',
+  DAILY_EMAILS: 'sharing.invite.errors.dailyEmails',
+  SENT_TODAY: 'sharing.invite.errors.sentToday',
+  TOO_MANY_OFFERS: 'sharing.invite.errors.tooManyOffers',
+};
+
+/** Why sharing or inviting was refused, when it is about the invitation (#741). */
+export function invitationRefusalOf(error: unknown): InvitationRefusal | null {
+  if (!(error instanceof ApiError)) return null;
+  const reason = (error.details as { reason?: unknown } | null | undefined)?.reason;
+  return typeof reason === 'string' && Object.hasOwn(REFUSALS, reason)
+    ? (reason as InvitationRefusal)
+    : null;
+}
+
+/** What the Share dialog says of a failure. */
+export function invitationMessageKey(error: unknown): string {
+  const refusal = invitationRefusalOf(error);
+  return refusal ? REFUSALS[refusal] : messageKeyOf(error);
 }

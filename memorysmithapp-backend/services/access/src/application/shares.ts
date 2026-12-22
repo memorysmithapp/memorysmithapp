@@ -30,6 +30,7 @@ import type {
   SubscriptionRepository,
 } from '../domain/ports/index.js';
 import { requireOwner } from './members.js';
+import { notInvitable, type MemberInvitations } from './member-invitations.js';
 
 /** What every use case of this file is built from. */
 export interface ShareDependencies {
@@ -38,6 +39,11 @@ export interface ShareDependencies {
   readonly accounts: AccountLookup;
   /** The subscription of the session, for the owner's acts; null for a platform session. */
   readonly subscriptions: SubscriptionRepository | null;
+  /**
+   * The invitations of an open installation (#741), or null where there are
+   * none, and sharing answers the same whatever the e-mail is (RN-ACC-025).
+   */
+  readonly invitations?: MemberInvitations | null;
 }
 
 /**
@@ -133,6 +139,9 @@ async function mayDistribute(
  * It answers the same thing whether the e-mail has an account or not, and
  * whether the notebook was already shared with it: an e-mail nobody holds
  * keeps nothing and sends nothing, and the answer cannot tell the two apart.
+ *
+ * In the open edition an e-mail with no subscription is refused saying so, and
+ * shared with it by inviting it (#741, RN-SUB-037).
  */
 export class ShareNotebook {
   constructor(private readonly deps: ShareDependencies) {}
@@ -144,6 +153,10 @@ export class ShareNotebook {
     email: string;
     profile: ShareProfile;
     acceptLicence?: boolean;
+    /** Invites the e-mail when it has no subscription (#741). */
+    invite?: boolean;
+    ownerName?: string;
+    locale?: string;
     by: Authorship;
   }): Promise<Result<void, DomainError>> {
     return onFreshRead(() => this.attempt(input));
@@ -169,7 +182,38 @@ export class ShareNotebook {
     const ownerEmail = Email.create(input.ownerEmail);
     if (!ownerEmail.ok) return ownerEmail;
 
-    const grantee = await this.deps.accounts.userIdOf(email.value);
+    const { invitations } = this.deps;
+    let grantee: UserId | null;
+    if (invitations && !email.value.equals(ownerEmail.value)) {
+      const standing = await invitations.standingOf(input.context.userId, email.value);
+      if (!standing.ok) return standing;
+      if (standing.value.kind === 'refused') return err(notInvitable());
+      grantee = standing.value.userId;
+      if (standing.value.kind === 'invitable') {
+        // Somebody of the free subscription may hold a share from before (#741).
+        const held = grantee
+          ? await this.deps.shares.findOutgoing(input.context, input.notebookId, grantee)
+          : null;
+        if (held?.standsInTheWay) return ok();
+        if (!input.invite) {
+          return err(
+            DomainError.conflict('This e-mail has no MemorySmith subscription', {
+              reason: 'NO_SUBSCRIPTION',
+            }),
+          );
+        }
+        return invitations.invite({
+          context: input.context,
+          owner: { email: ownerEmail.value, name: input.ownerName ?? '' },
+          notebook: { id: input.notebookId, name: notebook.name },
+          email: email.value,
+          profile: input.profile,
+          locale: input.locale ?? '',
+        });
+      }
+    } else {
+      grantee = await this.deps.accounts.userIdOf(email.value);
+    }
     // No account, or the owner's own: nothing is kept, and the answer is the
     // one every other e-mail gets (RN-ACC-025).
     if (!grantee || grantee.equals(input.context.userId)) return ok();

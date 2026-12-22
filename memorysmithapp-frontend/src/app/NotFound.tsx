@@ -33,6 +33,12 @@ export function EnterpriseOnly({ children }: { children: ReactNode }) {
   return inEnterprise ? <>{children}</> : <NotFound />;
 }
 
+/** A page of the open edition alone, as whom the person invited (#741). */
+export function OpenOnly({ children }: { children: ReactNode }) {
+  const open = useLiveSession((s) => s.session?.edition === 'open');
+  return open ? <>{children}</> : <NotFound />;
+}
+
 /**
  * A page that threw, in place of the page and inside the frame, so the menu
  * and the way back stay where they were (#694).

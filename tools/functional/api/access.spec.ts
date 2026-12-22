@@ -337,6 +337,21 @@ test.describe('the platform', () => {
     ).toBe(404);
   });
 
+  test('[route:GET /access/platform/member-invitations] [route:PUT /access/platform/member-invitations] shows whom people invited to the platform administrator, and to nobody else (#741)', async ({
+    admin,
+    owner,
+  }) => {
+    const route = '/access/platform/member-invitations';
+    const view = await admin.ok<{ dailyEmails: number; invitations: unknown[] }>('GET', route);
+    expect(view.dailyEmails).toBeGreaterThan(0);
+    expect(Array.isArray(view.invitations)).toBe(true);
+    // The number it holds, written again: the environment stays as it was.
+    expect((await admin.call('PUT', route, { dailyEmails: view.dailyEmails })).status).toBe(204);
+    expect((await admin.call('PUT', route, { dailyEmails: 0 })).status).toBe(400);
+    expect((await owner.call('GET', route)).status).toBe(404);
+    expect((await owner.call('PUT', route, { dailyEmails: 5 })).status).toBe(404);
+  });
+
   test('[route:POST /access/platform/invitations] [route:GET /access/platform/invitations] [route:DELETE /access/platform/invitations/:s] lets only the platform administrator invite, and says what it cannot (#705)', async ({
     admin,
     owner,

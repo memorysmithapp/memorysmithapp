@@ -23,6 +23,7 @@ import {
   ok,
   SubscriptionContext,
   type EventPublisher,
+  type UserId,
   type DomainEvent,
 } from '@memorysmithapp/kernel';
 import type { TokenVerifier, VerifiedToken } from '@memorysmithapp/svc-access/adapters/auth';
@@ -43,6 +44,7 @@ import {
   InMemoryShareRepository,
   InMemoryUserLinkRepository,
   InMemoryFreeSubscription,
+  RecordingPlatformNotices,
 } from '@memorysmithapp/svc-access/adapters/memory';
 import {
   ConfigureFree,
@@ -78,6 +80,7 @@ import {
   modelSourcesOf,
   openShared,
   openShareOf,
+  memberInvitationUseCasesOf,
   shareUseCasesOf,
 } from '../src/shares.js';
 import {
@@ -104,6 +107,13 @@ import {
   RemoveMember,
   TransferOwnership,
 } from '@memorysmithapp/svc-access/application/members';
+import {
+  AcceptMemberInvitation,
+  MemberInvitations,
+  RefuseInvitations,
+} from '@memorysmithapp/svc-access/application/member-invitations';
+import { InMemoryMemberInvitations } from '@memorysmithapp/svc-access/adapters/memory-invitations';
+import type { SignInLink } from '@memorysmithapp/svc-access/application/free';
 import { ResolveRequestContext } from '@memorysmithapp/svc-access/application/context';
 import {
   BindConnector,
@@ -562,6 +572,9 @@ export function buildTestApp(
   // The free subscription of the open edition (#705).
   const free = new InMemoryFreeSubscription(accessDb, events);
   const invitations = new InMemoryInvitations();
+  // The invitations of the people of it (#741), and the messages they send.
+  const invitationStore = new InMemoryMemberInvitations();
+  const notices = new RecordingPlatformNotices();
   const openEdition = options.edition === 'open';
   // The enterprise subscription (#707), only where a test asks for that edition
   // by name: every other test keeps the subscriptions it has always asked for.
@@ -573,6 +586,28 @@ export function buildTestApp(
         .filter((claims) => claims.groups?.includes('platform-admin'))
         .map((claims) => String(claims.email ?? '')),
   };
+
+  const memberInvitations =
+    options.edition === 'open'
+      ? new MemberInvitations({
+          store: invitationStore,
+          accounts,
+          onboarding,
+          statusOf: async (id) =>
+            accessDb.subscriptions.get(`S#${id.value}`)?.subscription.status.name ?? null,
+          administrators: platformAdministrators.emails,
+          notices,
+        })
+      : null;
+  /** What the token trigger does on a sign-in of a person of a provider (#741). */
+  const acceptInvitation = (user: UserId, email: Email, held: readonly SignInLink[]) =>
+    new AcceptMemberInvitation({
+      store: invitationStore,
+      onboarding,
+      platform,
+      links,
+      shares: sharing.shares,
+    }).execute({ user, email, links: held });
 
   const accessUseCases: AccessUseCases = {
     ...(enterpriseEdition
@@ -634,7 +669,17 @@ export function buildTestApp(
       ...sharing,
       accounts,
       subscriptionsOf: (request) => scopedAccess(request)?.subscriptions ?? null,
+      invitations: memberInvitations,
     }),
+    ...(memberInvitations
+      ? {
+          memberInvitations: memberInvitationUseCasesOf({
+            store: invitationStore,
+            invitations: memberInvitations,
+            notebooks: sharing.notebooks,
+          }),
+        }
+      : {}),
     requestSubscription: () =>
       new RequestSubscription(
         onboarding,
@@ -784,6 +829,7 @@ export function buildTestApp(
               transfer.transferId,
             );
           }).execute(notebookId.value);
+          await invitationStore.removeNotebook(request.subscription, notebookId);
         },
       ),
     putGuidance: (request) => new PutGuidance(knowledgeRepos(request.subscription)),
@@ -1362,6 +1408,7 @@ export function buildTestApp(
             }),
         }
       : {}),
+    refuseInvitations: (token) => new RefuseInvitations(invitationStore).execute(token),
     refuseDisconnected: async (session, path) =>
       session.context
         ? new RefuseDisconnected(
@@ -1534,6 +1581,10 @@ export function buildTestApp(
     free,
     /** Who an e-mail belongs to, which a test registers to share with it. */
     accounts,
+    /** The sign-in of an invited person, and the messages sent to them (#741). */
+    acceptInvitation,
+    invitationStore,
+    notices,
     knowledgeDb,
     events,
     storage,

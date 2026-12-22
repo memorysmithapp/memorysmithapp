@@ -37,7 +37,7 @@
  * directory it cannot ask refuses nothing.
  */
 
-import { observe } from '@memorysmithapp/observability';
+import { annotate, errorFieldsOf, observe } from '@memorysmithapp/observability';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
   AdminUserGlobalSignOutCommand,
@@ -48,10 +48,15 @@ import { DynamoDBDocumentClient, GetCommand, QueryCommand } from '@aws-sdk/lib-d
 import { bytesSupport, PICTURE_MIME_TYPES } from '@memorysmithapp/contracts';
 import { SubscriptionContext, UserId } from '@memorysmithapp/kernel';
 import { SettleFreeSeat, type SignInLink } from '../../application/free.js';
+import { AcceptMemberInvitation } from '../../application/member-invitations.js';
+import { DynamoMemberInvitations } from '../outbound/dynamodb/DynamoMemberInvitations.js';
 import { DynamoEnterprise } from '../outbound/dynamodb/DynamoEnterprise.js';
 import { DynamoFreeSubscription } from '../outbound/dynamodb/DynamoFreeSubscription.js';
 import {
   DynamoAvatarRepository,
+  DynamoOnboarding,
+  DynamoPlatformAdmin,
+  DynamoShareRepository,
   DynamoUserLinkRepository,
 } from '../outbound/dynamodb/DynamoAccess.js';
 import { NULL_OUTBOX_SINK } from '../outbound/dynamodb/items.js';
@@ -203,13 +208,45 @@ async function settledFree(
       status: String(meta.Item?.['status'] ?? 'pending_approval'),
     });
   }
+  const accepted = await acceptedInvitation(event, user.value, links);
   const directory = event.userPoolId ? new CognitoAccountDirectory(event.userPoolId, '') : null;
   const settled = await new SettleFreeSeat(
     new DynamoFreeSubscription(db, tableName, NULL_OUTBOX_SINK),
     new DynamoUserLinkRepository(db, tableName),
     noticesOf(process.env, async () => (directory ? directory.platformAdministrators() : [])),
-  ).execute({ user: user.value, links });
+  ).execute({ user: user.value, links: accepted });
   return settled.map((link) => ({ ...link }));
+}
+
+/**
+ * The links of the person after the invitation their address has open, if any,
+ * is accepted (#741, RN-SUB-038): their own subscription started, before the
+ * free one is settled, so that they leave it or never take a seat.
+ *
+ * The address is the provider's word: only a person of a provider gets here,
+ * and no client of the pool may change an address (none asks for
+ * `aws.cognito.signin.user.admin`). A failure leaves the invitation open for
+ * the next sign-in, and is named on the line of this one.
+ */
+async function acceptedInvitation(
+  event: TriggerEvent,
+  user: UserId,
+  links: SignInLink[],
+): Promise<SignInLink[]> {
+  const email = Email.create(event.request.userAttributes['email'] ?? '');
+  if (!email.ok) return links;
+  try {
+    return await new AcceptMemberInvitation({
+      store: new DynamoMemberInvitations(db, tableName),
+      onboarding: new DynamoOnboarding(db, tableName, NULL_OUTBOX_SINK),
+      platform: new DynamoPlatformAdmin(db, tableName, NULL_OUTBOX_SINK),
+      links: new DynamoUserLinkRepository(db, tableName),
+      shares: new DynamoShareRepository(db, tableName, NULL_OUTBOX_SINK),
+    }).execute({ user, email: email.value, links });
+  } catch (error) {
+    annotate(errorFieldsOf(error));
+    return links;
+  }
 }
 
 /** Whether the account is held through the organization's provider: it names a linked identity. */

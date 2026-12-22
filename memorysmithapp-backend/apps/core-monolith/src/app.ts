@@ -20,6 +20,7 @@ import {
   type Deployment,
   type HealthDto,
   SIGN_IN_FAILURE_MAX_BYTES,
+  INVITATION_REFUSALS_ROUTE,
   SIGN_IN_FAILURES_ROUTE,
   WORK_PROFILE_HEADER,
   WORK_SESSION_HEADER,
@@ -100,6 +101,11 @@ export interface AppDependencies {
    * is on.
    */
   readonly community?: boolean;
+  /**
+   * Records that an address wants no other invitation, by the token of its
+   * message (#741); absent where no person invites.
+   */
+  readonly refuseInvitations?: (token: unknown) => Promise<void>;
   /** The display name of an account, which the catalog shows of an author (#357). */
   readonly nameOf: (email: string) => Promise<string | null>;
   /** Stage 1 of authorization, for the routes that need a notebook decision. */
@@ -419,6 +425,21 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
     async (c) => {
       const report: unknown = await c.req.json().catch(() => null);
       annotate(signInFailureFieldsOf(report, c.req.header('user-agent')));
+      return c.body(null, 204);
+    },
+  );
+
+  /**
+   * An address that asks for no other invitation (#741, RN-SUB-040). It has no
+   * account, so there is no session: the token of the message it received says
+   * which address it is, and the answer is the same whatever the token held.
+   */
+  app.post(
+    INVITATION_REFUSALS_ROUTE,
+    bodyLimit({ maxSize: 512, onError: (c) => c.body(null, 413) }),
+    async (c) => {
+      const body = (await c.req.json().catch(() => null)) as { token?: unknown } | null;
+      await deps.refuseInvitations?.(body?.token);
       return c.body(null, 204);
     },
   );

@@ -54,6 +54,7 @@
     "free": "Gratuita"
   },
   "storageQuota": {
+    "50MB": "50 MB",
     "500MB": "500 MB",
     "1GB": "1 GB",
     "2GB": "2 GB"
@@ -1435,6 +1436,27 @@
       "contentEditor": "Também escreve, move e apaga notas e guarda arquivos. As pastas, a Orientação e os Modelos de nota continuam sendo seus para mudar.",
       "notebookEditor": "Também cria, edita e apaga pastas, a Orientação e os Modelos de nota. Compartilhar e apagar o caderno continuam com você.",
       "modelReader": "Lê este modelo como está, e o histórico dele, e cria cadernos a partir dele, e nunca abre o caderno em si."
+    },
+    "invite": {
+      "title": "{{email}} ainda não tem uma assinatura do MemorySmith.",
+      "body": "Quer convidar essa pessoa para o MemorySmith? Ela recebe um e-mail com o link, entra com a conta Google ou Microsoft desse mesmo endereço, ganha uma assinatura de 50 MB e encontra este caderno esperando pelo aceite dela.",
+      "confirm": "Convidar",
+      "sending": "Convidando…",
+      "decline": "Agora não",
+      "sent": "Convite enviado para {{email}}. O caderno espera por essa pessoa por 7 dias.",
+      "shared": "Pronto. O caderno está esperando a resposta de {{email}}.",
+      "invited": "Convidado",
+      "expired": "Convite vencido",
+      "again": "Enviar de novo",
+      "sentAgain": "Enviado de novo. O convite vale por mais 7 dias.",
+      "cancel": "Cancelar convite",
+      "errors": {
+        "noSubscription": "Este e-mail não tem uma assinatura do MemorySmith.",
+        "notInvitable": "Não é possível convidar este e-mail.",
+        "dailyEmails": "Você chegou ao limite de e-mails diferentes de hoje. Tente de novo amanhã.",
+        "sentToday": "Esta pessoa já recebeu uma mensagem sua hoje. Envie de novo amanhã.",
+        "tooManyOffers": "Já há cadernos demais esperando por esta pessoa."
+      }
     }
   },
   "notifications": {
@@ -2152,6 +2174,32 @@
     "columns": {
       "name": "Nome",
       "email": "E-mail"
+    }
+  },
+  "invitations": {
+    "menu": "Convites",
+    "title": "Convites",
+    "help": "As pessoas que você convidou para o MemorySmith ao compartilhar um caderno, e o que aconteceu com cada convite. Para convidar alguém, compartilhe um caderno com o e-mail da pessoa.",
+    "empty": "Você ainda não convidou ninguém. Compartilhe um caderno com o e-mail de quem ainda não usa o MemorySmith, e o convite aparece aqui.",
+    "erased": "E-mail apagado",
+    "joinedOn": "Entrou em {{day}}",
+    "columns": {
+      "email": "E-mail",
+      "notebook": "Caderno",
+      "invited": "Convidado em",
+      "outcome": "Situação"
+    },
+    "outcome": {
+      "waiting": "Aguardando",
+      "joined": "Entrou",
+      "expired": "Vencido",
+      "canceled": "Cancelado"
+    },
+    "refuse": {
+      "body": "Não quer mais receber convites do MemorySmith neste e-mail? Confirme, e nenhuma pessoa poderá enviar outro.",
+      "action": "Não receber mais convites",
+      "done": "Pronto. Este e-mail não recebe mais convites do MemorySmith.",
+      "failed": "Não foi possível registrar agora. Tente de novo em instantes."
     }
   }
 }

@@ -138,6 +138,9 @@ export interface Words {
   readonly profileMenu: string;
   readonly passwordMenu: string;
   readonly membersMenu: string;
+  readonly invitationsMenu: string;
+  readonly receiveNoOther: string;
+  readonly receivesNoOther: string;
   /** The source of a picture that is drawn here and asks nothing of anybody. */
   readonly initials: string;
   /** What the password screen says before it changes anything. */
@@ -258,6 +261,9 @@ export const WORDS: Record<AppLocale, Words> = {
     profileMenu: 'Your profile',
     passwordMenu: 'Change your password',
     membersMenu: 'Members',
+    invitationsMenu: 'Invitations',
+    receiveNoOther: 'Receive no other invitation',
+    receivesNoOther: 'Done. This e-mail receives no other invitation from MemorySmith.',
     initials: 'Your initials',
     endsOtherSessions: 'Changing your password ends every other session',
     cancel: 'Cancel',
@@ -369,6 +375,9 @@ export const WORDS: Record<AppLocale, Words> = {
     profileMenu: 'Seu perfil',
     passwordMenu: 'Trocar a senha',
     membersMenu: 'Membros',
+    invitationsMenu: 'Convites',
+    receiveNoOther: 'Não receber mais convites',
+    receivesNoOther: 'Pronto. Este e-mail não recebe mais convites do MemorySmith.',
     initials: 'Suas iniciais',
     endsOtherSessions: 'Trocar a senha encerra todas as outras sessões',
     cancel: 'Cancelar',

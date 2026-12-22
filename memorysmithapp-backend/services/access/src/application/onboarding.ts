@@ -69,6 +69,9 @@ export class RequestSubscription {
     }
     const quota = input.quota ? StorageQuota.create(input.quota) : ok(StorageQuota.DEFAULT);
     if (!quota.ok) return quota;
+    if (quota.value.equals(StorageQuota.INVITED)) {
+      return err(DomainError.validation('Only an invitation gives 50 MB (RN-SUB-038)'));
+    }
 
     if (this.enterprise) {
       // The platform administrator is never a member (INV-12).

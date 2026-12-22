@@ -52,6 +52,15 @@ import type {
   ListInvitations,
 } from '../../../application/invitations.js';
 import type {
+  CancelInvitation,
+  ListNotebookInvitations,
+  ListOwnInvitations,
+  ListPlatformMemberInvitations,
+  ResendInvitation,
+  SetDailyEmails,
+} from '../../../application/member-invitations.js';
+import { outcomeOf } from '../../../application/member-invitations.js';
+import type {
   ChangeMemberRole,
   ListMembers,
   RemoveMember,
@@ -100,6 +109,8 @@ import {
   incomingShareSchema,
   leaveShareRequestSchema,
   notificationListSchema,
+  memberInvitationSchema,
+  notebookInvitationSchema,
   outgoingShareSchema,
   shareNotebookRequestSchema,
   changeShareProfileRequestSchema,
@@ -195,6 +206,18 @@ export interface AccessUseCases {
   readonly leaveShare: (request: AccessRequest) => LeaveShare;
   readonly dismissRevokedShare: (request: AccessRequest) => DismissRevokedShare;
   readonly listNotifications: (request: AccessRequest) => ListNotifications;
+  /**
+   * The invitations of the people of an open installation (#741). Absent, no
+   * person invites, and every route of theirs answers 404.
+   */
+  readonly memberInvitations?: {
+    readonly ofNotebook: () => ListNotebookInvitations;
+    readonly resend: () => ResendInvitation;
+    readonly cancel: () => CancelInvitation;
+    readonly own: () => ListOwnInvitations;
+    readonly platform: () => ListPlatformMemberInvitations;
+    readonly setDailyEmails: () => SetDailyEmails;
+  };
 }
 
 /** One line of the owner's Share dialog. */
@@ -693,8 +716,112 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
         email: body.data.email,
         profile: body.data.profile,
         acceptLicence: body.data.acceptLicence ?? false,
+        invite: body.data.invite ?? false,
+        ownerName: request.profile.name,
+        locale: body.data.locale ?? '',
         by: Authorship.byHuman(request.profile.userId),
       }),
+    );
+  });
+
+  // ---- Invitations of a person, in the open edition (#741) ------------------
+
+  /** The people a notebook is offered to who have no subscription yet. */
+  app.get('/notebooks/:v/invitations', async (c) => {
+    const request = c.get('access');
+    const context = requireContext(request);
+    if (!context.ok) return respond(c, context);
+    if (!useCases.memberInvitations) return respond(c, notOpen());
+    const notebookId = notebookIdOf(c.req.param('v'));
+    if (!notebookId.ok) return respond(c, notebookId);
+    const listed = await useCases.memberInvitations
+      .ofNotebook()
+      .execute({ context: context.value, notebookId: notebookId.value });
+    const now = Instant.now();
+    return respond(
+      c,
+      listed.ok
+        ? {
+            ok: true as const,
+            value: listed.value.map((offer) =>
+              notebookInvitationSchema.parse({
+                invitee: offer.key,
+                email: offer.email,
+                profile: offer.profile,
+                invitedAt: offer.invitedAt.toISOString(),
+                expiresAt: offer.expiresAt.toISOString(),
+                expired: !offer.expiresAt.isAfter(now),
+              }),
+            ),
+          }
+        : listed,
+    );
+  });
+
+  app.post('/notebooks/:v/invitations/:invitee/message', async (c) => {
+    const request = c.get('access');
+    const context = requireContext(request);
+    if (!context.ok) return respond(c, context);
+    if (!useCases.memberInvitations) return respond(c, notOpen());
+    const notebookId = notebookIdOf(c.req.param('v'));
+    if (!notebookId.ok) return respond(c, notebookId);
+    const body = (await c.req.json().catch(() => ({}))) as { locale?: unknown } | null;
+    return respond(
+      c,
+      await useCases.memberInvitations.resend().execute({
+        context: context.value,
+        owner: { email: request.profile.email, name: request.profile.name },
+        notebookId: notebookId.value,
+        key: c.req.param('invitee'),
+        locale: String(body?.locale ?? ''),
+      }),
+    );
+  });
+
+  app.delete('/notebooks/:v/invitations/:invitee', async (c) => {
+    const request = c.get('access');
+    const context = requireContext(request);
+    if (!context.ok) return respond(c, context);
+    if (!useCases.memberInvitations) return respond(c, notOpen());
+    const notebookId = notebookIdOf(c.req.param('v'));
+    if (!notebookId.ok) return respond(c, notebookId);
+    return respond(
+      c,
+      await useCases.memberInvitations.cancel().execute({
+        context: context.value,
+        notebookId: notebookId.value,
+        key: c.req.param('invitee'),
+        by: Authorship.byHuman(request.profile.userId),
+      }),
+    );
+  });
+
+  /** Who the person invited, and what became of each (RN-SUB-039). */
+  app.get('/invitations', async (c) => {
+    const request = c.get('access');
+    const context = requireContext(request);
+    if (!context.ok) return respond(c, context);
+    if (!useCases.memberInvitations) return respond(c, notOpen());
+    const listed = await useCases.memberInvitations.own().execute({ context: context.value });
+    const now = Instant.now();
+    return respond(
+      c,
+      listed.ok
+        ? {
+            ok: true as const,
+            value: listed.value.map((invitation) =>
+              memberInvitationSchema.parse({
+                invitationId: invitation.invitationId,
+                email: invitation.email,
+                notebookName: invitation.notebookName,
+                invitedAt: invitation.invitedAt.toISOString(),
+                expiresAt: invitation.expiresAt.toISOString(),
+                outcome: outcomeOf(invitation, now),
+                joinedAt: invitation.joinedAt?.toISOString() ?? null,
+              }),
+            ),
+          }
+        : listed,
     );
   });
 
@@ -1030,6 +1157,44 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
         .forgetInvitation()
         .execute({ actor: platformActor(request), subscriptionId: subscriptionId.value }),
       204,
+    );
+  });
+
+  /** Every invitation a person made, and the daily number of e-mails (#741). */
+  app.get('/platform/member-invitations', async (c) => {
+    const request = c.get('access');
+    if (!useCases.memberInvitations) return respond(c, notOpen());
+    const listed = await useCases.memberInvitations
+      .platform()
+      .execute({ actor: platformActor(request) });
+    if (!listed.ok) return respond(c, listed);
+    const now = Instant.now();
+    return c.json({
+      dailyEmails: listed.value.dailyEmails,
+      invitations: listed.value.invitations.map((invitation) => ({
+        invitationId: invitation.invitationId,
+        inviterUserId: invitation.inviterUserId,
+        inviterEmail: invitation.inviterEmail,
+        inviterSubscriptionId: invitation.inviterSubscriptionId,
+        email: invitation.email,
+        invitedAt: invitation.invitedAt.toISOString(),
+        expiresAt: invitation.expiresAt.toISOString(),
+        outcome: outcomeOf(invitation, now),
+        joinedAt: invitation.joinedAt?.toISOString() ?? null,
+        joinedUserId: invitation.joinedUserId,
+      })),
+    });
+  });
+
+  app.put('/platform/member-invitations', async (c) => {
+    const request = c.get('access');
+    if (!useCases.memberInvitations) return respond(c, notOpen());
+    const body = (await c.req.json().catch(() => null)) as { dailyEmails?: unknown } | null;
+    return respond(
+      c,
+      await useCases.memberInvitations
+        .setDailyEmails()
+        .execute({ actor: platformActor(request), dailyEmails: body?.dailyEmails }),
     );
   });
 

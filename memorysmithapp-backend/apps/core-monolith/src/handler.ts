@@ -296,8 +296,14 @@ import {
   modelSourcesOf,
   openShared,
   openShareOf,
+  memberInvitationUseCasesOf,
   shareUseCasesOf,
 } from './shares.js';
+import {
+  MemberInvitations,
+  RefuseInvitations,
+} from '@memorysmithapp/svc-access/application/member-invitations';
+import { DynamoMemberInvitations } from '@memorysmithapp/svc-access/adapters/member-invitations';
 import { GetTimeline } from '@memorysmithapp/svc-audit/adapters/http';
 import { timelineDependenciesOf, timelineSourcesOf } from './timeline.js';
 import { DynamoAuditTrail } from '@memorysmithapp/svc-audit/adapters/trail';
@@ -403,6 +409,21 @@ const notices =
     ? noticesOf(process.env, () => accountDirectory.platformAdministrators())
     : null;
 const freeStore = new DynamoFreeSubscription(infra.db, infra.accessTable, NULL_OUTBOX_SINK);
+
+/** The invitations of the people of an open installation that sends messages (#741). */
+const invitationStore = new DynamoMemberInvitations(infra.db, infra.accessTable);
+const memberInvitations = notices
+  ? new MemberInvitations({
+      store: invitationStore,
+      accounts: accountDirectory,
+      onboarding: buildAccess(infra, null).onboarding,
+      statusOf: async (id) =>
+        (await buildAccess(infra, null).platform.findById(id))?.status.name ?? null,
+      administrators: async () =>
+        (await accountDirectory.platformAdministrators()).map((each) => each.email),
+      notices,
+    })
+  : null;
 
 /** The Access use cases, each built from the subscription of this request. */
 const accessUseCases: AccessUseCases = {
@@ -523,7 +544,17 @@ const accessUseCases: AccessUseCases = {
     notebooks: sharing.notebooks,
     accounts: accountDirectory,
     subscriptionsOf: (request) => buildAccess(infra, request.context).scoped?.subscriptions ?? null,
+    invitations: memberInvitations,
   }),
+  ...(memberInvitations
+    ? {
+        memberInvitations: memberInvitationUseCasesOf({
+          store: invitationStore,
+          invitations: memberInvitations,
+          notebooks: sharing.notebooks,
+        }),
+      }
+    : {}),
 };
 
 function scopedOrThrow(request: AccessRequest) {
@@ -598,6 +629,10 @@ const knowledgeUseCases: KnowledgeUseCases = {
           { models, transfers: buildTransfers(infra, request.subscription) },
           (transfer) => destroyExport(request.subscription, transfer),
         ).execute(notebookId.value);
+        // What it was offered to by an invitation nobody accepted yet (#741).
+        if (memberInvitations) {
+          await invitationStore.removeNotebook(request.subscription, notebookId);
+        }
       },
     ),
   putGuidance: (request) => new PutGuidance(buildKnowledge(infra, request.subscription)),
@@ -1108,6 +1143,12 @@ const app = createApp({
             user: session.profile.userId,
             subscriptionId: session.context?.subscriptionId.value ?? '',
           }),
+      }
+    : {}),
+  ...(memberInvitations
+    ? {
+        refuseInvitations: (token: unknown) =>
+          new RefuseInvitations(invitationStore).execute(token),
       }
     : {}),
   connectorBindings: {

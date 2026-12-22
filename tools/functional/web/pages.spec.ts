@@ -746,6 +746,22 @@ test.describe('the pages of an account', () => {
     await expect(app.locator('.members-list')).toHaveCount(0);
   });
 
+  test('[page:/invitations] is reached from the menu of the person, and [page:/no-invitations] by the link of a message (#741)', async ({
+    app,
+    state,
+    words,
+  }) => {
+    await app.goto(`${state.surfaces.site}/`);
+    await app.locator('button.user-menu-trigger').click();
+    await app.getByRole('menuitem', { name: words.invitationsMenu }).click();
+    await expect(app).toHaveURL(`${state.surfaces.site}/invitations`);
+    await expect(app.getByRole('heading', { name: words.invitationsMenu, level: 1 })).toBeVisible();
+
+    await app.goto(`${state.surfaces.site}/no-invitations#${'x'.repeat(43)}`);
+    await app.getByRole('button', { name: words.receiveNoOther }).click();
+    await expect(app.getByText(words.receivesNoOther)).toBeVisible();
+  });
+
   test('[page:/notebooks/:notebookId] opens a notebook on its overview: the notebook in numbers and what changed last (#417)', async ({
     app,
     notebook,

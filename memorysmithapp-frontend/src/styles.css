@@ -7476,6 +7476,41 @@ button.attachment-thumb:focus-visible {
   color: var(--text-soft);
 }
 
+/* The question about an e-mail with no subscription, in the place of the
+   button that shared (#741). */
+.share-invite {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+.share-invite p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.share-invite-title {
+  font-weight: 600;
+}
+.share-invite .share-form-actions {
+  gap: 8px;
+  margin-top: 4px;
+}
+/* Its two actions leave no room for the address, which takes a line of its own. */
+.share-person.is-invited .share-person-email {
+  flex: 1 0 100%;
+}
+.share-person.is-invited .share-person-role {
+  margin-right: auto;
+}
+.share-person-role {
+  font-size: var(--text-2xs);
+  color: var(--text-soft);
+}
+
 /* The person a notebook is shared with, picked from the members of the
    organization (#707): the list of the field of several values (#629) under
    the field, each member with their face, name and e-mail. */

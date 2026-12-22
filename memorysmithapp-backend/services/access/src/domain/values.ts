@@ -85,11 +85,12 @@ export class SubscriptionType {
  * a closed set of named sizes, rather than a number, is what makes the plans
  * comparable and keeps a stray byte count out of the domain.
  */
-export const STORAGE_QUOTAS = ['500MB', '1GB', '2GB'] as const;
+export const STORAGE_QUOTAS = ['50MB', '500MB', '1GB', '2GB'] as const;
 
 export type StorageQuotaName = (typeof STORAGE_QUOTAS)[number];
 
 const QUOTA_BYTES: Record<StorageQuotaName, number> = {
+  '50MB': 50 * 1024 * 1024,
   '500MB': 500 * 1024 * 1024,
   '1GB': 1024 * 1024 * 1024,
   '2GB': 2 * 1024 * 1024 * 1024,
@@ -99,6 +100,8 @@ export class StorageQuota {
   private readonly __storageQuota!: void;
   private constructor(readonly name: StorageQuotaName) {}
 
+  /** What an invitation gives (RN-SUB-038), and nobody asks for. */
+  static readonly INVITED = new StorageQuota('50MB');
   static readonly HALF_GIGABYTE = new StorageQuota('500MB');
   static readonly ONE_GIGABYTE = new StorageQuota('1GB');
   static readonly TWO_GIGABYTES = new StorageQuota('2GB');

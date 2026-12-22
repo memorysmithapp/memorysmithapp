@@ -290,6 +290,8 @@ export interface BrandedMessage {
   readonly quote?: string;
   /** Paragraphs after the quote. */
   readonly closing?: readonly string[];
+  /** A quiet link at the foot, apart from the one door (#741). */
+  readonly aside?: { readonly text: string; readonly label: string; readonly href: string };
 }
 
 export function brandedHtml(message: BrandedMessage): string {
@@ -325,6 +327,14 @@ export function brandedHtml(message: BrandedMessage): string {
           ),
         ]
       : [row('', 'padding:0 32px 32px;')]),
+    ...(message.aside
+      ? [
+          row(
+            `${escape(message.aside.text)} <a href="${escape(message.aside.href)}" style="color:${AZUL_COFRE};">${escape(message.aside.label)}</a>`,
+            `padding:0 32px 32px;font-family:${TEXT};font-size:13px;line-height:1.5;color:${TINTA};`,
+          ),
+        ]
+      : []),
   ];
   const language = message.locale === 'pt_BR' ? 'pt-BR' : 'en-US';
   return [

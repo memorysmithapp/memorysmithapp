@@ -77,6 +77,13 @@ export const GROUPS: readonly Group[] = [
         runner: { kind: 'tsx', entry: join(TOOLS, 'commands/subscriptions.ts') },
       },
       {
+        name: 'invitations',
+        summary:
+          'Who invited whom by sharing a notebook, and how many e-mails a person shares with in a day',
+        usage: ['pnpm tools invitations --environment production [--daily-emails 100]'],
+        runner: { kind: 'tsx', entry: join(TOOLS, 'commands/invitations.ts') },
+      },
+      {
         name: 'enterprise',
         summary:
           'The enterprise subscription: opening it, its members and their storages, the migration',

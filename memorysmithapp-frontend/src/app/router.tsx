@@ -13,7 +13,7 @@ import {
   modelAddress,
   sharedModelAddress,
 } from '../shared/api/note-address';
-import { CommunityOnly, EnterpriseOnly, NotFound, RouteError } from './NotFound';
+import { CommunityOnly, EnterpriseOnly, OpenOnly, NotFound, RouteError } from './NotFound';
 import { RequireSession, RootLayout } from './RootLayout';
 
 // Every other page arrives when it is opened (#547; the charts first, #368).
@@ -61,6 +61,12 @@ const ProfilePage = lazyPage(() =>
 );
 const PasswordPage = lazyPage(() =>
   import('../features/profile/PasswordPage').then((module) => module.PasswordPage),
+);
+const InvitationsPage = lazyPage(() =>
+  import('../features/sharing/InvitationsPage').then((module) => module.InvitationsPage),
+);
+const NoInvitationsPage = lazyPage(() =>
+  import('../features/sharing/NoInvitationsPage').then((module) => module.NoInvitationsPage),
 );
 const MembersPage = lazyPage(() =>
   import('../features/members/MembersPage').then((module) => module.MembersPage),
@@ -148,6 +154,8 @@ export const router = createBrowserRouter([
     children: [
       { path: '/login', element: <LoginPage /> },
       { path: '/auth/callback', element: <AuthCallbackPage /> },
+      // The link at the foot of an invitation, for an address with no account (#741).
+      { path: '/no-invitations', element: <NoInvitationsPage /> },
       {
         element: <RequireSession />,
         children: [
@@ -230,6 +238,15 @@ export const router = createBrowserRouter([
                       <EnterpriseOnly>
                         <MembersPage />
                       </EnterpriseOnly>
+                    ),
+                  },
+                  // Whom the person invited, from the menu of the person (#741).
+                  {
+                    path: '/invitations',
+                    element: (
+                      <OpenOnly>
+                        <InvitationsPage />
+                      </OpenOnly>
                     ),
                   },
                   // The models a person reads, and where a new one starts (#418).

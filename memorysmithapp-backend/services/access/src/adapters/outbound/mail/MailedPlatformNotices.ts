@@ -97,6 +97,8 @@ interface Words {
   /** Text somebody else wrote, quoted as it came (#731). */
   readonly quote?: string;
   readonly closing?: readonly string[];
+  /** A quiet link under the message, beside its one door (#741). */
+  readonly aside?: { readonly text: string; readonly label: string; readonly href: string };
 }
 
 /**
@@ -201,6 +203,57 @@ function invitationWords(locale: AccountLocaleName, host: string): Words {
       };
 }
 
+function memberInvitationWords(
+  locale: AccountLocaleName,
+  host: string,
+  input: {
+    readonly inviterEmail: string;
+    readonly inviterName: string | null;
+    readonly notebookName: string | null;
+  },
+  refusal: string,
+): Words {
+  const who = input.inviterName
+    ? `${input.inviterName} (${input.inviterEmail})`
+    : input.inviterEmail;
+  if (locale === 'en_US') {
+    const what = input.notebookName ? `the notebook “${input.notebookName}”` : 'a notebook';
+    return {
+      subject: `${input.inviterName ?? input.inviterEmail} invited you to MemorySmith`,
+      heading: 'A notebook is waiting for you',
+      paragraphs: [
+        `${who} wants to share ${what} with you on MemorySmith.`,
+        'MemorySmith keeps knowledge notebooks in Markdown and serves them to AI assistants, such as Claude and ChatGPT.',
+        `Sign in at ${host} with the Google or Microsoft account of this e-mail. You get a subscription of your own, of 50 MB and at no cost, and the notebook waits there for you to accept it. MemorySmith asks you for no password.`,
+        'The invitation holds for 7 days, and only for this e-mail. If you were not expecting it, ignore this message: without that first sign-in, nothing happens.',
+      ],
+      action: 'Accept and sign in',
+      aside: {
+        text: 'Do not want invitations from MemorySmith?',
+        label: 'Receive no other',
+        href: refusal,
+      },
+    };
+  }
+  const what = input.notebookName ? `o caderno “${input.notebookName}”` : 'um caderno';
+  return {
+    subject: `${input.inviterName ?? input.inviterEmail} convidou você para o MemorySmith`,
+    heading: 'Um caderno espera por você',
+    paragraphs: [
+      `${who} quer compartilhar ${what} com você no MemorySmith.`,
+      'O MemorySmith guarda cadernos de conhecimento em Markdown e os entrega a assistentes de IA, como o Claude e o ChatGPT.',
+      `Entre em ${host} com a conta Google ou Microsoft deste e-mail. Você ganha uma assinatura só sua, de 50 MB e sem custo, e o caderno espera lá pelo seu aceite. O MemorySmith não pede senha.`,
+      'O convite vale por 7 dias, e só para este e-mail. Se você não esperava esta mensagem, ignore-a: sem esse primeiro acesso, nada acontece.',
+    ],
+    action: 'Aceitar e entrar',
+    aside: {
+      text: 'Não quer receber convites do MemorySmith?',
+      label: 'Não receber mais',
+      href: refusal,
+    },
+  };
+}
+
 function requestWords(locale: AccountLocaleName, email: string): Words {
   return locale === 'en_US'
     ? {
@@ -255,6 +308,18 @@ export class MailedPlatformNotices implements PlatformNotices {
     await this.send(input.email, input.locale.name, invitationWords(input.locale.name, host), true);
   }
 
+  async memberInvitation(input: Parameters<PlatformNotices['memberInvitation']>[0]): Promise<void> {
+    const site = new URL(this.setting.site);
+    // In the fragment, which no server is sent and no log keeps.
+    const refusal = new URL(`/no-invitations#${input.refusalToken}`, site).href;
+    await this.send(
+      input.email,
+      input.locale.name,
+      memberInvitationWords(input.locale.name, site.host, input, refusal),
+      true,
+    );
+  }
+
   async subscriptionRequested(input: { readonly email: string }): Promise<void> {
     await this.toAdministrators((locale) => requestWords(locale, input.email));
   }
@@ -298,6 +363,7 @@ export class MailedPlatformNotices implements PlatformNotices {
           : {}),
         ...(words.quote !== undefined ? { quote: words.quote } : {}),
         ...(words.closing ? { closing: words.closing } : {}),
+        ...(words.aside ? { aside: words.aside } : {}),
         site: this.setting.site,
       }),
     });

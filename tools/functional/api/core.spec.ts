@@ -73,6 +73,16 @@ test.describe('the API itself', () => {
     expect(tooLarge.status).toBe(413);
   });
 
+  test('[route:POST /public/invitation-refusals] answers the same whatever the token is, with no session (#741)', async ({
+    anonymous,
+  }) => {
+    for (const token of ['x'.repeat(43), '', 7]) {
+      expect((await anonymous.call('POST', '/public/invitation-refusals', { token })).status).toBe(
+        204,
+      );
+    }
+  });
+
   test('[route:POST /access/connector-bindings] is refused to anything the proxy role did not sign', async ({
     owner,
   }) => {

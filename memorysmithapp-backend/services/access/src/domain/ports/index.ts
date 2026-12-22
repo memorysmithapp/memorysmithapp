@@ -28,7 +28,7 @@ import type {
   SubscriptionStatus,
   UserId,
 } from '@memorysmithapp/kernel';
-import type { Share } from '../share/Share.js';
+import type { Share, ShareProfile } from '../share/Share.js';
 import type { Subscription } from '../subscription/Subscription.js';
 import type { AccountLocale, AvatarSource, Email, PersonName } from '../values.js';
 
@@ -468,10 +468,126 @@ export interface InvitationStore {
   forget(subscriptionId: SubscriptionId): Promise<boolean>;
 }
 
+/**
+ * A notebook offered to an address that has no subscription yet (#741): what
+ * becomes a pending share when the person signs in.
+ */
+export interface InvitationOffer {
+  /** The digest its address is looked up by. */
+  readonly key: string;
+  readonly email: string;
+  readonly notebookId: NotebookId;
+  readonly ownerSubscriptionId: SubscriptionId;
+  readonly ownerUserId: UserId;
+  readonly ownerEmail: string;
+  readonly profile: ShareProfile;
+  readonly invitedAt: Instant;
+  readonly expiresAt: Instant;
+}
+
+/** The one invitation an address has open, whoever offered it a notebook. */
+export interface OpenInvitation {
+  readonly key: string;
+  readonly invitationId: string;
+  /** The subscription of who invited first, under which the history is kept. */
+  readonly inviterSubscriptionId: SubscriptionId;
+  readonly expiresAt: Instant;
+  /** The subscription its acceptance creates, once a sign-in began it. */
+  readonly claim: SubscriptionId | null;
+  readonly offers: readonly InvitationOffer[];
+}
+
+/** Who invited whom, and what became of it (RN-SUB-039); it outlives the notebook. */
+export interface MemberInvitation {
+  readonly invitationId: string;
+  readonly inviterUserId: string;
+  readonly inviterEmail: string;
+  readonly inviterSubscriptionId: string;
+  readonly notebookId: string;
+  readonly notebookName: string;
+  /** Null once erased: 30 days after an invitation nobody accepted expired. */
+  readonly email: string | null;
+  readonly invitedAt: Instant;
+  readonly expiresAt: Instant;
+  readonly joinedAt: Instant | null;
+  readonly joinedUserId: string | null;
+  readonly canceledAt: Instant | null;
+}
+
+/**
+ * The invitations of the people of an open installation (#741). What belongs
+ * to who invites is under their subscription; what is looked up by an address
+ * or a person across them is the platform's, under the free subscription's
+ * partition (INV-01), by digest and never by the address itself.
+ */
+export interface MemberInvitationStore {
+  /** Different e-mails a person may ask about in a day, or null when never set. */
+  dailyEmails(): Promise<number | null>;
+  setDailyEmails(limit: number): Promise<void>;
+  /** Counts an e-mail asked about, once a day each; false when it would pass the limit. */
+  ask(user: UserId, key: string, day: string, limit: number): Promise<boolean>;
+  sentMessage(user: UserId, key: string, day: string): Promise<boolean>;
+  /** True for the one caller that sends the person's message of the day to the address. */
+  claimMessage(user: UserId, key: string, day: string): Promise<boolean>;
+  releaseMessage(user: UserId, key: string, day: string): Promise<void>;
+  /** Whether the address asked for no invitation. */
+  refuses(key: string): Promise<boolean>;
+  keepRefusal(tokenDigest: string, key: string, until: Instant): Promise<void>;
+  /** Records the refusal a token of a message stands for; an unknown one does nothing. */
+  refuse(tokenDigest: string, at: Instant): Promise<void>;
+  /** The invitation of the address, expired or not, or null. */
+  open(key: string): Promise<OpenInvitation | null>;
+  /**
+   * Adds the offer to the invitation it `joins`, or opens another in the place
+   * of the expired one it `replaces`; refused when either changed since read.
+   */
+  invite(input: {
+    readonly offer: InvitationOffer;
+    readonly notebookName: string;
+    readonly joins: string | null;
+    readonly replaces: string | null;
+    readonly forgetAddressAt: Instant;
+  }): Promise<Result<void, ConcurrencyError>>;
+  offersOf(owner: SubscriptionContext, notebookId: NotebookId): Promise<InvitationOffer[]>;
+  /** Takes the offer back; the invitation is canceled with its last one. False when there is none. */
+  withdraw(
+    owner: SubscriptionContext,
+    notebookId: NotebookId,
+    key: string,
+    by: Authorship,
+  ): Promise<Result<boolean, ConcurrencyError>>;
+  /** A notebook was deleted: its offers go, and each invitation stays. */
+  removeNotebook(owner: SubscriptionContext, notebookId: NotebookId): Promise<void>;
+  /** Fixes the subscription the acceptance creates, the first one proposed winning. */
+  claim(
+    key: string,
+    invitationId: string,
+    proposed: SubscriptionId,
+  ): Promise<OpenInvitation | null>;
+  /** The person came in: the history says who and when, and the invitation closes. */
+  complete(
+    invitation: OpenInvitation,
+    joined: { readonly user: UserId; readonly email: string; readonly at: Instant },
+  ): Promise<void>;
+  /** The newest first. */
+  ofInviter(owner: SubscriptionContext): Promise<MemberInvitation[]>;
+  all(): Promise<MemberInvitation[]>;
+}
+
 /** What the product tells the platform administrator, and an invited person, by e-mail (#705). */
 export interface PlatformNotices {
   /** The person's own message: a subscription waits for them, in their language. */
   invitation(input: { readonly email: string; readonly locale: AccountLocale }): Promise<void>;
+  /** Somebody shares a notebook with a person who has no subscription (#741). */
+  memberInvitation(input: {
+    readonly email: string;
+    readonly locale: AccountLocale;
+    readonly inviterEmail: string;
+    /** Null when what the person wrote is not fit for a message of the platform. */
+    readonly inviterName: string | null;
+    readonly notebookName: string | null;
+    readonly refusalToken: string;
+  }): Promise<void>;
   /** Somebody asked for a subscription: approving it is a command of `tools`. */
   subscriptionRequested(input: { readonly email: string }): Promise<void>;
   /** The ceiling of the free subscription refused somebody, and how many wait. */

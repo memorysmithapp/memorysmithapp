@@ -537,6 +537,11 @@ export {
   listNotebookShares,
   listNotifications,
   listOwnShares,
+  cancelInvitation,
+  listNotebookInvitations,
+  listOwnInvitations,
+  refuseInvitations,
+  resendInvitation,
   revokeShare,
   shareNotebook,
 } from './backend';

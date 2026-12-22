@@ -73,7 +73,7 @@ export const ENTERPRISE_SUBSCRIPTION_ID = '00000000000000000000000ENT';
 export const FREE_DAILY_LIMIT = 'FREE_DAILY_LIMIT';
 
 /** Declared, not enforced yet: no write is refused for exceeding it. */
-export const storageQuotaSchema = z.enum(['500MB', '1GB', '2GB']);
+export const storageQuotaSchema = z.enum(['50MB', '500MB', '1GB', '2GB']);
 
 /** The pointer that links DynamoDB to S3 (INV-04). */
 export const contentRefSchema = z.object({

@@ -68,6 +68,9 @@ export function UserMenu() {
   /** The session is the one the identity provider minted, and there is no other. */
   const live = useLiveSession((s) => s.session);
 
+  // A person of the free subscription has no notebook to share (#741).
+  const invites = live?.edition === 'open' && !live.inFree;
+
   const user: Identity | null = live ? identityOf(live) : null;
   const theme = usePreferences((s) => s.theme);
   const setTheme = usePreferences((s) => s.setTheme);
@@ -294,6 +297,16 @@ export function UserMenu() {
               {t('members.menu')}
             </MenuItem>
           ) : null}
+          {/* Whom the person invited by sharing a notebook, on the open edition;
+              a person of the free subscription shares none (#741). */}
+          {invites ? (
+            <MenuItem
+              onSelect={() => go('/invitations')}
+              trailing={<ChevronRightIcon width={12} height={12} />}
+            >
+              {t('invitations.menu')}
+            </MenuItem>
+          ) : null}
           {/* The profile and the password: not for an account of the
               organization's provider, nor on the open edition, whose accounts
               are Google's and Microsoft's, and give their name and picture
@@ -324,7 +337,7 @@ export function UserMenu() {
               is left with the one under the language, not two in a row. The
               community and About are in the menu of the product, in the
               header, and only there (#418). */}
-          {live?.inEnterprise || !(live?.federated || live?.edition === 'open') ? (
+          {live?.inEnterprise || invites || !(live?.federated || live?.edition === 'open') ? (
             <MenuDivider />
           ) : null}
           <MenuItem onSelect={handleSignOut} icon={<SignOutIcon width={14} height={14} />}>

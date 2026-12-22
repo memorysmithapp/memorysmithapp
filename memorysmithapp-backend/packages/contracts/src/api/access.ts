@@ -315,7 +315,8 @@ export const chooseLanguageRequestSchema = z.object({
  */
 export const requestSubscriptionRequestSchema = z.object({
   type: subscriptionTypeSchema.optional(),
-  quota: storageQuotaSchema.optional(),
+  /** The smallest is given by an invitation, and never asked for (#741). */
+  quota: storageQuotaSchema.exclude(['50MB']).optional(),
 });
 
 export const memberSchema = z.object({
@@ -495,7 +496,51 @@ export const shareNotebookRequestSchema = z.object({
    * its owner accepts once, on the first distribution (#355, #357).
    */
   acceptLicence: z.boolean().optional(),
+  /**
+   * In the open edition, invites an e-mail that has no subscription (#741).
+   * Without it such an e-mail is refused with the reason `NO_SUBSCRIPTION`,
+   * which the interface turns into the question.
+   */
+  invite: z.boolean().optional(),
+  /** The language of the message, which is the one of whoever invites. */
+  locale: z.string().optional(),
 });
+
+/** Why sharing or inviting was refused, in `details.reason` (#741). */
+export const INVITATION_REFUSALS = [
+  'NO_SUBSCRIPTION',
+  'NOT_INVITABLE',
+  'DAILY_EMAILS',
+  'SENT_TODAY',
+  'TOO_MANY_OFFERS',
+] as const;
+export type InvitationRefusal = (typeof INVITATION_REFUSALS)[number];
+
+/** An e-mail a notebook is offered to, invited and not in yet (#741). */
+export const notebookInvitationSchema = z.object({
+  /** What names it in the routes: a digest of the address. */
+  invitee: z.string(),
+  email: z.string(),
+  profile: shareProfileSchema,
+  invitedAt: instantSchema,
+  expiresAt: instantSchema,
+  expired: z.boolean(),
+});
+
+/** An invitation a person made, and what became of it (#741, RN-SUB-039). */
+export const memberInvitationSchema = z.object({
+  invitationId: ulidSchema,
+  /** Null once erased, 30 days after an invitation nobody accepted expired. */
+  email: z.string().nullable(),
+  notebookName: z.string(),
+  invitedAt: instantSchema,
+  expiresAt: instantSchema,
+  outcome: z.enum(['waiting', 'joined', 'expired', 'canceled']),
+  joinedAt: instantSchema.nullable(),
+});
+
+/** The public route an address asks for no other invitation on (#741). */
+export const INVITATION_REFUSALS_ROUTE = '/public/invitation-refusals';
 
 /**
  * The owner changes what a share grants. A reduction applies at once; an
@@ -609,6 +654,8 @@ export type ChangeShareProfileRequest = z.infer<typeof changeShareProfileRequest
 export type ShareStateDto = z.infer<typeof shareStateSchema>;
 export type ShareNotebookRequest = z.input<typeof shareNotebookRequestSchema>;
 export type OutgoingShareDto = z.infer<typeof outgoingShareSchema>;
+export type NotebookInvitationDto = z.infer<typeof notebookInvitationSchema>;
+export type MemberInvitationDto = z.infer<typeof memberInvitationSchema>;
 export type IncomingShareDto = z.infer<typeof incomingShareSchema>;
 export type LeaveShareRequest = z.infer<typeof leaveShareRequestSchema>;
 export type NotificationDto = z.infer<typeof notificationSchema>;

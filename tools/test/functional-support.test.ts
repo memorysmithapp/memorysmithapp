@@ -42,6 +42,8 @@ describe('the pages of the interface', () => {
     expect(pagesOf(readText('memorysmithapp-frontend/src/app/router.tsx'))).toEqual([
       '/login',
       '/auth/callback',
+      // The link at the foot of an invitation, with no account (#741).
+      '/no-invitations',
       // Outside the frame of the application, drawn as the sign-in (#214).
       '/profile/password',
       '/notebooks/:notebookId/notes/:noteId/print',
@@ -64,6 +66,8 @@ describe('the pages of the interface', () => {
       '/transfers',
       // The members of the organization, to a member of it (#707).
       '/members',
+      // Whom the person invited, on the open edition (#741).
+      '/invitations',
       // The models a person reads, and where a new one starts (#418).
       '/models',
       // A model shared as a model reader opens no notebook (#355).

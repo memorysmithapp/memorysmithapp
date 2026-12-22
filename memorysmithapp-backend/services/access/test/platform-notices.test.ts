@@ -68,6 +68,26 @@ describe('the notices to the platform administrators', () => {
   });
 });
 
+describe('the invitation of a person (#741)', () => {
+  it('names who invites and the notebook, and offers to receive no other', async () => {
+    const transport = mailbox();
+    await notices(transport, []).memberInvitation({
+      email: 'invited@example.test',
+      locale: AccountLocale.DEFAULT,
+      inviterEmail: 'ana@example.test',
+      inviterName: 'Ana <b>',
+      notebookName: null,
+      refusalToken: 'the-token',
+    });
+    const [sent] = transport.sent;
+    expect(sent?.to).toBe('invited@example.test');
+    expect(sent?.subject).toBe('[staging] Ana <b> convidou você para o MemorySmith');
+    expect(sent?.html).toContain('Ana &lt;b&gt; (ana@example.test) quer compartilhar um caderno');
+    expect(sent?.html).toContain('50 MB');
+    expect(sent?.html).toContain('https://stg.example.test/no-invitations#the-token');
+  });
+});
+
 describe('the messages of an installation', () => {
   const none = async () => [];
 

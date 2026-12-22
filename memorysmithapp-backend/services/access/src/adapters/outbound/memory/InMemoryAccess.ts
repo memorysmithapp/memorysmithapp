@@ -699,6 +699,17 @@ export class RecordingPlatformNotices implements PlatformNotices {
     this.sent.push({ kind: 'full', detail: input.waiting });
   }
 
+  /** The last invitation of each address, whole, for what a test follows from it (#741). */
+  readonly memberInvitations = new Map<
+    string,
+    Parameters<PlatformNotices['memberInvitation']>[0]
+  >();
+
+  async memberInvitation(input: Parameters<PlatformNotices['memberInvitation']>[0]): Promise<void> {
+    this.sent.push({ kind: 'memberInvitation', detail: input.email });
+    this.memberInvitations.set(input.email, input);
+  }
+
   async mailReceived(input: ReceivedMailNotice): Promise<void> {
     this.sent.push({ kind: 'mail', detail: `${input.address} ${input.id}` });
   }

@@ -54,6 +54,7 @@
     "free": "Free"
   },
   "storageQuota": {
+    "50MB": "50 MB",
     "500MB": "500 MB",
     "1GB": "1 GB",
     "2GB": "2 GB"
@@ -1432,6 +1433,27 @@
       "contentEditor": "Also writes, moves and deletes notes and keeps files. The folders, the Guidance and the Templates stay yours to change.",
       "notebookEditor": "Also creates, edits and deletes folders, the Guidance and the Templates. Sharing and deleting the notebook stay with you.",
       "modelReader": "Reads this model as it stands, and its history, and creates notebooks from it, and never opens the notebook itself."
+    },
+    "invite": {
+      "title": "{{email}} has no MemorySmith subscription yet.",
+      "body": "Invite this person to MemorySmith? They receive an e-mail with the link, sign in with the Google or Microsoft account of that same address, get a subscription of 50 MB, and find this notebook waiting for them to accept it.",
+      "confirm": "Invite",
+      "sending": "Inviting…",
+      "decline": "Not now",
+      "sent": "Invitation sent to {{email}}. The notebook waits for them for 7 days.",
+      "shared": "Done. The notebook is waiting for the answer of {{email}}.",
+      "invited": "Invited",
+      "expired": "Invitation expired",
+      "again": "Send again",
+      "sentAgain": "Sent again. The invitation holds for 7 more days.",
+      "cancel": "Cancel invitation",
+      "errors": {
+        "noSubscription": "This e-mail has no MemorySmith subscription.",
+        "notInvitable": "This e-mail cannot be invited.",
+        "dailyEmails": "You reached today's limit of different e-mails. Try again tomorrow.",
+        "sentToday": "This person was already sent a message of yours today. Send it again tomorrow.",
+        "tooManyOffers": "Too many notebooks already wait for this person."
+      }
     }
   },
   "notifications": {
@@ -2149,6 +2171,32 @@
     "columns": {
       "name": "Name",
       "email": "E-mail"
+    }
+  },
+  "invitations": {
+    "menu": "Invitations",
+    "title": "Invitations",
+    "help": "The people you invited to MemorySmith by sharing a notebook, and what became of each invitation. To invite somebody, share a notebook with their e-mail.",
+    "empty": "You have not invited anybody yet. Share a notebook with the e-mail of somebody who does not use MemorySmith, and the invitation appears here.",
+    "erased": "E-mail erased",
+    "joinedOn": "Came in on {{day}}",
+    "columns": {
+      "email": "E-mail",
+      "notebook": "Notebook",
+      "invited": "Invited on",
+      "outcome": "Status"
+    },
+    "outcome": {
+      "waiting": "Waiting",
+      "joined": "Came in",
+      "expired": "Expired",
+      "canceled": "Canceled"
+    },
+    "refuse": {
+      "body": "No longer want invitations from MemorySmith at this e-mail? Confirm, and nobody can send you another.",
+      "action": "Receive no other invitation",
+      "done": "Done. This e-mail receives no other invitation from MemorySmith.",
+      "failed": "It could not be recorded now. Try again in a moment."
     }
   }
 }

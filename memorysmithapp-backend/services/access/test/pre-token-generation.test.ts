@@ -445,3 +445,64 @@ describe("a member's storage carries the status of the enterprise subscription t
     expect(keys).not.toContain(`S#${ENTERPRISE}`);
   });
 });
+
+describe('the invitation an address has open, on a sign-in of the open edition (#741, RN-SUB-038)', () => {
+  const PLACE = {
+    subscriptionId: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
+    isOwner: true,
+    isDefault: true,
+  };
+  const asked = (send: ReturnType<typeof linkedToOne>) =>
+    send.mock.calls.some(([command]) =>
+      String((command as { input: { Key?: { SK?: string } } }).input.Key?.SK ?? '').startsWith(
+        'INVITEE#',
+      ),
+    );
+  /** The table with a subscription of the person's own, and the invitation read failing. */
+  function invitationFails() {
+    return vi
+      .spyOn(DynamoDBDocumentClient.prototype, 'send')
+      .mockImplementation(async (command: unknown) => {
+        const { constructor, input } = command as {
+          constructor: { name: string };
+          input: { Key?: { SK?: string } };
+        };
+        if (constructor.name === 'QueryCommand') return { Items: [PLACE] };
+        if (input.Key?.SK?.startsWith('INVITEE#')) throw new Error('the table is away');
+        return { Item: { status: 'active' } };
+      });
+  }
+
+  beforeAll(() => {
+    process.env['FREE'] = 'on';
+  });
+  afterAll(() => {
+    delete process.env['FREE'];
+  });
+
+  it('is looked up for a person of a provider, whose sign-in stands when that fails', async () => {
+    const send = invitationFails();
+    const claims = claimsOf(
+      await handler({
+        triggerSource: 'TokenGeneration_HostedAuth',
+        request: {
+          userAttributes: {
+            ...attributes,
+            identities: JSON.stringify([{ providerName: 'Google', userId: '1' }]),
+          },
+        },
+      }),
+    );
+    expect(asked(send)).toBe(true);
+    expect(claims['subscription_id']).toBe(PLACE.subscriptionId);
+  });
+
+  it('is never looked up for an account with a password, whose address nobody proved', async () => {
+    const send = invitationFails();
+    await handler({
+      triggerSource: 'TokenGeneration_HostedAuth',
+      request: { userAttributes: attributes },
+    });
+    expect(asked(send)).toBe(false);
+  });
+});

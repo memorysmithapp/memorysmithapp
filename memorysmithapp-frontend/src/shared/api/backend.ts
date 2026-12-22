@@ -28,6 +28,8 @@ import type {
   IncomingShareDto,
   NotificationDto,
   NotificationListDto,
+  MemberInvitationDto,
+  NotebookInvitationDto,
   OutgoingShareDto,
   ShareProfileDto,
   NoteContextDto,
@@ -89,7 +91,8 @@ import type {
   NotebookSummary,
 } from '../types/api';
 import { splitFrontmatter } from './markdown';
-import { publicRequest, request } from './http';
+import { INVITATION_REFUSALS_ROUTE } from '@memorysmithapp/contracts';
+import { publicPost, publicRequest, request } from './http';
 import { ApiError } from './error-mapper';
 import { adoptSession } from '../auth/oauth';
 
@@ -1127,18 +1130,62 @@ export async function listNotebookShares(notebookId: string): Promise<OutgoingSh
   return request<OutgoingShareDto[]>(`/access/notebooks/${notebookId}/shares`);
 }
 
-/** The answer is the same whatever the e-mail is (RN-ACC-025). */
+/**
+ * The answer is the same whatever the e-mail is (RN-ACC-025), but in the open
+ * edition, which says of an e-mail that it has no subscription and invites it
+ * when `inviteIn` names the language of the message (#741).
+ */
 export async function shareNotebook(
   notebookId: string,
   email: string,
   profile: ShareProfileDto,
   /** Sharing a model distributes it under CC0 1.0, accepted once (#355). */
   acceptLicence = false,
+  inviteIn?: string,
 ): Promise<void> {
   await request<void>(`/access/notebooks/${notebookId}/shares`, {
     method: 'POST',
-    body: { email, profile, acceptLicence },
+    body: {
+      email,
+      profile,
+      acceptLicence,
+      ...(inviteIn ? { invite: true, locale: inviteIn } : {}),
+    },
   });
+}
+
+/** The people a notebook is offered to who have no subscription yet (#741). */
+export async function listNotebookInvitations(
+  notebookId: string,
+): Promise<NotebookInvitationDto[]> {
+  return request<NotebookInvitationDto[]>(`/access/notebooks/${notebookId}/invitations`);
+}
+
+export async function resendInvitation(
+  notebookId: string,
+  invitee: string,
+  locale: string,
+): Promise<void> {
+  await request<void>(`/access/notebooks/${notebookId}/invitations/${invitee}/message`, {
+    method: 'POST',
+    body: { locale },
+  });
+}
+
+export async function cancelInvitation(notebookId: string, invitee: string): Promise<void> {
+  await request<void>(`/access/notebooks/${notebookId}/invitations/${invitee}`, {
+    method: 'DELETE',
+  });
+}
+
+/** Whom the person invited, and what became of each (#741, RN-SUB-039). */
+export async function listOwnInvitations(): Promise<MemberInvitationDto[]> {
+  return request<MemberInvitationDto[]>('/access/invitations');
+}
+
+/** An address asks for no other invitation, by the token of its message (#741). */
+export async function refuseInvitations(token: string): Promise<void> {
+  await publicPost(INVITATION_REFUSALS_ROUTE, { token });
 }
 
 /**
