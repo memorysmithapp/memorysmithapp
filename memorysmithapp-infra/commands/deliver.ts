@@ -82,6 +82,7 @@ import {
   crossing,
   crossingLines,
   crossingRefusal,
+  leftOutLine,
   type CrossedStep,
 } from './lib/upgrades.js';
 import { hostsFromOutputs } from './lib/install.js';
@@ -371,10 +372,20 @@ const crossed = crossing({
   upgrades,
   from: served,
   to: version,
-  installation: installation !== null,
+  declaration: {
+    // memorysmith.app is of the open edition (#705); an installation, of the
+    // one its EDITION declares. --waf stands for WAF=true, as the other flags
+    // for their variables.
+    project: installation === null,
+    edition: installation === null || installed?.socialProviders ? 'open' : 'enterprise',
+    value: (name) =>
+      name === 'WAF' ? (values.waf ? 'true' : '') : (process.env[name]?.trim() ?? ''),
+  },
 });
 say(served ? `  over ${served}.` : '  as its first delivery.');
 list(`Due before the deploy of ${coreOf(version)}:`, crossed.before);
+const leftOut = leftOutLine(crossed.leftOut);
+if (leftOut) say(leftOut);
 const stop = crossingRefusal({
   crossing: crossed,
   from: served,
@@ -382,7 +393,9 @@ const stop = crossingRefusal({
   acknowledged: values.acknowledge ?? null,
 });
 if (stop) refuse(`\n${stop}`);
-if (crossed.before.length > 0) say(`  acknowledged as done for ${coreOf(version)}.`);
+if (crossed.before.some((step) => !step.met)) {
+  say(`  acknowledged as done for ${coreOf(version)}.`);
+}
 
 // What the installation has that its variables alone decide, and whether this
 // delivery takes it away without saying so: a provider, a relay, a catalog.
