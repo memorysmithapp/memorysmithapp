@@ -11,6 +11,8 @@ issues each entry cites.
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-22
+
 ### Added
 
 - **Sharing a notebook invites somebody who does not use MemorySmith yet.** On memorysmith.app, sharing with an e-mail that has no subscription now says so and asks whether to invite the person. They receive an e-mail, sign in with the Google or Microsoft account of that same address, get a subscription of 50 MB with nobody to approve it, and find your notebook waiting for them to accept it. The invitation holds for 7 days; the Share dialog sends it again or cancels it, and *Invitations*, in the menu of your picture, shows whom you invited and who came in, after the notebook is deleted too. Whoever came in by an invitation invites others. A person shares with at most 100 different e-mails a day, and whoever receives an invitation can ask to receive no other. An installation of an organization is unchanged (#741).
@@ -1506,7 +1508,8 @@ Search by meaning left the version, with the whole vector index: the explanation
 
 - The HMAC key signing the `state` of the CIMD proxy moved from a Lambda environment variable to Secrets Manager, read at runtime. As an environment variable the value sat in clear text.
 
-[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.27.0...v0.28.0
