@@ -7,9 +7,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { CognitoIdentityProviderClient } from '@aws-sdk/client-cognito-identity-provider';
 
 type Handler = (event: {
   triggerSource?: string;
+  userPoolId?: string;
+  userName?: string;
   request: {
     userAttributes: Record<string, string>;
     groupConfiguration?: { groupsToOverride?: string[] };
@@ -294,6 +297,49 @@ describe('a person the directory of the organization dropped, on a refresh (RN-A
     expect(asked.searchParams.get('$filter')).toBe(
       "userPrincipalName eq 'ana@example.com' or mail eq 'ana@example.com'",
     );
+  });
+
+  it('ends every session of the account before refusing, so the next try reads a revoked token (#739)', async () => {
+    linkedToOne();
+    directoryAnswering([{ accountEnabled: false }]);
+    const signOut = vi
+      .spyOn(CognitoIdentityProviderClient.prototype, 'send')
+      .mockImplementation(async () => ({}));
+    await expect(
+      handler({
+        triggerSource: 'TokenGeneration_RefreshTokens',
+        userPoolId: 'us-east-1_pool',
+        userName: 'acme_f3b1c2d4',
+        request: { userAttributes: federated },
+      }),
+    ).rejects.toThrow('disabled');
+    const command = signOut.mock.calls[0]?.[0] as unknown as {
+      constructor: { name: string };
+      input: unknown;
+    };
+    expect(command.constructor.name).toBe('AdminUserGlobalSignOutCommand');
+    expect(command.input).toEqual({ UserPoolId: 'us-east-1_pool', Username: 'acme_f3b1c2d4' });
+  });
+
+  it('refuses all the same when the sessions could not be ended, and ends none of a person still there', async () => {
+    linkedToOne();
+    directoryAnswering([]);
+    const signOut = vi
+      .spyOn(CognitoIdentityProviderClient.prototype, 'send')
+      .mockRejectedValue(new Error('AccessDenied'));
+    const event = {
+      triggerSource: 'TokenGeneration_RefreshTokens',
+      userPoolId: 'us-east-1_pool',
+      userName: 'acme_f3b1c2d4',
+      request: { userAttributes: federated },
+    };
+    await expect(handler(event)).rejects.toThrow('no longer holds');
+    expect(signOut).toHaveBeenCalledTimes(1);
+
+    signOut.mockClear();
+    directoryAnswering([{ accountEnabled: true }]);
+    await handler(event);
+    expect(signOut).not.toHaveBeenCalled();
   });
 
   it('refuses the refresh of a person the directory no longer holds', async () => {

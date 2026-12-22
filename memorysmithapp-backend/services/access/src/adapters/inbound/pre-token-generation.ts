@@ -33,11 +33,16 @@
  * its directory (`IDP_DIRECTORY`, only `entra` implemented) it asks that
  * directory, on every refresh of a federated account, whether the person is
  * still there and enabled, and refuses the token when the directory says they
- * are not (RN-ACC-047). A directory it cannot ask refuses nothing.
+ * are not (RN-ACC-047), ending every session of the account first (#739). A
+ * directory it cannot ask refuses nothing.
  */
 
 import { observe } from '@memorysmithapp/observability';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import {
+  AdminUserGlobalSignOutCommand,
+  CognitoIdentityProviderClient,
+} from '@aws-sdk/client-cognito-identity-provider';
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { DynamoDBDocumentClient, GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { bytesSupport, PICTURE_MIME_TYPES } from '@memorysmithapp/contracts';
@@ -62,6 +67,7 @@ import { GooglePicture, googlePictureUrl } from '../outbound/google/GooglePictur
 interface TriggerEvent {
   triggerSource?: string;
   userPoolId?: string;
+  userName?: string;
   request: {
     userAttributes: Record<string, string>;
     groupConfiguration?: { groupsToOverride?: string[] };
@@ -102,7 +108,7 @@ async function claimsOf(event: TriggerEvent): Promise<TriggerEvent> {
   if (name) identity['name'] = name;
 
   if (event.triggerSource === 'TokenGeneration_RefreshTokens') {
-    await refuseWhoLeftTheDirectory(event.request.userAttributes);
+    await refuseWhoLeftTheDirectory(event);
   }
 
   if (!userId || !tableName) return withClaims(event, identity);
@@ -284,18 +290,44 @@ export function declaredDirectory(): DirectoryStatus | null {
  * with the error, the interface signs the person out, and the connector's
  * client has to connect again, through a provider that refuses them.
  */
-async function refuseWhoLeftTheDirectory(attributes: Record<string, string>): Promise<void> {
+async function refuseWhoLeftTheDirectory(event: TriggerEvent): Promise<void> {
+  const attributes = event.request.userAttributes;
   if (!isFederated(attributes)) return;
   const directory = declaredDirectory();
   const email = Email.create(attributes['email'] ?? '');
   if (!directory || !email.ok) return;
   const standing = await directory.standingOf(email.value);
   if (refusesRefresh(standing)) {
+    await endEverySession(event);
     throw new Error(
       standing === 'gone'
         ? 'The directory of the organization no longer holds this person'
         : 'The directory of the organization has disabled this person',
     );
+  }
+}
+
+const cognito = new CognitoIdentityProviderClient({});
+
+/**
+ * Revokes every refresh token of the account before the refusal (#739). The
+ * token endpoint answers a trigger that failed with an error the interface
+ * cannot tell from a trigger that failed for a moment, which it tries again
+ * (#525), and so would the client of a connector; a revoked refresh token is
+ * answered `invalid_grant`, which ends the session at the next try, and the
+ * trigger is not called again. A failure leaves the refusal as it is.
+ */
+async function endEverySession(event: TriggerEvent): Promise<void> {
+  if (!event.userPoolId || !event.userName) return;
+  try {
+    await cognito.send(
+      new AdminUserGlobalSignOutCommand({
+        UserPoolId: event.userPoolId,
+        Username: event.userName,
+      }),
+    );
+  } catch {
+    // The refresh is refused all the same; the interface ends it later (#525).
   }
 }
 

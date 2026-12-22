@@ -604,6 +604,12 @@ describe("the organization's identity provider (#395)", () => {
       IDP_DIRECTORY: 'entra',
     });
     expect(tokenTrigger(directory.template)['DIRECTORY']).toBe('entra');
+    // Only an installation that asks the directory ends sessions from the trigger (#739).
+    const signOut = Match.objectLike({ Action: 'cognito-idp:AdminUserGlobalSignOut' });
+    directory.template.hasResourceProperties('AWS::IAM::Policy', {
+      PolicyDocument: { Statement: Match.arrayWith([signOut]) },
+    });
+    expect(JSON.stringify(entra.template.toJSON())).not.toContain('AdminUserGlobalSignOut');
     entra.template.hasResourceProperties('AWS::IAM::Policy', {
       PolicyDocument: {
         Statement: Match.arrayWith([

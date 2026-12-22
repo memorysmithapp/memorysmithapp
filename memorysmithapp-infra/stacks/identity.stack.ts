@@ -745,6 +745,19 @@ export class IdentityStack extends Stack {
       // so, since the organization grants the permission it takes (#707).
       if (declared.directory === 'entra') {
         preTokenGeneration.addEnvironment('DIRECTORY', 'entra');
+        // A person the directory dropped has every session of the account
+        // ended before the refusal, so the interface and a connector read a
+        // revoked token instead of a failure they try again (#739); a policy
+        // of its own, since the pool names the function.
+        const policy = new iam.Policy(this, 'PreTokenGenerationSignOut', {
+          statements: [
+            new iam.PolicyStatement({
+              actions: ['cognito-idp:AdminUserGlobalSignOut'],
+              resources: [this.userPool.userPoolArn],
+            }),
+          ],
+        });
+        if (preTokenGeneration.role) policy.attachToRole(preTokenGeneration.role);
       }
       Secret.fromSecretNameV2(
         this,
