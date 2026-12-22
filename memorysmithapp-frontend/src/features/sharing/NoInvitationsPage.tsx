@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { refuseInvitations } from '../../shared/api/source';
+import { refuseInvitations } from './refuse-invitations';
 import { BrandHeading } from '../../shared/components/BrandMark';
 import { Button } from '../../shared/components/Button';
 

@@ -540,7 +540,6 @@ export {
   cancelInvitation,
   listNotebookInvitations,
   listOwnInvitations,
-  refuseInvitations,
   resendInvitation,
   revokeShare,
   shareNotebook,

@@ -91,8 +91,7 @@ import type {
   NotebookSummary,
 } from '../types/api';
 import { splitFrontmatter } from './markdown';
-import { INVITATION_REFUSALS_ROUTE } from '@memorysmithapp/contracts';
-import { publicPost, publicRequest, request } from './http';
+import { publicRequest, request } from './http';
 import { ApiError } from './error-mapper';
 import { adoptSession } from '../auth/oauth';
 
@@ -1181,11 +1180,6 @@ export async function cancelInvitation(notebookId: string, invitee: string): Pro
 /** Whom the person invited, and what became of each (#741, RN-SUB-039). */
 export async function listOwnInvitations(): Promise<MemberInvitationDto[]> {
   return request<MemberInvitationDto[]>('/access/invitations');
-}
-
-/** An address asks for no other invitation, by the token of its message (#741). */
-export async function refuseInvitations(token: string): Promise<void> {
-  await publicPost(INVITATION_REFUSALS_ROUTE, { token });
 }
 
 /**
