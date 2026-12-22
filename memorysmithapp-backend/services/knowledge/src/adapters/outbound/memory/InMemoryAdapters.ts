@@ -275,6 +275,7 @@ function withSlotReadModel(
     noteCounts: new Map(
       notebook.folders.all().map((folder) => [folder.id.value, notebook.noteCountOf(folder.id)]),
     ),
+    archivedCounts: archivedCountsOf(db, sub, notebook.id),
     notebookNoteCount: notebook.noteCount,
     templatedFolderIds,
     hasGuidance: db.slots.has(guidanceKey(sub, notebook.id)),
@@ -285,6 +286,21 @@ function withSlotReadModel(
     style: notebook.style,
     tags: notebook.tags,
   });
+}
+
+/** How many notes of each folder are archived, which the relay counts in DynamoDB. */
+function archivedCountsOf(
+  db: InMemoryDatabase,
+  sub: SubscriptionContext,
+  notebook: NotebookId,
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const [key, { note }] of db.notes) {
+    if (!key.startsWith(`${notebookKey(sub, notebook)}#NOTE#`)) continue;
+    if (note.isDeleted || !note.isArchived) continue;
+    counts.set(note.folderId.value, (counts.get(note.folderId.value) ?? 0) + 1);
+  }
+  return counts;
 }
 
 export class InMemoryNotebookRepository implements NotebookRepository {

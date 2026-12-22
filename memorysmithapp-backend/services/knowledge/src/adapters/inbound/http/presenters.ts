@@ -79,6 +79,9 @@ export function noteToSummary(note: Note): NoteSummaryDto {
     bytes: note.bodyRef.bytes,
     updatedAt: note.updatedBy.at.toISOString(),
     updatedBy: note.updatedBy.toJSON(),
+    ...(note.archivedBy
+      ? { archived: { at: note.archivedBy.at.toISOString(), by: note.archivedBy.toJSON() } }
+      : {}),
     ...(note.staleContext.length > 0 ? { staleContext: [...note.staleContext] } : {}),
     ...(note.contextNotice
       ? {

@@ -79,6 +79,8 @@ export const WRITES: ReadonlySet<string> = new Set([
   'create_note',
   'update_note',
   'move_note',
+  'archive_note',
+  'unarchive_note',
   'delete_note',
   'keep_file',
   'begin_file_upload',

@@ -164,6 +164,35 @@ describe('OutboxRelay', () => {
     expect(reorder.dbCalls).toHaveLength(0);
   });
 
+  it('counts the archived notes of a folder beside its notes (#740)', async () => {
+    // RN-AGT-091: archiving moves the archived count alone, and a note that
+    // leaves its folder archived takes itself off both.
+    const updateOf = (calls: unknown[]) =>
+      (
+        calls[0] as { input: { TransactItems: Array<Record<string, Record<string, unknown>>> } }
+      ).input.TransactItems.map((item) => item['Update']).filter(
+        (update) =>
+          String((update?.['Key'] as Record<string, unknown>)?.['SK']) === `FSTAT#${FOLDER}`,
+      );
+    const payload = { notebookId: NOTEBOOK, noteId: NOTE, folderId: FOLDER };
+
+    for (const [type, more, notes, archived] of [
+      ['NoteArchived', { version: 2 }, 0, 1],
+      ['NoteUnarchived', { version: 3 }, 0, -1],
+      ['NoteDeleted', { slug: 'lei-14133', archived: true }, -1, -1],
+    ] as const) {
+      const { relay, dbCalls } = fakes();
+      await relay.process([{ ...outboxItem, type, payload: { ...payload, ...more } }]);
+      const [update] = updateOf(dbCalls);
+      expect(String(update?.['UpdateExpression']), type).toContain('archivedCount');
+      const values = Object.values(
+        update?.['ExpressionAttributeValues'] as Record<string, unknown>,
+      );
+      expect(values, type).toContain(archived);
+      if (notes !== 0) expect(values, type).toContain(notes);
+    }
+  });
+
   it('moves a note out of one folder counter and into another, within a notebook (#265)', async () => {
     const OTHER_FOLDER = '01JBQ2X0000000000000000008';
     const { relay, dbCalls } = fakes();

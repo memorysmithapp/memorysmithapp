@@ -100,7 +100,7 @@ describe('an archive written as a stream', () => {
 
     // The text is the one the whole document serialized to, byte for byte.
     expect(text).toBe(JSON.stringify(document, null, 2));
-    expect(document.documentVersion).toBe('1.10');
+    expect(document.documentVersion).toBe('1.11');
     // Every part the v0.30 export wrote of this notebook, and nothing else.
     const before = JSON.parse(readZip(readFileSync(FIXTURE))['notebook.json'] ?? '{}') as Record<
       string,

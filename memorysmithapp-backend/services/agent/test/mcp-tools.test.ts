@@ -365,6 +365,9 @@ describe('The tool catalog is the public contract', () => {
       'reorder_note',
       // A note changes folder keeping its history (#265).
       'move_note',
+      // Setting notes aside, and bringing them back (#740).
+      'archive_note',
+      'unarchive_note',
       'delete_note',
       'search_notes',
       'related_notes',
@@ -453,6 +456,8 @@ describe('The tool catalog is the public contract', () => {
       'update_note',
       'reorder_note',
       'move_note',
+      'archive_note',
+      'unarchive_note',
       'delete_note',
       'declare_model',
       'create_notebook_from_model',
@@ -3057,6 +3062,37 @@ describe('a write says where the page will not show what was typed (#291, RN-AGT
     };
     expect(body.notice).toBe(UNNAMED_NOTE_NOTICE);
     expect((body.notices ?? []).map((each) => each.code)).not.toContain('name-missing');
+  });
+
+  it('does not read an archived note in the sweep (#740)', async () => {
+    const read: string[] = [];
+    await gateways({
+      knowledge: {
+        recentNotes: async () => [
+          {
+            noteId: '01JBQ2X00000000000000000N2',
+            name: 'Aside',
+            updatedAt: '2026-03-22',
+            archived: true,
+          },
+          { noteId: '01JBQ2X00000000000000000N1', name: 'Fine', updatedAt: '2026-03-21' },
+        ],
+        readNote: async (_caller: unknown, _notebook: string, noteId: string) => {
+          read.push(noteId);
+          return {
+            noteId,
+            name: 'Fine',
+            content: '---\nname: Fine\n---\n',
+            revision: 'v1',
+            updatedAt: '2026-03-21T10:00:00.000Z',
+          };
+        },
+      },
+      discovery: {
+        checkNotebook: async () => ({ pending: [], orphans: [], unshownFiles: [] }),
+      },
+    }).call('check_notebook', { notebook: '01JBQ2X00000000000000000V1' }, caller);
+    expect(read).toEqual(['01JBQ2X00000000000000000N1']);
   });
 
   it('lists the notices of the notebook in the sweep, the most recent notes first, and no hints', async () => {

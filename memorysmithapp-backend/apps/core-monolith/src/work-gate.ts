@@ -137,6 +137,8 @@ export const CONNECTOR_ROUTES: readonly ConnectorRoute[] = [
     },
   }),
   write('POST', `${NB}/notes/:n/reorder`, ['reorder_note']),
+  write('POST', `${NB}/notes/:n/archive`, ['archive_note']),
+  write('POST', `${NB}/notes/:n/unarchive`, ['unarchive_note']),
   write('DELETE', `${NB}/notes/:n`, ['delete_note']),
 
   // ---- Knowledge: files, tables and dashboards

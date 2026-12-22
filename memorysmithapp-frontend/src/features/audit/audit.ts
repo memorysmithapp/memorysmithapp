@@ -21,7 +21,13 @@ import {
 /** The kinds of line a person picks, each the events of the trail it gathers. */
 export const KIND_GROUPS = {
   'notes-created': ['NoteCreated'],
-  'notes-changed': ['NoteUpdated', 'NoteReordered', 'NoteRestored'],
+  'notes-changed': [
+    'NoteUpdated',
+    'NoteReordered',
+    'NoteRestored',
+    'NoteArchived',
+    'NoteUnarchived',
+  ],
   'notes-moved': ['NoteMoved'],
   'notes-deleted': ['NoteDeleted', 'NotePurged'],
   notebooks: [

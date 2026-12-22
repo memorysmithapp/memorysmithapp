@@ -121,6 +121,9 @@ export const domainEventTypeSchema = z.enum([
   'NoteUpdated',
   'NoteReordered',
   'NoteMoved',
+  // Set aside and brought back (#740).
+  'NoteArchived',
+  'NoteUnarchived',
   'NoteDeleted',
   // Retired in 0.6.0 with restoring; kept so the trail stays parseable.
   'NoteRestored',
@@ -573,6 +576,13 @@ export const dashboardPayload = z.object({
   name: z.string().min(1),
 });
 
+/**
+ * Whether the note is archived (#740), on every event a projection reads the
+ * state of a note from: the bus promises no order, so each one says the whole
+ * of it. Absent when it is not.
+ */
+const archivedMark = z.literal(true).optional();
+
 export const noteCreatedPayload = z.object({
   notebookId: ulidSchema,
   noteId: ulidSchema,
@@ -591,6 +601,7 @@ export const noteUpdatedPayload = z.object({
   message: z.string().optional(),
   /** The edit session of the interface the save belongs to (RN-AUD-013). */
   session: ulidSchema.optional(),
+  archived: archivedMark,
   version: noteVersionSchema,
 });
 
@@ -610,6 +621,18 @@ export const noteMovedPayload = z.object({
   toNotebookId: ulidSchema,
   toFolderId: ulidSchema,
   position: positionSchema,
+  archived: archivedMark,
+  version: noteVersionSchema,
+});
+
+/**
+ * A note set aside, and one brought back (#740). They carry the reference of
+ * the content, as a move does, so a projection rebuilds the note from them.
+ */
+export const noteArchivedPayload = z.object({
+  notebookId: ulidSchema,
+  noteId: ulidSchema,
+  folderId: ulidSchema,
   version: noteVersionSchema,
 });
 
@@ -617,6 +640,7 @@ export const noteDeletedPayload = z.object({
   notebookId: ulidSchema,
   noteId: ulidSchema,
   folderId: ulidSchema,
+  archived: archivedMark,
   version: noteVersionSchema,
 });
 
@@ -711,6 +735,8 @@ export const eventPayloadSchemas = {
   NoteUpdated: noteUpdatedPayload,
   NoteReordered: noteReorderedPayload,
   NoteMoved: noteMovedPayload,
+  NoteArchived: noteArchivedPayload,
+  NoteUnarchived: noteArchivedPayload,
   NoteDeleted: noteDeletedPayload,
   NoteRestored: noteRestoredPayload,
   NoteLinksResolved: noteLinksResolvedPayload,

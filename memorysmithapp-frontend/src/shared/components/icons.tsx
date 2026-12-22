@@ -243,6 +243,15 @@ export function HistoryIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** A box with its lid on: what was set aside and is still kept (#740). */
+export function ArchiveIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base(props)}>
+      <path d="M3 4h18v4H3ZM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4" />
+    </svg>
+  );
+}
+
 /** A folder: the page of the folders and the folders of the navigation. */
 export function FolderIcon(props: SVGProps<SVGSVGElement>) {
   return (

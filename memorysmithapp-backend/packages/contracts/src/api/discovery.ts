@@ -20,6 +20,8 @@ export const noteRefSchema = z.object({
   name: z.string(),
   aliases: z.array(z.string()),
   folderId: ulidSchema,
+  /** Whether the note is archived (#740); absent when it is not. */
+  archived: z.boolean().optional(),
 });
 
 /**

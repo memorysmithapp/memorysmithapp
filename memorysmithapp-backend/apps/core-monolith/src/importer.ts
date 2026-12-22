@@ -25,7 +25,7 @@ import {
   PutTemplate,
   RestoreFolderNumber,
 } from '@memorysmithapp/svc-knowledge/application/folders';
-import { CreateNote } from '@memorysmithapp/svc-knowledge/application/notes';
+import { ArchiveNote, CreateNote } from '@memorysmithapp/svc-knowledge/application/notes';
 import { KeepAssembledFile, KeepFile } from '@memorysmithapp/svc-knowledge/application/files';
 import { CreateTable, InsertRows } from '@memorysmithapp/svc-knowledge/application/tables';
 import { CreateDashboard } from '@memorysmithapp/svc-knowledge/application/dashboards';
@@ -55,6 +55,7 @@ export async function notebookWriterFor(
       putTemplate: new PutTemplate(knowledge),
       restoreFolderNumber: new RestoreFolderNumber(knowledge),
       createNote: new CreateNote(knowledge),
+      archiveNote: new ArchiveNote(knowledge),
       keepFile: new KeepFile(knowledge),
       keepAssembledFile: new KeepAssembledFile(knowledge),
       createTable: new CreateTable(knowledge),

@@ -4,7 +4,8 @@
  * `list_notes` answered every note at once, and each with its size, its
  * instant and a whole authorship: a notebook of 811 notes answered 465 KB, and
  * the client refused to show it. A page carries the four fields an index
- * needs, in the defined order (PP9), and a cursor to continue.
+ * needs, in the defined order (PP9), a mark on an archived note, and a cursor to
+ * continue.
  *
  * The cursor is the ORDER KEY of the last note of the page, not an offset: a
  * note written or deleted between two pages moves every offset after it, and
@@ -99,7 +100,13 @@ export function pageOf(
 
   const page = ordered
     .slice(start, start + limit)
-    .map(({ noteId, name, folderId, position }) => ({ noteId, name, folderId, position }));
+    .map(({ noteId, name, folderId, position, archived }) => ({
+      noteId,
+      name,
+      folderId,
+      position,
+      ...(archived ? { archived } : {}),
+    }));
   const last = page[page.length - 1];
   const more = start + limit < ordered.length;
   return { notes: page, nextCursor: more && last ? encode(last) : null };

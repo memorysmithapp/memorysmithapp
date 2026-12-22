@@ -164,6 +164,7 @@ export class KnowledgeExportSource implements ExportSource {
         position: note.position.value,
         createdAt: note.createdBy.at.toISOString(),
         updatedAt: note.updatedBy.at.toISOString(),
+        ...(note.isArchived ? { archived: true as const } : {}),
         read: () => this.knowledge.content.read(note.bodyRef),
       })),
       /**

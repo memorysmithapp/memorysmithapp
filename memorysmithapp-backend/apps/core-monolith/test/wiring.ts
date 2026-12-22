@@ -164,7 +164,9 @@ import {
 } from '@memorysmithapp/svc-knowledge/application/folders';
 import {
   CreateNote,
+  ArchiveNote,
   DeleteNote,
+  UnarchiveNote,
   ListNotes,
   MoveNote,
   ReadNote,
@@ -293,6 +295,7 @@ import {
   ListUploads,
   ObserveUpload,
 } from '@memorysmithapp/svc-portability/application/uploads';
+import { archivedContentRefusal } from '../src/archived-content.js';
 import { KnowledgeFileKeeper } from '../src/file-keeper.js';
 import { ExportNotebook } from '@memorysmithapp/svc-portability/application';
 import { zipStream } from '@memorysmithapp/svc-portability/adapters/zip';
@@ -807,6 +810,8 @@ export function buildTestApp(
     updateNote: (request) => new UpdateNote(knowledgeRepos(request.subscription)),
     reorderNote: (request) => new ReorderNote(knowledgeRepos(request.subscription)),
     moveNote: (request) => new MoveNote(knowledgeRepos(request.subscription)),
+    archiveNote: (request) => new ArchiveNote(knowledgeRepos(request.subscription)),
+    unarchiveNote: (request) => new UnarchiveNote(knowledgeRepos(request.subscription)),
     deleteNote: (request) => new DeleteNote(knowledgeRepos(request.subscription)),
     keepFile: (request) => new KeepFile(knowledgeRepos(request.subscription)),
     listFiles: (request) => new ListFiles(knowledgeRepos(request.subscription)),
@@ -1386,6 +1391,7 @@ export function buildTestApp(
           putTemplate: new PutTemplate(knowledgeRepos(request.subscription)),
           restoreFolderNumber: new RestoreFolderNumber(knowledgeRepos(request.subscription)),
           createNote: new CreateNote(knowledgeRepos(request.subscription)),
+          archiveNote: new ArchiveNote(knowledgeRepos(request.subscription)),
           keepFile: new KeepFile(knowledgeRepos(request.subscription)),
           keepAssembledFile: new KeepAssembledFile(knowledgeRepos(request.subscription)),
           createTable: new CreateTable(knowledgeRepos(request.subscription)),
@@ -1491,6 +1497,8 @@ export function buildTestApp(
       if (!notebook || notebook.isDeleted || !note || note.isDeleted) return false;
       return notebook.folders.has(note.folderId);
     },
+    archivedNoteRefusal: (request, notebookId, noteId) =>
+      archivedContentRefusal(knowledgeRepos(request.subscription), notebookId, noteId),
     resolveContext: async (request: AccessRequest) => {
       const context = request.context;
       if (!context) {

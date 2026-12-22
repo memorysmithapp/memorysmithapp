@@ -255,6 +255,11 @@ export class ResolveLinkTarget {
   }
 }
 
+/** Which notes are archived, as Knowledge holds them now and not as last projected. */
+function archivedOf(notes: readonly NoteRef[]): ReadonlySet<string> {
+  return new Set(notes.filter((note) => note.archived).map((note) => note.noteId));
+}
+
 export class NotebookHealth {
   constructor(private readonly deps: QueryDependencies) {}
 
@@ -269,10 +274,16 @@ export class NotebookHealth {
     >
   > {
     const notes = await this.deps.catalog.listNotes(input.notebookId);
-    const pending = await this.deps.graph.pending(input.notebookId);
+    // An archived note was set aside (RN-DSC-079): it is no orphan to link, and
+    // the links it writes are no work left. A link TO it reaches it, as ever.
+    const setAside = archivedOf(notes);
+    const pending = (await this.deps.graph.pending(input.notebookId)).filter(
+      (link) => !setAside.has(link.fromNote.noteId),
+    );
+    const live = notes.filter((note) => !note.archived);
     return ok({
       pending: pending.map((link) => ({ ...link, ...namingADashboard(link.targetName) })),
-      orphans: await this.deps.graph.orphans(input.notebookId, notes),
+      orphans: await this.deps.graph.orphans(input.notebookId, live),
       unshownFiles: await this.deps.graph.unshownAttachments(input.notebookId),
     });
   }
@@ -328,6 +339,8 @@ export class SearchNotes {
     notebookId: string;
     query: string;
     k?: number | undefined;
+    /** Whether an agent asks, to whom no archived note is returned (RN-DSC-079). */
+    forAgent?: boolean | undefined;
   }): Promise<Result<ScoredNote[], DomainError>> {
     let tree;
     try {
@@ -339,11 +352,25 @@ export class SearchNotes {
 
     const started = Date.now();
     const meter: ScanMeter = { items: 0, bytes: 0, readUnits: 0 };
-    const notes = await this.deps.content.scanNotebook(input.notebookId, meter);
+    /**
+     * The index keeps the name folded, lowercased and without accents, which is
+     * what a query compares against and never what a reader is shown. The note
+     * of a hit travels as the catalog names it, as written, the way every other
+     * answer of this context names a note. The catalog also says which notes are
+     * archived at this instant: the projection is a moment behind, and in that
+     * moment an agent would be given what the person just set aside.
+     */
+    const [indexed, listed] = await Promise.all([
+      this.deps.content.scanNotebook(input.notebookId, meter),
+      this.deps.catalog.listNotes(input.notebookId),
+    ]);
+    const catalog = new Map(listed.map((ref) => [ref.noteId, ref]));
+    const setAside = archivedOf(listed);
+    const notes = input.forAgent ? indexed.filter((note) => !setAside.has(note.noteId)) : indexed;
     const measured = (hits: number) =>
       this.deps.searchLog?.record({
         notebookId: input.notebookId,
-        notesRead: notes.length,
+        notesRead: indexed.length,
         itemsRead: meter.items,
         bytesRead: meter.bytes,
         readUnits: meter.readUnits,
@@ -384,20 +411,16 @@ export class SearchNotes {
       .map((note) => ({ note, candidate: candidateOf(note) }))
       .filter(({ candidate }) => matches(tree, candidate))
       .map(({ note, candidate }) => ({ note, points: score(tree, candidate) }))
-      .sort((left, right) => right.points - left.points)
+      // For the person, an archived note comes after every other (RN-DSC-079).
+      .sort(
+        (left, right) =>
+          Number(setAside.has(left.note.noteId)) - Number(setAside.has(right.note.noteId)) ||
+          right.points - left.points,
+      )
       .slice(0, input.k ?? 10);
     measured(scored.length);
     if (scored.length === 0) return ok([]);
 
-    /**
-     * The index keeps the name folded, lowercased and without accents, which is
-     * what a query compares against and never what a reader is shown. The note
-     * of a hit travels as the catalog names it, as written, the way every other
-     * answer of this context names a note.
-     */
-    const catalog = new Map(
-      (await this.deps.catalog.listNotes(input.notebookId)).map((ref) => [ref.noteId, ref]),
-    );
     return ok(
       scored.map(({ note, points }) => {
         const named = catalog.get(note.noteId);
@@ -407,6 +430,7 @@ export class SearchNotes {
             name: named?.name ?? '',
             aliases: named?.aliases ?? note.aliases ?? [],
             folderId: named?.folderId ?? note.folderId,
+            ...(named?.archived ? { archived: true as const } : {}),
           },
           section: needle ? sectionOf(note, needle) : null,
           excerpt: needle

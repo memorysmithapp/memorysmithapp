@@ -1058,6 +1058,21 @@ history, and a link to it keeps working because a link finds a note by its
 name. The one thing the folder decides is the name: a folder that already holds
 a note of that name refuses the move, naming it.
 
+## Archiving what was set aside
+
+When the person chooses one of three plans, the two others go on being read as
+if they were current. \`archive_note\` sets them aside: the person still opens and
+finds them, marked as archived, and no agent is given their content any more.
+Archive what the person set aside, and say which notes you mean before you do
+unless they named them.
+
+An archived note you meet in \`list_notes\`, or at the end of a link, is a note
+the person decided you should not work from. Work without it: do not guess what
+it says, and do not take its name as evidence. Never call \`unarchive_note\` to
+get around a refusal. When the work seems to need the note, say so, and
+unarchive it when the person asks for it. Moving, reordering and deleting one
+work as for any note; writing in one is the person's.
+
 ## Seeing what you wrote
 
 You write Markdown and the person reads a page, and some forms are drawn in

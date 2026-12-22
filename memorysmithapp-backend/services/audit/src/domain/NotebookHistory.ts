@@ -99,6 +99,8 @@ export const HISTORY_CHANGE_TYPES: ReadonlySet<string> = new Set([
   'NoteUpdated',
   'NoteReordered',
   'NoteMoved',
+  'NoteArchived',
+  'NoteUnarchived',
   'NoteDeleted',
   'NoteRestored',
 ]);

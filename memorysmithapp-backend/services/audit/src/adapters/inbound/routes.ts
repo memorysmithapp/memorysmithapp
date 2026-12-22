@@ -50,6 +50,12 @@ export interface AuditRequest {
    * serve its history and its content for a minute.
    */
   readonly holdsNote: (notebookId: string, noteId: string) => Promise<boolean>;
+  /**
+   * Why the content of that note is not given to whoever asks, or null when it
+   * is: an agent reads no revision of an archived note, past ones included
+   * (RN-KNW-121). The rule is Knowledge's, and so is the refusal.
+   */
+  readonly contentRefusal?: (notebookId: string, noteId: string) => Promise<DomainError | null>;
   /** Whether the person asking reads that notebook, live (#446). */
   readonly canRead: (notebookId: string) => Promise<boolean>;
   /**
@@ -163,6 +169,8 @@ export function createAuditRoutes(useCases: AuditUseCases): Hono<{ Variables: Va
     const noteId = c.req.param('n') ?? '';
     const denied = await guardNote(request, c.req.param('v') ?? '', noteId);
     if (denied) return fail(c, denied);
+    const refused = await request.contentRefusal?.(c.req.param('v') ?? '', noteId);
+    if (refused) return fail(c, refused);
 
     const read = await useCases.readRevision(request).execute({
       noteId,
@@ -182,6 +190,8 @@ export function createAuditRoutes(useCases: AuditUseCases): Hono<{ Variables: Va
     const noteId = c.req.param('n') ?? '';
     const denied = await guardNote(request, c.req.param('v') ?? '', noteId);
     if (denied) return fail(c, denied);
+    const refused = await request.contentRefusal?.(c.req.param('v') ?? '', noteId);
+    if (refused) return fail(c, refused);
 
     const read = await useCases.readRevision(request).execute({
       noteId,

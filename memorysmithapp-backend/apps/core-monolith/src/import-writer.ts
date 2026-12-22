@@ -17,6 +17,7 @@ import {
   DomainError,
   err,
   FolderId,
+  NoteId,
   ok,
   NotebookId,
   type SubscriptionId,
@@ -35,7 +36,7 @@ import type {
   PutTemplate,
   RestoreFolderNumber,
 } from '@memorysmithapp/svc-knowledge/application/folders';
-import type { CreateNote } from '@memorysmithapp/svc-knowledge/application/notes';
+import type { ArchiveNote, CreateNote } from '@memorysmithapp/svc-knowledge/application/notes';
 import type { PutAgentProfile } from '@memorysmithapp/svc-knowledge/application/agent-profiles';
 import {
   MAX_ASSEMBLED_BYTES,
@@ -57,6 +58,7 @@ export interface KnowledgeWriteUseCases {
   readonly putTemplate: PutTemplate;
   readonly restoreFolderNumber: RestoreFolderNumber;
   readonly createNote: CreateNote;
+  readonly archiveNote: ArchiveNote;
   /** The files a `1.5` archive carries back, through the door an upload uses (#166). */
   readonly keepFile: KeepFile;
   /**
@@ -404,6 +406,24 @@ export class KnowledgeNotebookWriter implements NotebookWriter {
     // The identifier it minted, which is what re-keys the history the archive
     // carried onto the notebook this import wrote (RN-PRT-023).
     return created.ok ? ok({ noteId: created.value.id.value }) : created;
+  }
+
+  async archiveNote(input: {
+    notebookId: string;
+    noteId: string;
+    by: Authorship;
+  }): Promise<Result<void, DomainError>> {
+    const notebookId = NotebookId.create(input.notebookId);
+    if (!notebookId.ok) return notebookId;
+    const noteId = NoteId.create(input.noteId);
+    if (!noteId.ok) return noteId;
+    const archived = await this.useCases.archiveNote.execute({
+      ctx: this.ctx,
+      notebookId: notebookId.value,
+      noteId: noteId.value,
+      by: input.by,
+    });
+    return archived.ok ? ok() : archived;
   }
 
   /**

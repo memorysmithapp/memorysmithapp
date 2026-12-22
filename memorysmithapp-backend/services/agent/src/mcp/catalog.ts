@@ -95,6 +95,15 @@ const afterFolderArgument = {
     'the refusal lists the ones of this level.',
 };
 
+/** The notes one call archives or brings back (#740). */
+const archivedNotesArgument = {
+  type: 'array',
+  items: { type: 'string' },
+  minItems: 1,
+  maxItems: 50,
+  description: 'The identifiers of the notes, as list_notes prints them, at most 50 in one call.',
+} as const;
+
 const afterNoteArgument = {
   type: ['string', 'null'],
   description:
@@ -839,7 +848,8 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'Index of the notes of a notebook, or of a single folder, in the ORDER DEFINED by whoever ' +
       'authored the notebook. The order is content, not decoration: it says where to start. ' +
       'A folder that orders its notes by name lists them by name. ' +
-      'Each note comes as its identifier, name, folder and position, one page at a time: the ' +
+      'Each note comes as its identifier, name, folder and position, and `archived` when the ' +
+      'person set it aside, one page at a time: the ' +
       'answer is { notes, nextCursor }, and while nextCursor is not null pass it back as cursor ' +
       'to read the next page. Read a note with read_note, and find notes by their text with ' +
       'search_notes instead of reading the whole index.',
@@ -878,7 +888,8 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'name. The links are as recent as the link index, which follows a ' +
       'write within seconds. With asOf, returns ' +
       'the revision that was in force on that date, rebuilt from the audit trail, which is ' +
-      'what lets a past piece of work be redone against the base as it stood then.',
+      'what lets a past piece of work be redone against the base as it stood then. An archived ' +
+      'note is refused, its past revisions too: the person set it aside, so work without it.',
     inputSchema: object(
       {
         notebook: notebookArgument,
@@ -1648,6 +1659,41 @@ const DEFINITIONS: readonly ToolDefinition[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   },
   {
+    name: 'archive_note',
+    title: 'Archive notes',
+    description:
+      'Sets notes aside: the person still opens, reads and finds them, marked as archived, and ' +
+      'no agent is given their content any more. You keep seeing that they exist, by their ' +
+      'names, in list_notes and wherever another note links to them; read_note, preview_note ' +
+      'and update_note refuse them, search_notes does not return them, and system-notes has no ' +
+      'row for them. Use it when the person sets something aside — the hypotheses not chosen, a ' +
+      'plan replaced by another — so that it stops being read as current. Say which notes you ' +
+      'mean to archive before you do, unless the person named them. Nothing is lost: a note ' +
+      'keeps its content, name, place, links and history, and unarchive_note brings it back. ' +
+      'It is not a way to delete, and it hides nothing from a person. Answers each note ' +
+      'archived, and `refused` with the reason for any that was not.',
+    inputSchema: object({ notebook: notebookArgument, notes: archivedNotesArgument }, [
+      'notebook',
+      'notes',
+    ]),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: 'unarchive_note',
+    title: 'Bring archived notes back',
+    description:
+      'Brings archived notes back as they were, so they are read, searched and updated again. ' +
+      'Call it only when the person asks for those notes to come back: an archived note was ' +
+      'set aside by the person, and unarchiving one to get around a refusal of read_note or ' +
+      'update_note undoes what they decided. When the work seems to need one, say so and ask. ' +
+      'Answers each note brought back, and `refused` with the reason for any that was not.',
+    inputSchema: object({ notebook: notebookArgument, notes: archivedNotesArgument }, [
+      'notebook',
+      'notes',
+    ]),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  },
+  {
     name: 'delete_note',
     title: 'Delete a note',
     description:
@@ -1668,7 +1714,8 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'Searches the text of a notebook: the body of every note, its name, its folder and its ' +
       'headings. Matching is literal and by substring, accents and case ignored, so a term ' +
       'written once inside one note is found by typing part of it. It does NOT search by ' +
-      'meaning: a note that discusses a subject in other words will not come back. ' +
+      'meaning: a note that discusses a subject in other words will not come back. An archived ' +
+      'note is never returned. ' +
       'The query accepts: several terms (all must match), "an exact phrase", -exclusion, ' +
       'OR, parentheses, and the fields name:, folder:, content: and section:. ' +
       'Any other prefix is read as a frontmatter attribute of the notebook, so maturity:evergreen ' +
@@ -1692,7 +1739,7 @@ const DEFINITIONS: readonly ToolDefinition[] = [
     description:
       'Walks the link graph from a note and returns the tree of notes it depends on. In a ' +
       'regulated notebook this is the trail of grounding: which norms a finding rests on. Depth ' +
-      'is capped at 3 and the traversal at 200 nodes.',
+      'is capped at 3 and the traversal at 200 nodes. A note the person archived says so.',
     inputSchema: object(
       {
         notebook: notebookArgument,
@@ -1707,7 +1754,8 @@ const DEFINITIONS: readonly ToolDefinition[] = [
     name: 'backlinks',
     title: 'List what points at a note',
     description:
-      'Returns the notes that link to this one, which is how a notebook says what a note is used for.',
+      'Returns the notes that link to this one, which is how a notebook says what a note is used ' +
+      'for. One the person archived carries `archived`.',
     inputSchema: object(
       { notebook: notebookArgument, note: { type: 'string', description: 'Note identifier.' } },
       ['notebook', 'note'],
@@ -1735,7 +1783,7 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'template or structure — that had already changed when they were written: review each ' +
       'against the current one, and it leaves the list once rewritten declaring the current ' +
       'context. It is as recent as the link index, which follows a write within seconds, so ' +
-      'right after the last write, run it again.',
+      'right after the last write, run it again. An archived note is left out of all of it.',
     inputSchema: object({ notebook: notebookArgument }, ['notebook']),
     annotations: { readOnlyHint: true },
   },

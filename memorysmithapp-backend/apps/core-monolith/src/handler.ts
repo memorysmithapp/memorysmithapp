@@ -107,7 +107,9 @@ import {
 } from '@memorysmithapp/svc-knowledge/application/folders';
 import {
   CreateNote,
+  ArchiveNote,
   DeleteNote,
+  UnarchiveNote,
   ListNotes,
   MoveNote,
   ReadNote,
@@ -286,6 +288,7 @@ import {
   roleOf,
   type Infrastructure,
 } from './composition-root.js';
+import { archivedContentRefusal } from './archived-content.js';
 import { KnowledgeNoteCatalog } from './note-catalog.js';
 import {
   contextThrough,
@@ -626,6 +629,8 @@ const knowledgeUseCases: KnowledgeUseCases = {
   updateNote: (request) => new UpdateNote(buildKnowledge(infra, request.subscription)),
   reorderNote: (request) => new ReorderNote(buildKnowledge(infra, request.subscription)),
   moveNote: (request) => new MoveNote(buildKnowledge(infra, request.subscription)),
+  archiveNote: (request) => new ArchiveNote(buildKnowledge(infra, request.subscription)),
+  unarchiveNote: (request) => new UnarchiveNote(buildKnowledge(infra, request.subscription)),
   deleteNote: (request) => new DeleteNote(buildKnowledge(infra, request.subscription)),
   keepFile: (request) => new KeepFile(buildKnowledge(infra, request.subscription)),
   listFiles: (request) => new ListFiles(buildKnowledge(infra, request.subscription)),
@@ -727,6 +732,7 @@ function notebookWriterFor(request: KnowledgeRequest): NotebookWriter {
       putTemplate: new PutTemplate(knowledge),
       restoreFolderNumber: new RestoreFolderNumber(knowledge),
       createNote: new CreateNote(knowledge),
+      archiveNote: new ArchiveNote(knowledge),
       // An archive carries the files of the notebook, and they come back
       // through the door an upload uses (#166, RN-PRT-025).
       keepFile: new KeepFile(knowledge),
@@ -1224,6 +1230,8 @@ const app = createApp({
     if (!notebook || notebook.isDeleted || !note || note.isDeleted) return false;
     return notebook.folders.has(note.folderId);
   },
+  archivedNoteRefusal: (request, notebookId, noteId) =>
+    archivedContentRefusal(buildKnowledge(infra, request.subscription), notebookId, noteId),
 });
 
 /**

@@ -124,6 +124,9 @@ export const KNOWLEDGE_EVENT_TYPES = [
   'NoteUpdated',
   'NoteReordered',
   'NoteMoved',
+  // Set aside and brought back (#740): a state of the note, never a revision.
+  'NoteArchived',
+  'NoteUnarchived',
   'NoteDeleted',
   /**
    * RETIRED in 0.6.0 with restoring, which lost its object when deleting

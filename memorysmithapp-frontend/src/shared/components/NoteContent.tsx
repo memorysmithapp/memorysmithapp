@@ -47,6 +47,7 @@ import {
   getNote,
   getNotebookFiles,
   getNotebookStructure,
+  loadedNoteName,
   linkToFile,
   listDashboards,
   noteNamesIn,
@@ -59,6 +60,7 @@ import { isAttachmentName } from '../api/attachment';
 import { namesSystemNotesTable } from '@memorysmithapp/contracts';
 import { identifierOf, linkTargetAddress, noteAddress } from '../api/note-address';
 import { dashboardAddressIn } from '../api/dashboard-link';
+import { isArchivedRefusal } from '../api/error-mapper';
 import { queryKeys, type InterfaceQueryKey } from '../api/query-keys';
 import { intlLocale } from '../../i18n/intl-locale';
 import { readingStyles } from '../lib/reading-styles';
@@ -551,13 +553,25 @@ export function NoteContent({
   /** An embed expands ONE note, read through the cache the note page reads. */
   const loadNoteById = useCallback(
     async (noteId: string): Promise<EmbeddedNote> => {
-      const note = await client.fetchQuery({
-        queryKey: queryKeys.note(notebookId, noteId),
-        queryFn: () => getNote(notebookId, noteId),
-      });
-      return { markdown: note.raw, name: note.name, address: noteAddress(notebookId, noteId) };
+      const address = noteAddress(notebookId, noteId);
+      try {
+        const note = await client.fetchQuery({
+          queryKey: queryKeys.note(notebookId, noteId),
+          queryFn: () => getNote(notebookId, noteId),
+        });
+        return { markdown: note.raw, name: note.name, address };
+      } catch (error) {
+        // Drawn for an agent, an embed of an archived note says it is one, in
+        // the place of its content (RN-KNW-121). A person is never refused it.
+        if (!isArchivedRefusal(error)) throw error;
+        return {
+          markdown: `*${t('note.embedArchived')}*`,
+          name: loadedNoteName(notebookId, noteId),
+          address,
+        };
+      }
     },
-    [client, notebookId],
+    [client, notebookId, t],
   );
   const loadNote = useCallback(
     async (name: string): Promise<EmbeddedNote | null> => {

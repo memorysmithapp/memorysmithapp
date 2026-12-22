@@ -28,7 +28,7 @@ import type { ParameterDeclaration } from './NotebookModel.js';
  * through that schema, so what reaches the archive is what the specification
  * of the format describes and nothing else (RN-PRT-011).
  */
-export const NOTEBOOK_DOCUMENT_VERSION = '1.10';
+export const NOTEBOOK_DOCUMENT_VERSION = '1.11';
 
 /**
  * One version of a model, as a `1.4` document carried it (#397): its meta and
@@ -251,6 +251,8 @@ export interface NotebookDocument {
     readonly position: string;
     readonly createdAt: string;
     readonly updatedAt: string;
+    /** Set only on an archived note, and absent up to `1.10` (#740). */
+    readonly archived?: boolean | undefined;
     readonly body: string;
   }>;
   /** Absent unless the export was asked to carry it (RN-PRT-022). */
@@ -319,6 +321,8 @@ export interface ExportNoteMeta {
   readonly position: string;
   readonly createdAt: string;
   readonly updatedAt: string;
+  /** Set only on an archived note (#740). */
+  readonly archived?: true | undefined;
 }
 
 export interface ExportNote extends ExportNoteMeta {
@@ -557,6 +561,17 @@ export interface CarriedSubjects {
   readonly notes: ReadonlySet<string>;
 }
 
+/**
+ * The notebook as its model shows and copies it: an archived note was set
+ * aside in this notebook, and no notebook made from it starts with one
+ * (RN-PRT-102). A link to it is pending there, as any note not carried is.
+ */
+export function withoutArchived<
+  I extends NotebookToExport<ExportNoteMeta, DocumentTable, ExportHistory>,
+>(input: I): I {
+  return { ...input, notes: input.notes.filter((note) => !note.archived) };
+}
+
 /** What a document carries, read off the document itself and not the request. */
 export function subjectsOf(
   input: NotebookToExport<ExportNoteMeta, DocumentTable, ExportHistory>,
@@ -662,6 +677,7 @@ function documentNoteOf(note: ExportNoteMeta, body: string): NotebookDocument['n
     position: note.position,
     createdAt: note.createdAt,
     updatedAt: note.updatedAt,
+    ...(note.archived ? { archived: true } : {}),
     // Byte for byte. Nothing here reads it and nothing here rewrites it.
     body,
   };
@@ -869,6 +885,7 @@ function metaOf(note: ExportNoteMeta): ExportNoteMeta {
     position: note.position,
     createdAt: note.createdAt,
     updatedAt: note.updatedAt,
+    ...(note.archived ? { archived: true as const } : {}),
   };
 }
 

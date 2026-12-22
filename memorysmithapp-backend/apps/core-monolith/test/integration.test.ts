@@ -1061,7 +1061,7 @@ describe('Portability answers over the API', () => {
       folders: unknown[];
       notebook: { guidance: string | null };
     };
-    expect(document.documentVersion).toBe('1.10');
+    expect(document.documentVersion).toBe('1.11');
     expect(document.history).toBeUndefined();
     expect(document.notes).toEqual([]);
     expect(document.folders).toEqual([]);
@@ -1479,7 +1479,7 @@ describe('Portability answers over the API', () => {
       documentVersion: string;
       notebook: { agentProfiles?: Array<{ name: string; content: string }> };
     };
-    expect(document.documentVersion).toBe('1.10');
+    expect(document.documentVersion).toBe('1.11');
     expect(document.notebook.agentProfiles).toEqual([
       { name: 'Smith', description: 'Um auditor', content: smith },
     ]);

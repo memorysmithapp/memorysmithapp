@@ -45,7 +45,7 @@ import { parameterDeclarationSchema } from './models.js';
  * its bodies are written in: that notation follows the version of the product
  * that wrote it (RN-PRT-011).
  */
-export const NOTEBOOK_DOCUMENT_VERSION = '1.10';
+export const NOTEBOOK_DOCUMENT_VERSION = '1.11';
 
 /**
  * The versions this build can read. `1.1` added the history an export may
@@ -62,7 +62,8 @@ export const NOTEBOOK_DOCUMENT_VERSION = '1.10';
  * their properties as an object (#530): the `cover`, `end` or `none` of a
  * `1.7` document is read as the place it became. `1.9` added the notebook's
  * agent profiles (#586): an older document declares none. `1.10` added the
- * notebook's own tags (#601): an older document carries none.
+ * notebook's own tags (#601): an older document carries none. `1.11` says
+ * which notes are archived (#740): an older document has none that is.
  */
 export const READABLE_DOCUMENT_VERSIONS = [
   '1.0',
@@ -76,6 +77,7 @@ export const READABLE_DOCUMENT_VERSIONS = [
   '1.8',
   '1.9',
   '1.10',
+  '1.11',
 ] as const;
 
 export const documentFolderSchema = z.object({
@@ -107,6 +109,8 @@ export const documentNoteSchema = z.object({
   position: positionSchema,
   createdAt: instantSchema,
   updatedAt: instantSchema,
+  /** Whether the note is archived (#740); absent when it is not. */
+  archived: z.boolean().optional(),
   /**
    * The body, byte for byte, frontmatter included. There is no name beside
    * it: the name is read from these bytes (RN-PRT-010).

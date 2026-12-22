@@ -970,6 +970,54 @@ test.describe('the tools', () => {
     expect(refused.text).toContain('CONFLICT');
   });
 
+  test('[tool:archive_note] [tool:unarchive_note] sets two notes aside, is given nothing of them, and brings one back (#740)', async ({
+    agent,
+    notebook,
+  }) => {
+    const where = { notebook: notebook.notebookId };
+    const plans: string[] = [];
+    for (const name of ['Plan B', 'Plan C']) {
+      const created = parsed<{ noteId: string }>(
+        await callTool(agent, 'create_note', {
+          ...where,
+          folder: notebook.folderId,
+          content: `---\nname: ${name}\n---\n\nSetasidehypothesis.\n`,
+        }),
+      );
+      plans.push(created.noteId);
+    }
+    const [first = '', second = ''] = plans;
+    const archived = parsed<{ archived: Array<{ noteId: string }>; refused?: unknown }>(
+      await callTool(agent, 'archive_note', { ...where, notes: plans }),
+    );
+    expect(archived.archived.map((note) => note.noteId)).toEqual(plans);
+    expect(archived.refused).toBeUndefined();
+
+    // Named and marked, and nothing of what it says (RN-KNW-121).
+    const listed = parsed<{ notes: Array<{ noteId: string; archived?: boolean }> }>(
+      await callTool(agent, 'list_notes', { ...where, folder: notebook.folderId }),
+    );
+    expect(
+      listed.notes
+        .filter((note) => note.archived)
+        .map((note) => note.noteId)
+        .sort(),
+    ).toEqual([...plans].sort());
+    const refused = await callTool(agent, 'read_note', { ...where, note: first });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('archived');
+    expect(refused.text).not.toContain('Setasidehypothesis');
+    const found = await callTool(agent, 'search_notes', { ...where, query: 'Setasidehypothesis' });
+    for (const plan of plans) expect(found.text).not.toContain(plan);
+
+    await callTool(agent, 'unarchive_note', { ...where, notes: [first] });
+    expect((await callTool(agent, 'read_note', { ...where, note: first })).text).toContain(
+      'Setasidehypothesis',
+    );
+    expect((await callTool(agent, 'read_note', { ...where, note: second })).isError).toBe(true);
+    for (const plan of plans) await callTool(agent, 'delete_note', { ...where, note: plan });
+  });
+
   test('[tool:create_note] [tool:list_notes] [tool:read_note] [tool:update_note] [tool:delete_note] writes a note, edits it on the revision it read, and deletes it', async ({
     agent,
     notebook,

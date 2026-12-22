@@ -35,6 +35,7 @@ import {
   buildStreamedDocument,
   carried,
   materialized,
+  withoutArchived,
   subjectsOf,
   type CarriedSubjects,
   type DocumentModel,
@@ -211,8 +212,10 @@ export class ExportNotebook {
      */
     modelCopyAt?: string | undefined;
   }): Promise<Result<StoredArchive, DomainError>> {
-    const source = await this.source.load(input.notebookId, input.report);
-    if (!source) return err(DomainError.notFound('Notebook not found'));
+    const loadedSource = await this.source.load(input.notebookId, input.report);
+    if (!loadedSource) return err(DomainError.notFound('Notebook not found'));
+    // A copy of a model starts with none of its archived notes (RN-PRT-102).
+    const source = input.modelCopyAt ? withoutArchived(loadedSource) : loadedSource;
 
     const selected = carried(source, input.selection ?? null);
     // The tables are chosen apart from the rest, and a choice made either way

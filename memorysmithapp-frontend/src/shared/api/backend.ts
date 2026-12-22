@@ -450,6 +450,7 @@ function nest(folders: FolderDto[], notes: NoteSummaryDto[]): FolderNode[] {
           name: note.name,
           folderId: note.folderId,
           ...(note.staleContext ? { staleContext: note.staleContext } : {}),
+          ...(note.archived ? { archivedAt: note.archived.at } : {}),
           updatedAt: note.updatedAt,
           updatedBy: {
             userId: note.updatedBy.userId,
@@ -694,6 +695,7 @@ export async function getNote(notebookId: string, noteId: string): Promise<NoteD
     // The version, which is what a write echoes back (RN-AGT-005).
     revision: note.revision.versionId,
     updatedAt: note.updatedAt,
+    ...(note.archived ? { archivedAt: note.archived.at } : {}),
   };
 }
 
@@ -1053,6 +1055,18 @@ export async function updateNote(
     body: input,
     ...options,
   });
+}
+
+/** Archives a note, or brings an archived one back: its content is not touched (RN-KNW-120). */
+export async function setNoteArchived(
+  notebookId: string,
+  noteId: string,
+  archived: boolean,
+): Promise<NoteSummaryDto> {
+  return request<NoteSummaryDto>(
+    `/knowledge/notebooks/${notebookId}/notes/${noteId}/${archived ? 'archive' : 'unarchive'}`,
+    { method: 'POST' },
+  );
 }
 
 // ---- Discovery and audit ----------------------------------------------------

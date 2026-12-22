@@ -263,6 +263,18 @@ export function wikilinkUrl(notebookId: string, target: string): string | null {
   return linkTargetAddress(notebookId, target);
 }
 
+/** The name of a note of a notebook the page already loaded, or null when it is not known. */
+export function loadedNoteName(notebookId: string, noteId: string): string | null {
+  const find = (folders: NotebookStructure['folders']): string | null => {
+    for (const folder of folders) {
+      const name = folder.notes.find((note) => note.id === noteId)?.name ?? find(folder.children);
+      if (name) return name;
+    }
+    return null;
+  };
+  return find(loaded.get(notebookId)?.folders ?? []);
+}
+
 /**
  * The names of the folders from the root down to the one that holds a note, in
  * the structure the page already loaded. It is what tells two notes of one
@@ -550,7 +562,13 @@ export { getNotebookWorkSessions } from './backend';
 
 // What Discovery says of a notebook as a whole: its orphans and pending links
 // for its overview (#417), and what each note declares for a folder (#416).
-export { getFacetsById, getNoteFacets, getNotebookGraph, getNotebookHealth } from './backend';
+export {
+  getFacetsById,
+  getNoteFacets,
+  getNotebookGraph,
+  getNotebookHealth,
+  setNoteArchived,
+} from './backend';
 
 // The community catalog (#360): what anybody reads, and what a person signed
 // in does with it.

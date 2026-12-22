@@ -57,11 +57,13 @@ import type {
 } from '../../../application/folders.js';
 import type {
   CreateNote,
+  ArchiveNote,
   DeleteNote,
   ListNotes,
   MoveNote,
   ReadNote,
   ReorderNote,
+  UnarchiveNote,
   UpdateNote,
 } from '../../../application/notes.js';
 import type { DeleteFile, KeepFile, LinkToFile, ListFiles } from '../../../application/files.js';
@@ -137,6 +139,8 @@ export interface KnowledgeUseCases
   readonly updateNote: (request: KnowledgeRequest) => UpdateNote;
   readonly reorderNote: (request: KnowledgeRequest) => ReorderNote;
   readonly moveNote: (request: KnowledgeRequest) => MoveNote;
+  readonly archiveNote: (request: KnowledgeRequest) => ArchiveNote;
+  readonly unarchiveNote: (request: KnowledgeRequest) => UnarchiveNote;
   readonly deleteNote: (request: KnowledgeRequest) => DeleteNote;
   readonly keepFile: (request: KnowledgeRequest) => KeepFile;
   readonly listFiles: (request: KnowledgeRequest) => ListFiles;
@@ -774,9 +778,13 @@ export function createKnowledgeRoutes(useCases: KnowledgeUseCases): Hono<{ Varia
     const noteId = NoteId.create(c.req.param('n') ?? '');
     if (!noteId.ok) return fail(c, noteId.error);
 
-    const read = await useCases
-      .readNote(request)
-      .execute({ ctx: request.ctx, notebookId: notebookId.value, noteId: noteId.value });
+    const read = await useCases.readNote(request).execute({
+      ctx: request.ctx,
+      notebookId: notebookId.value,
+      noteId: noteId.value,
+      // A connector whose token names nobody reads too, and it is an agent.
+      forAgent: !request.authorship.ok || request.authorship.value.agent !== null,
+    });
     return present(c, read, ({ note, content, folderTrail }) => ({
       ...noteToDto(note, content),
       folderTrail,
@@ -899,6 +907,32 @@ export function createKnowledgeRoutes(useCases: KnowledgeUseCases): Hono<{ Varia
     });
     return present(c, moved, (note) => noteToSummary(note));
   });
+
+  /**
+   * Setting a note aside, and bringing it back (#740, RN-KNW-120). Both answer
+   * the note as the write left it, and both may be repeated.
+   */
+  const changeArchiving =
+    (useCaseOf: (request: KnowledgeRequest) => ArchiveNote | UnarchiveNote) =>
+    async (c: Context<{ Variables: Variables }>) => {
+      const request = c.get('knowledge');
+      const author = request.authorship;
+      if (!author.ok) return fail(c, author.error);
+      const notebookId = parseNotebookId(c.req.param('v'));
+      if (!notebookId.ok) return fail(c, notebookId.error);
+      const noteId = NoteId.create(c.req.param('n') ?? '');
+      if (!noteId.ok) return fail(c, noteId.error);
+
+      const changed = await useCaseOf(request).execute({
+        ctx: request.ctx,
+        notebookId: notebookId.value,
+        noteId: noteId.value,
+        by: author.value,
+      });
+      return present(c, changed, (note) => noteToSummary(note));
+    };
+  app.post('/notebooks/:v/notes/:n/archive', changeArchiving(useCases.archiveNote));
+  app.post('/notebooks/:v/notes/:n/unarchive', changeArchiving(useCases.unarchiveNote));
 
   app.delete('/notebooks/:v/notes/:n', async (c) => {
     const request = c.get('knowledge');

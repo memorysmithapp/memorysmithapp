@@ -49,6 +49,7 @@ import {
   UnlinkedIcon,
 } from '../../shared/components/icons';
 import { SkeletonBar } from '../../shared/components/Skeleton';
+import { ArchivedMark } from '../../shared/components/ArchivedMark';
 import { lastNoteOf } from '../../shared/store/last-note';
 import type { FolderNode, NoteSummary } from '../../shared/types/api';
 import { formatDay } from '../dashboard/NotebookCard';
@@ -354,7 +355,10 @@ export function NotebookOverview() {
                   keyOf={({ note }) => note.id}
                   render={({ note, folder }) => (
                     <Link to={noteAddress(notebookId, note.id)} className="overview-row">
-                      <span className="overview-row-name">{note.name ?? t('note.unnamed')}</span>
+                      <span className={`overview-row-name${note.archivedAt ? ' is-archived' : ''}`}>
+                        {note.archivedAt ? <ArchivedMark /> : null}
+                        {note.name ?? t('note.unnamed')}
+                      </span>
                       <span className="overview-row-meta">
                         {folder} · {formatDay(note.updatedAt, locale)} ·{' '}
                         <span className={byAgent(note.updatedBy) ? 'is-agent' : undefined}>

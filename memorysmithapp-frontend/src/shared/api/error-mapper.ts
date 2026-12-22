@@ -35,6 +35,12 @@ export class ApiError extends Error {
   }
 }
 
+/** The content of an archived note, which an agent is not given (RN-KNW-121). */
+export function isArchivedRefusal(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  return (error.details as { code?: unknown } | null | undefined)?.code === 'ARCHIVED';
+}
+
 /** Why a `403` refused: the one refusal that is allowed to say why. */
 function reasonOf(error: ApiError): string | null {
   const details = error.details as { reason?: unknown } | null | undefined;

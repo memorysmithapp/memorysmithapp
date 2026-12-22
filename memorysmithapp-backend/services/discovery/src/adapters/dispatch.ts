@@ -92,6 +92,21 @@ export async function dispatch(projectors: Projectors, envelope: EventEnvelope):
         folderId: String(payload['folderId']),
         contentRef,
         version,
+        archived: (envelope.payload as Record<string, unknown>)['archived'] === true,
+      });
+      break;
+
+    // Its words did not change, and what the graph says of it did (#740).
+    case 'NoteArchived':
+    case 'NoteUnarchived':
+      await projectors.note.project({
+        kind: 'written',
+        notebookId: String(payload['notebookId']),
+        noteId: String(payload['noteId']),
+        folderId: String(payload['folderId']),
+        contentRef,
+        version,
+        archived: envelope.type === 'NoteArchived',
       });
       break;
 
@@ -106,6 +121,7 @@ export async function dispatch(projectors: Projectors, envelope: EventEnvelope):
         folderId: String(payload['toFolderId']),
         contentRef,
         version,
+        archived: (envelope.payload as Record<string, unknown>)['archived'] === true,
       });
       break;
 

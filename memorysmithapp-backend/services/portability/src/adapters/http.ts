@@ -118,6 +118,12 @@ export interface PortabilityRequest {
   readonly subscription: SubscriptionContext;
   readonly canRead: (notebookId: string) => Promise<boolean>;
   /**
+   * Why that note is not drawn for whoever asks, or null when it is: an agent
+   * is given no image of an archived note (RN-KNW-121).
+   */
+  readonly contentRefusal?:
+    ((notebookId: string, noteId: string) => Promise<DomainError | null>) | undefined;
+  /**
    * Who is importing, or why this session may not write. Every write of an
    * import carries it (INV-07), and a connector whose token was never bound is
    * refused before the first one (RN-AGT-001).
@@ -530,6 +536,8 @@ export function createPortabilityRoutes(
         DomainError.validation('That is not a print this page makes', body.error.issues),
       );
     }
+    const refused = await request.contentRefusal?.(notebookId, c.req.param('n') ?? '');
+    if (refused) return fail(c, refused);
     const started = await useCases.startPrint(request).execute({
       notebookId,
       noteId: c.req.param('n') ?? '',
@@ -565,6 +573,10 @@ export function createPortabilityRoutes(
         DomainError.validation('That is not a preview this page draws', body.error.issues),
       );
     }
+    const refused = body.data.noteId
+      ? await request.contentRefusal?.(notebookId, body.data.noteId)
+      : null;
+    if (refused) return fail(c, refused);
     const started = await useCases.startPreview(request).execute({
       notebookId,
       noteId: body.data.noteId,

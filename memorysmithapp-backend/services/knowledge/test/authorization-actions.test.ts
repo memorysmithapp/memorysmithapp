@@ -22,6 +22,8 @@ const EXPECTED: Record<string, readonly string[]> = {
   UpdateNote: ['write-content'],
   ReorderNote: ['write-content'],
   MoveNote: ['write-content', 'write-content'],
+  // ArchiveNote and UnarchiveNote are this one, each naming its change (#740).
+  ChangeArchiving: ['write-content'],
   DeleteNote: ['write-content'],
   NextNumber: ['write-content'],
   KeepFile: ['write-content'],
@@ -49,7 +51,7 @@ function actionsByUseCase(): Record<string, string[]> {
   const found: Record<string, string[]> = {};
   for (const file of ['notebooks.ts', 'folders.ts', 'notes.ts', 'files.ts']) {
     const source = readFileSync(join(APPLICATION, file), 'utf8');
-    for (const part of source.split(/^export class /m).slice(1)) {
+    for (const part of source.split(/^(?:export|abstract) class /m).slice(1)) {
       const name = part.slice(0, part.search(/[\s<{]/));
       const actions = [...part.matchAll(/loadAuthorized\([^)]*'([a-z-]+)'\)/g)].map((m) => m[1]!);
       if (actions.length) found[name] = actions;

@@ -81,6 +81,7 @@ import {
   type FileLinkRef,
   type NotebookFileRef,
   type NotebookListing,
+  type NoteListing,
   type RelatedNode,
   type ShareAccessName,
 } from './gateway.js';
@@ -178,6 +179,25 @@ function canonicalIdentifiers(
     canonical[name] = parsed.data;
   }
   return canonical;
+}
+
+/** The most notes one call archives or brings back. */
+export const ARCHIVE_NOTES_LIMIT = 50;
+
+/** The notes archive_note and unarchive_note name, each an identifier, each once. */
+function notesArgument(args: Record<string, unknown>, tool: string): string[] {
+  const given = [...new Set(requireArray(args, 'notes', tool))];
+  if (given.length > ARCHIVE_NOTES_LIMIT) {
+    throw new GatewayError(
+      'VALIDATION',
+      `${tool} takes at most ${ARCHIVE_NOTES_LIMIT} notes in one call. Nothing was changed.`,
+    );
+  }
+  const notes = given.map((each) => String(canonicalIdentifiers({ note: each }, tool)['note']));
+  if (given.some((each) => typeof each !== 'string' || each.length === 0)) {
+    throw new GatewayError('VALIDATION', `${tool} takes notes as a list of note identifiers.`);
+  }
+  return [...new Set(notes)];
 }
 
 /** An intent of a Work session, from the arguments of begin_work and add_intent. */
@@ -670,7 +690,10 @@ export function historyAnswer(entries: readonly HistoryEntry[]): unknown[] {
 function renderRelated(node: RelatedNode, indent = 0): string {
   // Two notes of one name live in two folders, and the folder is what tells
   // the two lines apart.
-  const line = `${'  '.repeat(indent)}- ${node.name} (${node.noteId}, folder ${node.folderId})`;
+  const archived = node.archived ? ', archived' : '';
+  const line =
+    `${'  '.repeat(indent)}- ${node.name} ` +
+    `(${node.noteId}, folder ${node.folderId}${archived})`;
   return [line, ...node.children.map((child) => renderRelated(child, indent + 1))].join('\n');
 }
 
@@ -1282,7 +1305,10 @@ export class McpToolAdapter {
     stale: Array<{ note: { noteId: string; name: string | null }; changed: readonly string[] }>;
   }> {
     const started = Date.now();
-    const recent = await this.gateways.knowledge.recentNotes(caller, notebookId);
+    // An archived note is not read, and nothing about it is left to do (#740).
+    const recent = (await this.gateways.knowledge.recentNotes(caller, notebookId)).filter(
+      (each) => !each.archived,
+    );
     // Every note whose live revision was written against a context that had
     // already changed, from the same listing (RN-KNW-062).
     const stale = recent
@@ -1731,6 +1757,38 @@ export class McpToolAdapter {
           folder,
         );
         return json({ folder, number });
+      }
+
+      /**
+       * A state of each note and never of its content (#740). One note after
+       * another, and each says how it went: a refusal about one leaves the
+       * others done, and the agent is told which is which.
+       */
+      case 'archive_note':
+      case 'unarchive_note': {
+        const archived = name === 'archive_note';
+        const notebookId = requireString(args, 'notebook', name);
+        const done: NoteListing[] = [];
+        const refused: Array<{ noteId: string; error: string }> = [];
+        for (const noteId of notesArgument(args, name)) {
+          try {
+            done.push(await knowledge.setArchived(caller, { notebookId, noteId, archived }));
+          } catch (error) {
+            if (!(error instanceof GatewayError)) throw error;
+            refused.push({ noteId, error: `${error.code}: ${error.message}` });
+          }
+        }
+        const answer = json({
+          [archived ? 'archived' : 'unarchived']: done.map(
+            ({ noteId, name: called, folderId }) => ({
+              noteId,
+              name: called,
+              folderId,
+            }),
+          ),
+          ...(refused.length > 0 ? { refused } : {}),
+        });
+        return done.length === 0 ? { ...answer, isError: true } : answer;
       }
 
       case 'delete_note': {

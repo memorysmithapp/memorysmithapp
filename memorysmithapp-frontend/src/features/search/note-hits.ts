@@ -14,6 +14,7 @@ export interface FlatNote {
   address: string;
   name: string | null;
   folderPath: string;
+  archived: boolean;
 }
 
 export function flatten(
@@ -29,6 +30,7 @@ export function flatten(
         address: noteAddress(notebookId, note.id),
         name: note.name,
         folderPath: path.join(' / '),
+        archived: note.archivedAt !== undefined,
       })),
       ...flatten(notebookId, folder.children, path),
     ];

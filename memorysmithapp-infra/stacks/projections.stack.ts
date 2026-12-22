@@ -110,6 +110,8 @@ export class ProjectionsStack extends Stack {
           'NoteCreated',
           'NoteUpdated',
           'NoteMoved',
+          'NoteArchived',
+          'NoteUnarchived',
           'NoteDeleted',
           // The purge, which says the same thing the deletion said and is the
           // one that arrives after everything else (RN-DSC-013).

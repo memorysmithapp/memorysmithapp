@@ -264,6 +264,14 @@
     "nameTaken": "You already have a notebook named “{{name}}”. Nothing was changed."
   },
   "note": {
+    "archived": "Archived",
+    "archivedOn": "Archived on {{day}}",
+    "archive": "Archive",
+    "unarchive": "Unarchive",
+    "archiveHint": "Set this note aside: you still read and find it, and assistants are not given its content",
+    "unarchiveHint": "Bring this note back, so assistants read it again",
+    "archiveFailed": "The change was not made. Try again.",
+    "embedArchived": "This note is archived, and its content is not given to an assistant.",
     "propertyTrue": "Yes",
     "propertyFalse": "No",
     "properties": "Properties",
@@ -1313,6 +1321,8 @@
       "NoteUpdated": "Written",
       "NoteMoved": "Moved",
       "NoteReordered": "Reordered",
+      "NoteArchived": "Archived",
+      "NoteUnarchived": "Unarchived",
       "NoteDeleted": "Deleted",
       "EditSession": "Edited"
     },
@@ -1731,7 +1741,9 @@
       "NoteReordered": "Note reordered",
       "NoteMoved": "Note moved",
       "NoteDeleted": "Note deleted",
-      "NoteRestored": "Note restored"
+      "NoteRestored": "Note restored",
+      "NoteArchived": "Note archived",
+      "NoteUnarchived": "Note unarchived"
     },
     "folderNotes_one": "{{count}} note",
     "folderNotes_other": "{{count}} notes",

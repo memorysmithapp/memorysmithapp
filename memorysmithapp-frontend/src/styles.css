@@ -19,6 +19,8 @@
     --border: #dce0da;
     --text: #0e1526;
     --text-soft: #545d73;
+    /* The name of an archived note (#740), a step under the soft text. */
+    --text-archived: color-mix(in srgb, var(--text-soft) 72%, var(--surface));
     --accent: #0f56d7;
     --accent-soft: #e7edfb;
     --accent-hover: #0c46ae;
@@ -2257,6 +2259,46 @@
 .note-row:hover {
   background: var(--hover);
   text-decoration: none;
+}
+/* An archived note in a list (#740): its name muted, whole again under the
+   pointer or while it is open, and the outline of a box before it. */
+.is-archived {
+  color: var(--text-archived);
+}
+a.is-archived:hover,
+a.is-archived:focus-visible,
+a:hover > .is-archived,
+.tree-note.is-archived.active {
+  color: var(--text);
+}
+.archived-mark {
+  display: inline-flex;
+  margin-inline-end: 5px;
+  vertical-align: -2px;
+}
+.archived-mark svg {
+  flex: none;
+}
+/* A row that lays its parts out keeps its own gap between them. */
+.note-row > .archived-mark {
+  margin-inline-end: 0;
+}
+/* Beside the title of the note itself, the word with it. */
+.note-archived {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-inline-start: 0.6rem;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  font-family: var(--display);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-soft);
+  white-space: nowrap;
+  vertical-align: middle;
 }
 /* A note written against a context that had changed (#350), marked at the end
    of its row. */

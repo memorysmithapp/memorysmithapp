@@ -52,6 +52,8 @@ describe('the filters of the Audit page', () => {
       'NoteUpdated',
       'NoteReordered',
       'NoteRestored',
+      'NoteArchived',
+      'NoteUnarchived',
       'AgentRead',
     ]);
   });

@@ -102,6 +102,7 @@ export const READABLE_DOCUMENT_VERSIONS: readonly string[] = [
   '1.8',
   '1.9',
   '1.10',
+  '1.11',
 ];
 
 /**
@@ -321,6 +322,12 @@ export interface NotebookWriter {
     content: string;
     by: Authorship;
   }): Promise<Result<{ noteId: string }, DomainError>>;
+  /** Archives a note this import wrote, which the document says was (#740, RN-PRT-101). */
+  archiveNote(input: {
+    notebookId: string;
+    noteId: string;
+    by: Authorship;
+  }): Promise<Result<void, DomainError>>;
   /**
    * Keeps one file of the archive under the notebook it created (RN-PRT-025).
    *
@@ -766,6 +773,7 @@ export class ImportNotebook {
               noteId: note.noteId,
               folderId: note.folderId,
               position: note.position,
+              ...(note.archived ? { archived: true } : {}),
               chars: note.body.length,
             });
             const name = noteName(note.body);
@@ -1100,6 +1108,17 @@ export class ImportNotebook {
         by,
       });
       if (!created.ok) return undo(created);
+    }
+
+    // The notes the document says are archived, once everything else is there
+    // (RN-PRT-101): a dashboard over `system-notes` is checked against what the
+    // notes declare, and an archived note is no row of it.
+    for (const note of index.notes) {
+      const noteId = note.archived ? minted.get(note.noteId) : undefined;
+      if (noteId === undefined) continue;
+      if (await stopped()) return cancelled();
+      const archived = await this.writer.archiveNote({ notebookId, noteId, by });
+      if (!archived.ok) return undo(archived);
     }
 
     if (chosen.history && index.history && this.trail) {
@@ -1621,6 +1640,8 @@ interface IndexedNote {
   readonly noteId: string;
   readonly folderId: string;
   readonly position: string;
+  /** Set only on a note the document says is archived (#740). */
+  readonly archived?: true;
   /** How long its body is, which is what holding it costs. */
   readonly chars: number;
 }

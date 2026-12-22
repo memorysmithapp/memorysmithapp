@@ -138,11 +138,23 @@ function holds(held: Item | undefined, item: Item): boolean {
   return held !== undefined && Object.keys(item).every((key) => held[key] === item[key]);
 }
 
+/** A note as the graph addresses it, out of its `NOTE#` item: the one place it is read. */
+function refOf(item: Item): NoteRef {
+  return {
+    noteId: String(item['noteId']),
+    name: String(item['name'] ?? ''),
+    aliases: Array.isArray(item['aliases']) ? (item['aliases'] as string[]) : [],
+    folderId: String(item['folderId'] ?? ''),
+    ...(item['archived'] === true ? { archived: true } : {}),
+  };
+}
+
 function sameNote(before: NoteRef | null, after: NoteRef): boolean {
   return (
     before !== null &&
     before.name === after.name &&
     before.folderId === after.folderId &&
+    before.archived === after.archived &&
     before.aliases.length === after.aliases.length &&
     before.aliases.every((alias, at) => alias === after.aliases[at])
   );
@@ -267,6 +279,7 @@ export class DynamoProjectedVersions implements ProjectedVersions {
       folderId: String(item['folderId']),
       contentRef: (item['contentRef'] as ProjectedNote['contentRef']) ?? null,
       gone: Boolean(item['gone']),
+      ...(item['archived'] === true ? { archived: true } : {}),
     };
   }
 }
@@ -700,17 +713,7 @@ export class DynamoLinkGraph implements LinkGraph {
     attachments: string[],
   ): OutgoingTarget[] {
     const kept = new Set(attachments.map((name) => name.normalize('NFC')));
-    const notes = new Map(
-      noteItems.map((item) => [
-        String(item['noteId']),
-        {
-          noteId: String(item['noteId']),
-          name: String(item['name'] ?? ''),
-          aliases: (item['aliases'] as string[]) ?? [],
-          folderId: String(item['folderId'] ?? ''),
-        } satisfies NoteRef,
-      ]),
-    );
+    const notes = new Map(noteItems.map((item) => [String(item['noteId']), refOf(item)]));
     const byAlias = new Map(
       aliases
         .filter((item) => String(item['fromNoteId']) === noteId)
@@ -990,12 +993,7 @@ export class DynamoLinkGraph implements LinkGraph {
     );
     const item = response.Item;
     if (!item) return null;
-    return {
-      noteId,
-      name: String(item['name'] ?? ''),
-      aliases: Array.isArray(item['aliases']) ? (item['aliases'] as string[]) : [],
-      folderId: String(item['folderId'] ?? ''),
-    };
+    return refOf(item);
   }
 
   async removeNote(notebookId: string, noteId: string): Promise<void> {
@@ -1121,6 +1119,7 @@ export class DynamoLinkGraph implements LinkGraph {
     if (!before && tables.length === 0) return;
     if (
       before?.note?.name === note.name &&
+      before.note.archived === note.archived &&
       JSON.stringify(before.tables) === JSON.stringify(tables)
     ) {
       return;
@@ -1375,12 +1374,7 @@ export class DynamoLinkGraph implements LinkGraph {
   }
 
   async notesOf(notebookId: string): Promise<NoteRef[]> {
-    return (await this.query(notebookId, 'NOTE#')).map((item) => ({
-      noteId: String(item['noteId']),
-      name: String(item['name'] ?? ''),
-      aliases: Array.isArray(item['aliases']) ? (item['aliases'] as string[]) : [],
-      folderId: String(item['folderId'] ?? ''),
-    }));
+    return (await this.query(notebookId, 'NOTE#')).map((item) => refOf(item));
   }
 
   async resolveTarget(notebookId: string, target: string): Promise<ResolvedTarget> {
@@ -1395,16 +1389,7 @@ export class DynamoLinkGraph implements LinkGraph {
       by: answer.by,
       notes: answer.noteIds.flatMap((noteId) => {
         const item = byId.get(noteId);
-        return item
-          ? [
-              {
-                noteId,
-                name: item['name'] === undefined ? '' : String(item['name']),
-                aliases: Array.isArray(item['aliases']) ? (item['aliases'] as string[]) : [],
-                folderId: String(item['folderId']),
-              },
-            ]
-          : [];
+        return item ? [refOf(item)] : [];
       }),
     };
   }
@@ -1415,15 +1400,7 @@ export class DynamoLinkGraph implements LinkGraph {
     depth: number,
   ): Promise<GraphNode | null> {
     const notes = new Map(
-      (await this.query(notebookId, 'NOTE#')).map((item) => [
-        String(item['noteId']),
-        {
-          noteId: String(item['noteId']),
-          name: item['name'] === undefined ? '' : String(item['name']),
-          aliases: Array.isArray(item['aliases']) ? (item['aliases'] as string[]) : [],
-          folderId: String(item['folderId']),
-        },
-      ]),
+      (await this.query(notebookId, 'NOTE#')).map((item) => [String(item['noteId']), refOf(item)]),
     );
     const root = notes.get(rootNoteId);
     if (!root) return null;
@@ -1458,12 +1435,7 @@ export class DynamoLinkGraph implements LinkGraph {
     return incoming
       .map((edge) => notes.get(String(edge['fromNoteId'])))
       .filter((item): item is Item => item !== undefined)
-      .map((item) => ({
-        noteId: String(item['noteId']),
-        name: item['name'] === undefined ? '' : String(item['name']),
-        aliases: Array.isArray(item['aliases']) ? (item['aliases'] as string[]) : [],
-        folderId: String(item['folderId']),
-      }));
+      .map((item) => refOf(item));
   }
 
   async pending(notebookId: string): Promise<PendingLink[]> {
@@ -1476,12 +1448,7 @@ export class DynamoLinkGraph implements LinkGraph {
         const from = notes.get(String(item['fromNoteId']));
         return from
           ? {
-              fromNote: {
-                noteId: String(from['noteId']),
-                name: from['name'] === undefined ? '' : String(from['name']),
-                aliases: Array.isArray(from['aliases']) ? (from['aliases'] as string[]) : [],
-                folderId: String(from['folderId']),
-              },
+              fromNote: refOf(from),
               targetName: String(item['name']),
             }
           : null;
@@ -1512,17 +1479,7 @@ export class DynamoLinkGraph implements LinkGraph {
       this.attachmentsOf(notebookId),
     ]);
     const kept = new Set(attachments.map((name) => name.normalize('NFC')));
-    const notes = new Map(
-      noteItems.map((item) => [
-        String(item['noteId']),
-        {
-          noteId: String(item['noteId']),
-          name: item['name'] === undefined ? '' : String(item['name']),
-          aliases: Array.isArray(item['aliases']) ? (item['aliases'] as string[]) : [],
-          folderId: String(item['folderId'] ?? ''),
-        } satisfies NoteRef,
-      ]),
-    );
+    const notes = new Map(noteItems.map((item) => [String(item['noteId']), refOf(item)]));
     const showing = new Map<string, NoteRef[]>();
     for (const item of [...pending, ...images]) {
       if (!showsFile(item, kept)) continue;
@@ -1557,12 +1514,7 @@ export class DynamoLinkGraph implements LinkGraph {
     const truncated = noteItems.length > GRAPH_LIMITS.maxNotebookNodes;
     const kept = truncated ? noteItems.slice(0, GRAPH_LIMITS.maxNotebookNodes) : noteItems;
 
-    const nodes: NoteRef[] = kept.map((item) => ({
-      noteId: String(item['noteId']),
-      name: item['name'] === undefined ? '' : String(item['name']),
-      aliases: Array.isArray(item['aliases']) ? (item['aliases'] as string[]) : [],
-      folderId: String(item['folderId']),
-    }));
+    const nodes: NoteRef[] = kept.map((item) => refOf(item));
     const indexOf = new Map(nodes.map((note, index) => [note.noteId, index]));
 
     // An edge with either end outside the ceiling is dropped: it would index

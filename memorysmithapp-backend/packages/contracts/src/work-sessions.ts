@@ -69,6 +69,8 @@ export interface WorkKindSpec {
 }
 
 const NOTE_TOOLS = ['create_note', 'update_note', 'move_note'] as const;
+/** What sets a note aside and brings it back (#740). */
+const ARCHIVE_TOOLS = ['archive_note', 'unarchive_note'] as const;
 
 /** The table of kinds (#577). */
 export const WORK_KIND_SPECS: Readonly<Record<WorkKind, WorkKindSpec>> = {
@@ -107,19 +109,19 @@ export const WORK_KIND_SPECS: Readonly<Record<WorkKind, WorkKindSpec>> = {
   },
   'write-notes': {
     kind: 'write-notes',
-    summary: 'Write, change, move, order or delete notes.',
+    summary: 'Write, change, move, order, archive or delete notes.',
     // The notation a note is written in is the skill's, and a note written
     // without it is where unnamed notes and malformed blocks come from (#659).
     skill: 'write-notes',
     createsNotebook: false,
-    releases: [...NOTE_TOOLS, 'reorder_note', 'delete_note', 'next_number'],
+    releases: [...NOTE_TOOLS, 'reorder_note', ...ARCHIVE_TOOLS, 'delete_note', 'next_number'],
     steps: [
       { id: 'read-skill', does: 'Read the skill write-notes', read: 'skill' },
       { id: 'read-context', does: 'Read the context of each notebook', read: 'context' },
       {
         id: 'write',
         does: 'Write the notes',
-        tools: [...NOTE_TOOLS, 'reorder_note', 'delete_note'],
+        tools: [...NOTE_TOOLS, 'reorder_note', ...ARCHIVE_TOOLS, 'delete_note'],
       },
     ],
   },

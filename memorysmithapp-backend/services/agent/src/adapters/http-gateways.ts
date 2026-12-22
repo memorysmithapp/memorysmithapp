@@ -117,6 +117,18 @@ function referenceOf(note: NoteRefDto): NoteReference {
     noteId: note.noteId,
     name: note.name === '' ? null : note.name,
     folderId: note.folderId,
+    ...(note.archived ? { archived: true as const } : {}),
+  };
+}
+
+/** A note as an index lists it, out of what the knowledge service answers. */
+function listingOf(note: NoteSummaryDto): NoteListing {
+  return {
+    noteId: note.noteId,
+    name: note.name,
+    folderId: note.folderId,
+    position: note.position,
+    ...(note.archived ? { archived: true as const } : {}),
   };
 }
 
@@ -126,6 +138,7 @@ function relatedNodeOf(node: GraphNodeDto): RelatedNode {
     name: node.note.name,
     folderId: node.note.folderId,
     depth: node.depth,
+    ...(node.note.archived ? { archived: true as const } : {}),
     children: (node.children as GraphNodeDto[]).map(relatedNodeOf),
   };
 }
@@ -1087,6 +1100,21 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
     });
   }
 
+  async setArchived(
+    caller: AgentCaller,
+    input: { notebookId: string; noteId: string; archived: boolean },
+  ): Promise<NoteListing> {
+    const action = input.archived ? 'archive' : 'unarchive';
+    return listingOf(
+      await callApi<NoteSummaryDto>(
+        this.core,
+        caller,
+        `/knowledge/notebooks/${input.notebookId}/notes/${input.noteId}/${action}`,
+        { method: 'POST' },
+      ),
+    );
+  }
+
   async contextRevisions(
     caller: AgentCaller,
     notebookId: string,
@@ -1185,6 +1213,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
       name: string | null;
       updatedAt: string;
       staleContext?: readonly string[];
+      archived?: true;
     }>
   > {
     const notes = await callApi<
@@ -1193,14 +1222,16 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
         name: string | null;
         updatedAt: string;
         staleContext?: string[];
+        archived?: unknown;
       }>
     >(this.core, caller, `/knowledge/notebooks/${notebookId}/notes`);
     return notes
-      .map(({ noteId, name, updatedAt, staleContext }) => ({
+      .map(({ noteId, name, updatedAt, staleContext, archived }) => ({
         noteId,
         name,
         updatedAt,
         ...(staleContext && staleContext.length > 0 ? { staleContext } : {}),
+        ...(archived ? { archived: true as const } : {}),
       }))
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
   }
@@ -1211,7 +1242,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
   ): Promise<NotePage> {
     const query = input.folderId ? `?folderId=${encodeURIComponent(input.folderId)}` : '';
     const [notes, detail] = await Promise.all([
-      callApi<Array<{ noteId: string; name: string | null; folderId: string; position: string }>>(
+      callApi<NoteSummaryDto[]>(
         this.core,
         caller,
         `/knowledge/notebooks/${input.notebookId}/notes${query}`,
@@ -1226,7 +1257,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
       ),
     ]);
     return pageOf(
-      notes,
+      notes.map(listingOf),
       detail.folders.map((folder) => ({
         folderId: folder.folderId,
         noteOrder: noteOrderOf(folder.noteOrder),
@@ -1258,6 +1289,7 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
           noteId: each.noteId,
           name: each.name === '' ? null : each.name,
           folder: each.folderTrail,
+          ...(each.archived ? { archived: true as const } : {}),
         })),
         // Whether the notebook keeps the dashboard is Knowledge's answer, which
         // the tool asks once it knows a link names one (§5.10, #721).
@@ -1340,16 +1372,10 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
       `/knowledge/notebooks/${input.notebookId}/notes/${input.noteId}/reorder`,
       { method: 'POST', body: { afterNoteId: input.afterNoteId } },
     );
-    const listingOf = (note: NoteListing): NoteListing => ({
-      noteId: note.noteId,
-      name: note.name,
-      folderId: note.folderId,
-      position: note.position,
-    });
     // Every sibling, not a page of them: the answer is the whole folder in
     // its new order.
     const siblings = (
-      await callApi<NoteListing[]>(
+      await callApi<NoteSummaryDto[]>(
         this.core,
         caller,
         `/knowledge/notebooks/${input.notebookId}/notes?folderId=${encodeURIComponent(moved.folderId)}`,
@@ -1381,6 +1407,15 @@ export class HttpKnowledgeGateway implements KnowledgeGateway {
         },
       },
     );
+    // An archived note is not read back: its content is not given to an agent
+    // (RN-KNW-121), and what the write answered says where it is.
+    if (written.archived) {
+      return {
+        ...listingOf(written),
+        updatedAt: written.updatedAt,
+        ...(written.contextChanged ? { contextChanged: written.contextChanged } : {}),
+      };
+    }
     // Read back from the note itself, which says the folder by its names as
     // well; the listing of a folder converges after the write.
     const note = await this.noteOf(caller, input.notebookId, input.noteId);
@@ -1503,7 +1538,8 @@ export class HttpDiscoveryGateway implements DiscoveryGateway {
     ]);
     const candidates: LinkCandidate[] = [
       ...names.notes.flatMap((note) =>
-        [note.name, ...note.aliases].map((name) => ({
+        // What an archived note says of itself stays in it: its name alone.
+        [note.name, ...(note.archived ? [] : note.aliases)].map((name) => ({
           name,
           kind: 'note' as const,
           noteId: note.noteId,

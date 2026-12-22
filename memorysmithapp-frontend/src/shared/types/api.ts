@@ -30,6 +30,8 @@ export interface NoteSummary {
   /** When the note last changed, and who changed it: a person, or an agent for one (#416, #417). */
   updatedAt: string;
   updatedBy: NoteAuthor;
+  /** Set when the note is archived, with when it was (RN-KNW-120). */
+  archivedAt?: string;
 }
 
 /** Who wrote a revision: the person, and the agent when one wrote it for them. */
@@ -89,6 +91,8 @@ export interface NoteDetail {
   listProperties: string[];
   body: string;
   raw: string;
+  /** Set when the note is archived, with when it was (RN-KNW-120). */
+  archivedAt?: string;
   /** The revision a write has to echo back (RN-AGT-005). */
   revision: string; /** When it last changed, which the history of the note reaches a moment later. */
   updatedAt: string;

@@ -264,6 +264,14 @@
     "nameTaken": "Você já tem um caderno chamado “{{name}}”. Nada foi alterado."
   },
   "note": {
+    "archived": "Arquivada",
+    "archivedOn": "Arquivada em {{day}}",
+    "archive": "Arquivar",
+    "unarchive": "Desarquivar",
+    "archiveHint": "Deixar esta nota de lado: você continua a ler e a encontrar, e os assistentes não recebem o conteúdo dela",
+    "unarchiveHint": "Trazer esta nota de volta, para os assistentes voltarem a ler",
+    "archiveFailed": "A mudança não foi feita. Tente de novo.",
+    "embedArchived": "Esta nota está arquivada, e o conteúdo dela não é entregue a um assistente.",
     "propertyTrue": "Sim",
     "propertyFalse": "Não",
     "properties": "Propriedades",
@@ -1316,6 +1324,8 @@
       "NoteUpdated": "Gravada",
       "NoteMoved": "Movida",
       "NoteReordered": "Reordenada",
+      "NoteArchived": "Arquivada",
+      "NoteUnarchived": "Desarquivada",
       "NoteDeleted": "Excluída",
       "EditSession": "Editada"
     },
@@ -1734,7 +1744,9 @@
       "NoteReordered": "Nota reordenada",
       "NoteMoved": "Nota movida",
       "NoteDeleted": "Nota excluída",
-      "NoteRestored": "Nota restaurada"
+      "NoteRestored": "Nota restaurada",
+      "NoteArchived": "Nota arquivada",
+      "NoteUnarchived": "Nota desarquivada"
     },
     "folderNotes_one": "{{count}} nota",
     "folderNotes_other": "{{count}} notas",

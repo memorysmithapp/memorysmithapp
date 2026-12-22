@@ -1,18 +1,20 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveInterval } from '../../shared/api/live';
 import { useWriteStatus } from '../../shared/store/write-status';
 import { useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { getNote, getTemplate } from '../../shared/api/source';
+import { getNote, getTemplate, setNoteArchived } from '../../shared/api/source';
 import type { FolderNode } from '../../shared/types/api';
 import { NoteContent } from '../../shared/components/NoteContent';
 import { NoteSkeleton } from '../../shared/components/skeletons';
+import { formatDay } from '../dashboard/NotebookCard';
+import { intlLocale } from '../../i18n';
 import { useDocumentTitle } from '../../shared/components/document-title';
 import { updateNote } from '../../shared/api/source';
 
 import { orderedProperties } from '../../shared/components/PropertyValue';
-import { HistoryIcon, PrinterIcon } from '../../shared/components/icons';
+import { ArchiveIcon, HistoryIcon, PrinterIcon } from '../../shared/components/icons';
 import { NoteHistoryDialog } from './NoteHistory';
 import { queryKeys } from '../../shared/api/query-keys';
 import { useNoteEditSession } from './edit-session';
@@ -25,7 +27,8 @@ import { useNotebookId } from '../structure/route-ids';
 import { highlightOf, useSearchHighlight } from './search-highlight';
 
 export function NotePage({ noteId }: { noteId: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const client = useQueryClient();
   /** Whether an edit session is open, which pauses the reading of the note (#206). */
   const sessionOpen = useRef(false);
   const notebookId = useNotebookId();
@@ -57,6 +60,23 @@ export function NotePage({ noteId }: { noteId: string }) {
    */
   // A note is content: a content editor of a share writes it too (#350).
   const writable = structure.permissions.writeContent;
+  /**
+   * Archiving is a state of the note and not a write of it (#740): the text
+   * open on this page, one being edited included, is not touched.
+   */
+  const archiving = useMutation({
+    mutationFn: (archived: boolean) => setNoteArchived(notebookId, noteId, archived),
+    onSuccess: () =>
+      Promise.all(
+        [
+          queryKeys.note(notebookId, noteId),
+          queryKeys.notebookStructure(notebookId),
+          queryKeys.noteHistory(notebookId, noteId),
+          queryKeys.notebookGraph(notebookId),
+          queryKeys.notebookHealth(notebookId),
+        ].map((queryKey) => client.invalidateQueries({ queryKey })),
+      ),
+  });
   /**
    * The context a save declares it was written against (RN-KNW-061): the
    * Guidance and the structure this page loaded, and the Template of the
@@ -165,6 +185,18 @@ export function NotePage({ noteId }: { noteId: string }) {
   );
   const lists = new Set(data.listProperties);
 
+  const archivedMark = data.archivedAt ? (
+    <span
+      className="note-archived"
+      title={t('note.archivedOn', {
+        day: formatDay(data.archivedAt, intlLocale(i18n.language)),
+      })}
+    >
+      <ArchiveIcon width={14} height={14} aria-hidden="true" />
+      {t('note.archived')}
+    </span>
+  ) : null;
+
   const title = (
     <>
       {/**
@@ -178,8 +210,17 @@ export function NotePage({ noteId }: { noteId: string }) {
       {reading ? (
         <h1 className={data.name === null ? 'note-title note-unnamed' : 'note-title'}>
           {data.name ?? t('note.unnamed')}
+          {archivedMark}
         </h1>
-      ) : null}
+      ) : (
+        archivedMark
+      )}
+
+      {archiving.isError && (
+        <p className="note-changed" role="alert">
+          {t('note.archiveFailed')}
+        </p>
+      )}
 
       {highlighting && (
         <p className="note-search-highlight" role="status">
@@ -227,6 +268,17 @@ export function NotePage({ noteId }: { noteId: string }) {
           title={t('history.heading')}
           onClick={() => setHistoryOpen(true)}
         />
+        {/* Setting the note aside, for whoever may write it (RN-KNW-120). */}
+        {writable ? (
+          <BarButton
+            icon={<ArchiveIcon />}
+            label={t(data.archivedAt ? 'note.unarchive' : 'note.archive')}
+            title={t(data.archivedAt ? 'note.unarchiveHint' : 'note.archiveHint')}
+            onClick={() => {
+              if (!archiving.isPending) archiving.mutate(!data.archivedAt);
+            }}
+          />
+        ) : null}
         {/* The note's PDF, in a tab of its own that becomes the file (#522):
             every role that reads it prints it, from the browser's viewer. */}
         <BarLink

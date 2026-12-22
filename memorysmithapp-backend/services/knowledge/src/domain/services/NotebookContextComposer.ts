@@ -215,6 +215,10 @@ function describe(folder: Folder, notebook: Notebook, hasChildren: boolean): str
       ? `${notes} ${notes === 1 ? 'note' : 'notes'} here, ${below} in subfolders`
       : `${notes} ${notes === 1 ? 'note' : 'notes'}`,
   ];
+  // Said, so an agent knows some of these notes were set aside before it lists
+  // them (RN-AGT-091).
+  const archived = notebook.archivedCountOf(folder.id);
+  if (archived > 0) annotations.push(`${archived} archived`);
   if (notebook.hasTemplate(folder.id)) annotations.push('has TEMPLATE.md');
   // Said only where it is not the default, so the agent knows before it writes
   // that a note lands by its name here and that there is no place to move it to

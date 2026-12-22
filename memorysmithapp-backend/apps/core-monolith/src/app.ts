@@ -135,6 +135,15 @@ export interface AppDependencies {
     noteId: string,
   ) => Promise<boolean>;
   /**
+   * Why the content of a note is not given to an agent, or null when it is: an
+   * archived note is refused (RN-KNW-121), and only Knowledge knows it is one.
+   */
+  readonly archivedNoteRefusal: (
+    request: KnowledgeRequest,
+    notebookId: string,
+    noteId: string,
+  ) => Promise<DomainError | null>;
+  /**
    * What an import writes a notebook with. It is built here, per request, because
    * it joins two contexts that may not import each other.
    */
@@ -563,6 +572,11 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
       c.set('knowledge', request);
       const canRead = (notebookId: string): Promise<boolean> =>
         deps.canReadNotebook(request, notebookId);
+      // A connector asks, whether its token is bound to a person or not: a
+      // person's own session always has an authorship with no agent.
+      const forAgent = !authorship.ok || authorship.value.agent !== null;
+      const contentRefusal = async (notebookId: string, noteId: string) =>
+        forAgent ? deps.archivedNoteRefusal(request, notebookId, noteId) : null;
       c.set('audit', {
         subscription: request.subscription,
         canRead,
@@ -573,6 +587,7 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
         holdsNote: async (notebookId: string, noteId: string) =>
           (await canRead(notebookId)) &&
           (await deps.notebookHoldsNote(request, notebookId, noteId)),
+        contentRefusal,
         timelineSources: async () =>
           deps.timelineSourcesFor ? deps.timelineSourcesFor(request) : [],
       });
@@ -581,6 +596,7 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
         // Discovery holds no notebook, so whether the caller may read one is
         // answered by the context that owns it.
         canRead,
+        forAgent,
         // The person and the connector of an agent's request, which is what
         // records an agent's activity for the graph (#495, RN-AGT-001).
         agent:
@@ -604,6 +620,7 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
         canRead: async (notebookId: string) =>
           (await canRead(notebookId)) ||
           (await deps.openSharedNotebook(resolved.value, notebookId)) !== null,
+        contentRefusal,
         authorship: resolved.value.authorship,
         write: deps.notebookWriterFor(resolved.value),
         files: deps.fileKeeperFor(resolved.value),

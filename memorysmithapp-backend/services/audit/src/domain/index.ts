@@ -22,6 +22,13 @@ import {
   type SubscriptionId,
 } from '@memorysmithapp/kernel';
 
+/** The entries that carry the content of the note and did not change it. */
+const CARRIES_UNCHANGED_CONTENT: ReadonlySet<DomainEventType> = new Set<DomainEventType>([
+  'NoteMoved',
+  'NoteArchived',
+  'NoteUnarchived',
+]);
+
 export class AuditEvent {
   private constructor(
     readonly eventId: string,
@@ -82,11 +89,11 @@ export class AuditEvent {
   }
 
   /**
-   * A move carries the reference of the note so a projection can reproject it,
-   * and it changes no content: it is not a revision of its own.
+   * A move and an archiving carry the reference of the note so a projection can
+   * reproject it, and they change no content: none is a revision of its own.
    */
   get changedContent(): boolean {
-    return this.contentRef !== null && this.type !== 'NoteMoved';
+    return this.contentRef !== null && !CARRIES_UNCHANGED_CONTENT.has(this.type);
   }
 }
 

@@ -152,6 +152,8 @@ export interface NoteListing {
   readonly name: string | null;
   readonly folderId: string;
   readonly position: string;
+  /** Set only on an archived note (#740): its name is given, its content is not. */
+  readonly archived?: true;
 }
 
 /**
@@ -163,6 +165,8 @@ export interface NoteReference {
   readonly noteId: string;
   readonly name: string | null;
   readonly folderId: string;
+  /** Set only on an archived note (#740): its name is given, its content is not. */
+  readonly archived?: true;
 }
 
 /**
@@ -234,8 +238,11 @@ export interface MovedNote {
   readonly folderId: string;
   readonly folder?: string[];
   readonly position: string;
-  readonly revision: string;
+  /** Absent for an archived note, which an agent does not write. */
+  readonly revision?: string;
   readonly updatedAt: string;
+  /** Set only on an archived note (#740): its name is given, its content is not. */
+  readonly archived?: true;
   /** The context of the destination it declared had changed (RN-KNW-061). */
   readonly contextChanged?: ContextChanged;
 }
@@ -272,7 +279,13 @@ export interface NoteLink {
    * how a notebook gets written twice (#166).
    */
   readonly resolvedBy: 'name' | 'alias' | 'attachment' | 'dashboard' | 'pending';
-  readonly notes: Array<{ noteId: string; name: string | null; folder: string[] }>;
+  readonly notes: Array<{
+    noteId: string;
+    name: string | null;
+    folder: string[];
+    /** Set only on an archived note (#740). */
+    archived?: true;
+  }>;
   /**
    * The dashboard a target no note answers names, `[[dashboard:Name]]`
    * (§5.10, #721): `resolvedBy` is `dashboard` when the notebook keeps it,
@@ -296,6 +309,8 @@ export interface RelatedNode {
   readonly name: string;
   readonly folderId: string;
   readonly depth: number;
+  /** Set only on an archived note (#740): its name is given, its content is not. */
+  readonly archived?: true;
   readonly children: RelatedNode[];
 }
 
@@ -455,6 +470,11 @@ export interface KnowledgeGateway {
   /** Issues the next number of a folder (RN-AGT-036). */
   nextNumber(caller: AgentCaller, notebookId: string, folderId: string): Promise<number>;
   deleteNote(caller: AgentCaller, notebookId: string, noteId: string): Promise<void>;
+  /** Archives a note, or brings an archived one back, and answers it as it is now (#740). */
+  setArchived(
+    caller: AgentCaller,
+    input: { notebookId: string; noteId: string; archived: boolean },
+  ): Promise<NoteListing>;
   /**
    * What a notebook keeps beside its notes (#166). The bytes travel inline,
    * base64: an agent that must perform an HTTP PUT of its own is an agent that
@@ -621,6 +641,8 @@ export interface KnowledgeGateway {
       updatedAt: string;
       /** What had changed of the context the live revision declared (RN-KNW-062). */
       staleContext?: readonly string[];
+      /** Set only on an archived note (#740), which the sweep does not read. */
+      archived?: true;
     }>
   >;
   /**

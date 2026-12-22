@@ -28,6 +28,7 @@ import {
 import {
   buildNotebookDocument,
   materialized,
+  withoutArchived,
   type DocumentModel,
   type NotebookDocument,
 } from '../domain/NotebookDocumentBuilder.js';
@@ -135,7 +136,11 @@ export async function contentsOf(
   // The files say what each is and are never opened: no byte of one is read.
   const input = await reading.source.load(notebookId);
   return input
-    ? buildNotebookDocument(await materialized(input), Instant.now().toISOString(), null)
+    ? buildNotebookDocument(
+        await materialized(withoutArchived(input)),
+        Instant.now().toISOString(),
+        null,
+      )
     : null;
 }
 

@@ -871,6 +871,45 @@ describe('Discovery queries', () => {
     expect(health.value.orphans.map((note) => note.name)).toEqual(['Nota solta']);
   });
 
+  it('leaves an archived note out of what is loose, and its links out of what is pending (#740)', async () => {
+    // RN-DSC-079: nothing about an archived note is left to do.
+    const known = await deps.catalog.listNotes(NOTEBOOK);
+    await deps.graph.replaceOutgoing(NOTEBOOK, known[2] as never, [
+      { name: 'Ninguém', anchor: null },
+    ]);
+    const before = await new NotebookHealth(deps).execute({ notebookId: NOTEBOOK });
+    expect(before.ok && before.value.pending).toHaveLength(1);
+
+    deps.catalog.set(
+      NOTEBOOK,
+      known.map((note) =>
+        note.noteId === 'n3' || note.noteId === 'n4' ? { ...note, archived: true as const } : note,
+      ),
+    );
+    const after = await new NotebookHealth(deps).execute({ notebookId: NOTEBOOK });
+    expect(after.ok && after.value.orphans).toEqual([]);
+    expect(after.ok && after.value.pending).toEqual([]);
+  });
+
+  it('never answers an archived note to an agent, and answers it to a person last (#740)', async () => {
+    // RN-DSC-079.
+    const known = await deps.catalog.listNotes(NOTEBOOK);
+    deps.catalog.set(
+      NOTEBOOK,
+      known.map((note) => (note.noteId === 'n1' ? { ...note, archived: true as const } : note)),
+    );
+    const search = async (forAgent: boolean) => {
+      const found = await new SearchNotes(deps).execute({
+        notebookId: NOTEBOOK,
+        query: 'prazo',
+        forAgent,
+      });
+      return found.ok ? found.value.map((hit) => hit.note.noteId) : [];
+    };
+    expect(await search(true)).toEqual(['n3']);
+    expect(await search(false)).toEqual(['n3', 'n1']);
+  });
+
   it('searches over the name', async () => {
     const found = await new SearchNotes(deps).execute({
       notebookId: NOTEBOOK,

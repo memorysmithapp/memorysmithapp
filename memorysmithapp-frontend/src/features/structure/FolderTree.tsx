@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import type { FolderNode } from '../../shared/types/api';
 import { folderAddress, identifierOf, noteAddress } from '../../shared/api/note-address';
 import { folderTrailForNote, folderTrailOf } from './trail';
+import { ArchivedMark } from '../../shared/components/ArchivedMark';
 import { ChevronRightIcon } from '../../shared/components/icons';
 
 interface FolderTreeProps {
@@ -46,12 +47,14 @@ function TreeNote({
     <li>
       <Link
         ref={ref}
-        className={`tree-note${isActive ? ' active' : ''}`}
+        className={`tree-note${isActive ? ' active' : ''}${note.archivedAt ? ' is-archived' : ''}`}
         to={noteAddress(notebookId, note.id)}
         // A long name is cut at the width of the column, and the pointer
         // reads it whole (#274).
         title={note.name ?? t('note.unnamed')}
       >
+        {/* Before the name, so a long one cut at the edge never hides it. */}
+        {note.archivedAt ? <ArchivedMark /> : null}
         {note.name ?? t('note.unnamed')}
       </Link>
     </li>

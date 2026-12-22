@@ -79,7 +79,7 @@ export class SystemAwareTableRepository implements TableRepository {
       notebookId: notebook,
       createdBy: held.createdBy,
       notes: notes
-        .filter((note) => !note.isDeleted && folders.has(note.folderId))
+        .filter((note) => !note.isDeleted && !note.isArchived && folders.has(note.folderId))
         .map((note) => {
           const degree = projected.degrees.get(note.id.value);
           return {

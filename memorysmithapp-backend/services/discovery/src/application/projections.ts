@@ -111,6 +111,8 @@ export interface NoteEvent {
    * written before versions existed, which is projected as it comes.
    */
   readonly version?: number | undefined;
+  /** Whether the note is archived (#740); every event of one says it. */
+  readonly archived?: boolean | undefined;
 }
 
 /**
@@ -125,6 +127,7 @@ function refOf(event: NoteEvent, name: string, aliases: readonly string[]): Note
     name,
     aliases: [...aliases],
     folderId: event.folderId,
+    ...(event.archived ? { archived: true } : {}),
   };
 }
 
@@ -169,6 +172,7 @@ export class ProjectNote {
       folderId: event.folderId,
       contentRef: event.contentRef,
       gone: event.kind === 'deleted' || event.kind === 'purged',
+      ...(event.archived ? { archived: true } : {}),
     };
     if (!(await this.deps.versions.claim(event.noteId, state))) return;
     await this.apply(event);
@@ -184,6 +188,7 @@ export class ProjectNote {
         noteId: event.noteId,
         folderId: newest.folderId,
         contentRef: newest.contentRef,
+        archived: newest.archived,
       });
     }
   }
@@ -205,8 +210,9 @@ export class ProjectNote {
   }
 
   /**
-   * Runs on NoteCreated and NoteUpdated, and on NoteMoved, because a note that
-   * changes folder changes the portrait the notebook shows of it (RN-DSC-012).
+   * Runs on NoteCreated and NoteUpdated, on NoteMoved, because a note that
+   * changes folder changes the portrait the notebook shows of it (RN-DSC-012),
+   * and on NoteArchived and NoteUnarchived, which change its mark (RN-DSC-078).
    */
   async onWritten(event: NoteEvent): Promise<void> {
     const markdown = event.contentRef ? await this.deps.content.read(event.contentRef) : '';

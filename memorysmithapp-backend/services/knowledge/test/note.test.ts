@@ -263,3 +263,43 @@ describe('Note: deleting is not destroying', () => {
     expect('restore' in note).toBe(false);
   });
 });
+
+describe('Note: archiving (#740)', () => {
+  it('is a state with its authorship: no new revision, and one event each way', () => {
+    // RN-KNW-120.
+    const note = newNote(newNotebook(), folderId);
+    note.pullEvents();
+    const live = note.bodyRef;
+
+    expect(unwrap(note.archive(authorship()))).toBe(true);
+    expect(note.isArchived).toBe(true);
+    expect(note.archivedBy?.user.value).toBe(authorship().user.value);
+    expect(note.bodyRef.equals(live)).toBe(true);
+    expect(note.pullEvents().map((event) => event.type)).toEqual(['NoteArchived']);
+
+    expect(unwrap(note.unarchive(authorship()))).toBe(true);
+    expect(note.isArchived).toBe(false);
+    expect(note.archivedBy).toBeNull();
+    expect(note.bodyRef.equals(live)).toBe(true);
+    expect(note.pullEvents().map((event) => event.type)).toEqual(['NoteUnarchived']);
+  });
+
+  it('records nothing when the note is already as asked', () => {
+    const note = newNote(newNotebook(), folderId);
+    note.pullEvents();
+    expect(unwrap(note.unarchive(authorship()))).toBe(false);
+    unwrap(note.archive(authorship()));
+    note.pullEvents();
+    expect(unwrap(note.archive(authorship()))).toBe(false);
+    expect(note.pullEvents()).toHaveLength(0);
+  });
+
+  it('stays archived when its content is written, and the event says it is', () => {
+    const note = newNote(newNotebook(), folderId);
+    unwrap(note.archive(authorship()));
+    note.pullEvents();
+    unwrap(note.replaceBody(contentRef('e'.repeat(64), 70), noteBody('Outra'), authorship()));
+    expect(note.isArchived).toBe(true);
+    expect(note.pullEvents()[0]?.payload['archived']).toBe(true);
+  });
+});
