@@ -94,3 +94,28 @@ describe('a dashboard chosen whose table stays out', () => {
     ).toEqual([]);
   });
 });
+
+describe('a dashboard over the notes themselves (#727)', () => {
+  // system-notes never travels: the notebook that receives the notes has its own.
+  const withNotes = [
+    ...dashboards,
+    { name: 'Degustações', definition: over('system-notes') },
+    { name: 'Obra e notas', definition: over('custos', 'system-notes') },
+  ];
+
+  it('goes with the whole notebook, counted with the others', () => {
+    expect(inconsistentDashboards(EVERY_TABLE, tables, withNotes)).toEqual([]);
+    expect(carriedTables(EVERY_TABLE, tables, withNotes)).toEqual({ tables: 3, dashboards: 4 });
+  });
+
+  it('never holds part of it, and still needs the tables it shares with the notes', () => {
+    expect(inconsistentDashboards(choosing({}), tables, withNotes)).toEqual([]);
+    expect(
+      inconsistentDashboards(choosing({ carry: { custos: 'none' } }), tables, withNotes),
+    ).toEqual([
+      { dashboard: 'Painel da obra', table: 'custos' },
+      { dashboard: 'Custos', table: 'custos' },
+      { dashboard: 'Obra e notas', table: 'custos' },
+    ]);
+  });
+});

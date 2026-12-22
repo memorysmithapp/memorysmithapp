@@ -200,6 +200,8 @@ function Publication({ notebookId, model }: { notebookId: string; model: Noteboo
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const published = model.publication ?? null;
+  // What the operator of the installation said withdrawing it (RN-PRT-100).
+  const withdrawal = published ? null : (model.withdrawal ?? null);
   /**
    * What every person signed in will read of the tables, said where it is
    * published (#366, RN-PRT-079): the community reads the model as it stands
@@ -248,6 +250,15 @@ function Publication({ notebookId, model }: { notebookId: string; model: Noteboo
         </>
       ) : (
         <>
+          {withdrawal ? (
+            <div className="callout-warning" role="status">
+              <p>
+                <strong>{t('model.withdrawnByOperator')}</strong>
+              </p>
+              <p>{t('model.withdrawalReason', { reason: withdrawal.reason })}</p>
+              <p>{t('model.withdrawnPublishAgain')}</p>
+            </div>
+          ) : null}
           <p className="hint">{t('model.publishHint')}</p>
           <p className="callout-warning">{t('model.publishLicence')}</p>
           {publicRows.length > 0 ? (

@@ -69,12 +69,18 @@ export default async function globalSetup(): Promise<void> {
     webClientId: output('WebClientId'),
   };
 
+  /** The names the cases read where a person's name shows, the catalog's author among them. */
+  const NAMES: Readonly<Record<string, string>> = {
+    owner: 'Functional Owner',
+    other: 'Functional Author',
+  };
   const account = (role: string, platformAdmin: boolean) =>
     createAccount({
       region,
       userPoolId: base.userPoolId,
       email: `functional-${runId}-${role}@example.com`,
       platformAdmin,
+      ...(NAMES[role] ? { name: NAMES[role] } : {}),
     });
 
   const admin = await account('admin', true);

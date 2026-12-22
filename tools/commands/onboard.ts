@@ -30,11 +30,22 @@
  * the password of somebody else's account. `--set-password` types a permanent
  * one here instead, and sends no e-mail.
  *
+ * ON AN OPEN INSTALLATION IT IS THE INVITATION (#705). The account and its
+ * subscription are made the same way, and the message the pool sends says a
+ * subscription waits for the person, with no password in it: they sign in with
+ * the Google or Microsoft account of that address, which links to this account
+ * and lands in its subscription, never in the free one. An invitation nobody
+ * accepts within 7 days is removed by `pnpm tools accounts`.
+ *
  * `--federated` PREPARES AN ACCOUNT FOR THE ORGANIZATION'S PROVIDER (#395):
  * no invitation and no password anybody learns. The person signs in through
  * the provider, and the first sign-in links that identity to this account,
- * subscription included (RN-ACC-039); under `IDP_FIRST_SIGN_IN=prepared` it
- * is the only way somebody gets in (RN-ACC-040).
+ * subscription included (RN-ACC-039).
+ *
+ * ON AN ENTERPRISE INSTALLATION THE SUBSCRIPTION IS A STORAGE (#707): asking
+ * for one gives the account a storage of its own in the enterprise
+ * subscription, already active, which the status and the quota chosen here
+ * then set like any other.
  */
 
 import {
@@ -53,7 +64,7 @@ import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { workingPassword } from './lib/passwords.js';
 import { ProductApi } from './lib/product-api.js';
-import { declaredEnvironment, stackIdOf } from './lib/environments.js';
+import { declaredEnvironment, editionOf, stackIdOf } from './lib/environments.js';
 
 const QUOTAS = ['500MB', '1GB', '2GB'];
 const STATUSES = ['pending_approval', 'trial', 'active', 'rejected', 'suspended', 'canceled'];
@@ -140,6 +151,12 @@ if (!email) fail('No account to onboard: pass --email.');
 if (values.federated && values['set-password']) {
   fail('--federated prepares an account nobody holds a password of: drop --set-password.');
 }
+/**
+ * An open installation holds no password but the platform administrator's
+ * (#705): every account it prepares is one a provider signs in, so `onboard`
+ * prepares it as `--federated` does and invites it.
+ */
+const open = editionOf(environment) === 'open';
 if (values.quota && !QUOTAS.includes(values.quota)) fail(`Unknown quota "${values.quota}".`);
 if (values.status && !STATUSES.includes(values.status)) fail(`Unknown status "${values.status}".`);
 const locale = values.locale ?? 'pt_BR';
@@ -170,6 +187,30 @@ const apiOrigin = `https://${zone ? `api.${zone}` : await outputOf('Api', 'ApiHo
 const siteOrigin = `https://${zone ?? (await outputOf('Frontend', 'SiteHost'))}`;
 const api = new ProductApi(apiOrigin);
 const cognito = new CognitoIdentityProviderClient({});
+
+/**
+ * The first account of an empty pool is the platform administrator, the one
+ * account of an open installation that keeps a password, and it is made as
+ * everywhere else. Every other account of an open installation is prepared
+ * for a provider and invited.
+ */
+const poolHasAdmin =
+  (
+    await cognito.send(
+      new ListUsersInGroupCommand({
+        UserPoolId: userPoolId,
+        GroupName: 'platform-admin',
+        Limit: 1,
+      }),
+    )
+  ).Users?.length !== 0;
+const invites = open && poolHasAdmin;
+if (invites && values['set-password']) {
+  fail(
+    `${environment} is the open edition, where nobody but the platform administrator has a password: drop --set-password.`,
+  );
+}
+const federated = values.federated || invites;
 
 say(`\nEnvironment ${environment}: ${apiOrigin}, user pool ${userPoolId}`);
 
@@ -216,7 +257,7 @@ const existing: AdminGetUserCommandOutput | null = await cognito
 const unclaimed = ['FORCE_CHANGE_PASSWORD', 'RESET_REQUIRED'];
 const claimed = existing !== null && !unclaimed.includes(existing.UserStatus ?? '');
 // A federated account is handed over by the provider, on its first sign-in.
-const handOver = !values['set-password'] && !values.federated && !claimed;
+const handOver = !values['set-password'] && !federated && !claimed;
 let password: string;
 
 if (claimed) {
@@ -281,6 +322,7 @@ if (!isAdmin) {
 // A platform admin holds no subscription (INV-12), so the section is skipped
 // for the first account of a pool and for any account already in the group.
 let status: string | null = null;
+let platformToken: string | null = null;
 if (!isAdmin) {
   const quota = values.quota ?? (await choose('storage quota', QUOTAS, '1GB'));
   status = values.status ?? (await choose('subscription status', STATUSES, 'active'));
@@ -298,6 +340,7 @@ if (!isAdmin) {
   const adminToken = await signIn(adminEmail, await askSecret(`password for ${adminEmail}`));
   const adminSession = await api.call<Session>('GET', '/access/session', adminToken);
   if (!adminSession.user.isPlatformAdmin) fail(`${adminEmail} is not a platform admin.`);
+  platformToken = adminToken;
 
   // A subscription this account already holds is reused: asking twice would
   // leave two in the queue, and only one would ever be entered.
@@ -313,12 +356,14 @@ if (!isAdmin) {
 
   // The status is set through the administrative override (RN-SUB-018), which is
   // what lets it be any of the six, a status the transition machine would refuse
-  // included.
+  // included; setting the status it already has, as a storage of the
+  // enterprise subscription is born active, changes nothing.
   await api.call('PUT', `/access/platform/subscriptions/${subscriptionId}/status`, adminToken, {
     status,
   });
+  // The quota alone: the type is the one asked for, or `enterprise` for a
+  // storage, which no plan moves a subscription out of (#707, RN-SUB-032).
   await api.call('PATCH', `/access/platform/subscriptions/${subscriptionId}/plan`, adminToken, {
-    type: 'individual',
     quota,
   });
   say(`Subscription ${subscriptionId}: ${status}, ${quota}.`);
@@ -358,7 +403,15 @@ if (handOver) {
   );
 }
 
-if (values.federated) {
+if (invites && platformToken !== null) {
+  // The core writes and sends it, in the person's language, and records it,
+  // so `pnpm tools accounts` finds an invitation nobody accepted (#705).
+  await api.call('POST', '/access/platform/invitations', platformToken, { email, locale });
+  say(
+    `An invitation was sent to ${email}: a subscription waits, and they sign in with the Google or Microsoft account of that address.\n` +
+      'It holds for 7 days, the window of `pnpm tools accounts`, which removes an invitation nobody accepted.',
+  );
+} else if (federated) {
   say(
     `No invitation was sent: ${email} signs in through the organization's identity provider, and its first sign-in links that identity to this account.`,
   );

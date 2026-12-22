@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { communityOn } from '../shared/config/runtime-config';
+import { useLiveSession } from '../shared/auth/session';
 
 /**
  * Anything under a notebook that no route names, an address saved before 0.6.0
@@ -20,6 +21,22 @@ export function NotFound() {
  */
 export function CommunityOnly({ children }: { children: ReactNode }) {
   return communityOn() ? <>{children}</> : <NotFound />;
+}
+
+/**
+ * A page of the members of the enterprise subscription (#707), to a session
+ * of a member's storage. Any other session answers its address as no page,
+ * the way the API answers it (INV-09), and never loads the page's code.
+ */
+export function EnterpriseOnly({ children }: { children: ReactNode }) {
+  const inEnterprise = useLiveSession((s) => s.session?.inEnterprise ?? false);
+  return inEnterprise ? <>{children}</> : <NotFound />;
+}
+
+/** A page of the open edition alone, as whom the person invited (#741). */
+export function OpenOnly({ children }: { children: ReactNode }) {
+  const open = useLiveSession((s) => s.session?.edition === 'open');
+  return open ? <>{children}</> : <NotFound />;
 }
 
 /**

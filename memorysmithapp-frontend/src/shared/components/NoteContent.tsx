@@ -47,7 +47,9 @@ import {
   getNote,
   getNotebookFiles,
   getNotebookStructure,
+  loadedNoteName,
   linkToFile,
+  listDashboards,
   noteNamesIn,
   notesReaching,
   resolveLinkTarget,
@@ -57,6 +59,8 @@ import {
 import { isAttachmentName } from '../api/attachment';
 import { namesSystemNotesTable } from '@memorysmithapp/contracts';
 import { identifierOf, linkTargetAddress, noteAddress } from '../api/note-address';
+import { dashboardAddressIn } from '../api/dashboard-link';
+import { isArchivedRefusal } from '../api/error-mapper';
 import { queryKeys, type InterfaceQueryKey } from '../api/query-keys';
 import { intlLocale } from '../../i18n/intl-locale';
 import { readingStyles } from '../lib/reading-styles';
@@ -65,7 +69,7 @@ import { useWriteStatus } from '../store/write-status';
 import { fileKindKey } from './file-kind';
 import { useTaskWrite, type TaskWriter } from './TaskListWriter';
 import { chosenProperties, PropertiesBox, type NoteHeaderParts } from './PropertiesBox';
-import { TableRowDialog } from './TableRowDialog';
+import { TableRowDialog, type TableRowField } from './TableRowDialog';
 
 /** What the page draws where the renderer draws the frontmatter (#300). */
 const NoteHeader = createContext<NoteHeaderParts | null>(null);
@@ -222,6 +226,7 @@ export function noteStrings(t: TFunction, locale: string): NoteStrings {
         .filter(Boolean)
         .join(' · '),
     pendingLink: t('note.pendingLink'),
+    pendingDashboard: t('note.pendingDashboard'),
     refusedLink: t('note.refusedLink'),
     parameter: t('note.parameter'),
     parameterLink: t('note.parameterLink'),
@@ -548,13 +553,25 @@ export function NoteContent({
   /** An embed expands ONE note, read through the cache the note page reads. */
   const loadNoteById = useCallback(
     async (noteId: string): Promise<EmbeddedNote> => {
-      const note = await client.fetchQuery({
-        queryKey: queryKeys.note(notebookId, noteId),
-        queryFn: () => getNote(notebookId, noteId),
-      });
-      return { markdown: note.raw, name: note.name, address: noteAddress(notebookId, noteId) };
+      const address = noteAddress(notebookId, noteId);
+      try {
+        const note = await client.fetchQuery({
+          queryKey: queryKeys.note(notebookId, noteId),
+          queryFn: () => getNote(notebookId, noteId),
+        });
+        return { markdown: note.raw, name: note.name, address };
+      } catch (error) {
+        // Drawn for an agent, an embed of an archived note says it is one, in
+        // the place of its content (RN-KNW-121). A person is never refused it.
+        if (!isArchivedRefusal(error)) throw error;
+        return {
+          markdown: `*${t('note.embedArchived')}*`,
+          name: loadedNoteName(notebookId, noteId),
+          address,
+        };
+      }
     },
-    [client, notebookId],
+    [client, notebookId, t],
   );
   const loadNote = useCallback(
     async (name: string): Promise<EmbeddedNote | null> => {
@@ -640,6 +657,19 @@ export function NoteContent({
     (name: string) => linkTargetAddress(notebookId, name),
     [notebookId],
   );
+  // The dashboards of the notebook, which `[[dashboard:Name]]` leads to when no
+  // note answers it (§5.10, #721): read through the cache the Dashboards page
+  // reads, and handed over only once they arrived, so a slow answer draws an
+  // ordinary link for a moment and never a dashboard as pending.
+  const dashboards = useQuery({
+    queryKey: queryKeys.notebookDashboards(notebookId),
+    queryFn: () => listDashboards(notebookId),
+    enabled: notebookId !== '',
+  }).data;
+  const dashboardAddress = useMemo(
+    () => (dashboards ? dashboardAddressIn(notebookId, dashboards) : undefined),
+    [notebookId, dashboards],
+  );
   const follow = useCallback((address: string) => void navigate(address), [navigate]);
   const keeps = useCallback((name: string) => isAttachmentName(notebookId, name), [notebookId]);
   const renderLink = useCallback(
@@ -669,6 +699,7 @@ export function NoteContent({
         navigate={follow}
         loadNote={loadNote}
         loadNoteAt={loadNoteAt}
+        {...(dashboardAddress ? { dashboardAddress } : {})}
         {...(noteId ? { noteAddress: noteAddress(notebookId, noteId) } : {})}
         keeps={keeps}
         fileOf={fileOf}
@@ -698,10 +729,7 @@ export function NoteContent({
       {row ? (
         <TableRowDialog
           table={row.table}
-          fields={row.columns.map((column, index) => ({
-            name: column.name,
-            value: row.values[index] ?? '',
-          }))}
+          fields={tableRowFields(row)}
           note={
             namesSystemNotesTable(row.table) && typeof row.row['note'] === 'string'
               ? noteAddress(notebookId, row.row['note'])
@@ -755,6 +783,18 @@ function RouterFreeLink({
       {children}
     </a>
   );
+}
+
+/**
+ * A row of a `table` block shown whole: each column drawn under the label the
+ * block gives it, else its name (§7.15), with its value as the block draws it,
+ * in its format.
+ */
+export function tableRowFields(view: TableRowView): TableRowField[] {
+  return view.columns.map((column, index) => ({
+    name: column.label,
+    value: view.values[index] ?? '',
+  }));
 }
 
 /** How many names `[[` offers at most. */

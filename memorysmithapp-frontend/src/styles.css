@@ -19,6 +19,8 @@
     --border: #dce0da;
     --text: #0e1526;
     --text-soft: #545d73;
+    /* The name of an archived note (#740), a step under the soft text. */
+    --text-archived: color-mix(in srgb, var(--text-soft) 72%, var(--surface));
     --accent: #0f56d7;
     --accent-soft: #e7edfb;
     --accent-hover: #0c46ae;
@@ -101,10 +103,13 @@
        is whatever its system has, and the Chromium that prints the PDF has
        none, so code printed in Open Sans. */
     --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
-    --sans: 'Inter', 'Segoe UI', system-ui, sans-serif;
+    /* Each face is followed by the one that holds the sort marker of a table
+       block, ▲ and ▼, served for those two glyphs alone (#722): the Chromium
+       of a preview or a PDF has nothing else to draw them with. */
+    --sans: 'Inter', 'Noto Sans Symbols 2', 'Segoe UI', system-ui, sans-serif;
     /* The serif face a notebook's style may choose (#492, #493). */
-    --serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
-    --display: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
+    --serif: 'Source Serif 4', 'Noto Sans Symbols 2', Georgia, 'Times New Roman', serif;
+    --display: 'Space Grotesk', 'Noto Sans Symbols 2', 'Segoe UI', system-ui, sans-serif;
     /* The type scale (#544): every size the interface writes in is one of
      these. A size relative to its parent (`em`) and the size a note's style
      gives a heading stay what they are. */
@@ -649,6 +654,40 @@
   padding: 0 20px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
+}
+
+/* The strip of the free subscription (#705): what this space is, under the
+   menu of the product, calm, in the soft blue of the brand. */
+.app-shell:has(> .app-menu-row):has(> .free-notice) {
+  grid-template-rows: auto auto auto 1fr;
+}
+.free-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  padding: 10px 20px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+.free-notice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 32ch;
+}
+.free-notice-failure {
+  color: var(--danger);
+}
+@media (max-width: 720px) {
+  .free-notice {
+    padding: 10px 12px;
+  }
 }
 .top-menu {
   display: flex;
@@ -2220,6 +2259,46 @@
 .note-row:hover {
   background: var(--hover);
   text-decoration: none;
+}
+/* An archived note in a list (#740): its name muted, whole again under the
+   pointer or while it is open, and the outline of a box before it. */
+.is-archived {
+  color: var(--text-archived);
+}
+a.is-archived:hover,
+a.is-archived:focus-visible,
+a:hover > .is-archived,
+.tree-note.is-archived.active {
+  color: var(--text);
+}
+.archived-mark {
+  display: inline-flex;
+  margin-inline-end: 5px;
+  vertical-align: -2px;
+}
+.archived-mark svg {
+  flex: none;
+}
+/* A row that lays its parts out keeps its own gap between them. */
+.note-row > .archived-mark {
+  margin-inline-end: 0;
+}
+/* Beside the title of the note itself, the word with it. */
+.note-archived {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-inline-start: 0.6rem;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  font-family: var(--display);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-soft);
+  white-space: nowrap;
+  vertical-align: middle;
 }
 /* A note written against a context that had changed (#350), marked at the end
    of its row. */
@@ -7397,6 +7476,81 @@ button.attachment-thumb:focus-visible {
   color: var(--text-soft);
 }
 
+/* The question about an e-mail with no subscription, in the place of the
+   button that shared (#741). */
+.share-invite {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+.share-invite p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.share-invite-title {
+  font-weight: 600;
+}
+.share-invite .share-form-actions {
+  gap: 8px;
+  margin-top: 4px;
+}
+/* Its two actions leave no room for the address, which takes a line of its own. */
+.share-person.is-invited .share-person-email {
+  flex: 1 0 100%;
+}
+.share-person.is-invited .share-person-role {
+  margin-right: auto;
+}
+.share-person-role {
+  font-size: var(--text-2xs);
+  color: var(--text-soft);
+}
+
+/* The person a notebook is shared with, picked from the members of the
+   organization (#707): the list of the field of several values (#629) under
+   the field, each member with their face, name and e-mail. */
+.share-person-control {
+  position: relative;
+}
+.share-member-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.share-member-name,
+.share-member-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-member-name {
+  font-size: var(--text-sm);
+}
+.share-member-email {
+  font-size: var(--text-2xs);
+  color: var(--text-soft);
+}
+
+/* The members of the organization (#707): a list as every list of the
+   product (#647), the face beside the name. */
+.members-list .member-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.members-list .member-email {
+  color: var(--text-soft);
+}
+/* The search of the members, asked of the server from two letters (#738). */
+.members-search {
+  max-width: 28rem;
+}
+
 /* The notifications of the top bar: the button of the Controles, and a panel
    of the width and placement of Transfers (#205, #256). */
 .notifications-menu {
@@ -8684,6 +8838,10 @@ button.attachment-thumb:focus-visible {
    block may choose: Source Serif 4, decided by the owner (#492, #493), and
    the app's code face, on the screen and on paper alike (#584). */
 .markdown {
+  /* The renderer's own sans stack holds no face for a table block's sort
+     marker, ▲ and ▼: a note draws in the app's, which falls back on one that
+     does (#722, #732). */
+  --markdown-font-sans: var(--sans);
   --markdown-font-serif: var(--serif);
   --markdown-font-mono: var(--mono);
   --markdown-title-size: var(--title-size);
@@ -9651,6 +9809,16 @@ button.attachment-thumb:focus-visible {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+/* A connection allowed at addresses no known assistant has (#708): the
+   orange of the alert the consent page showed, as a mark beside the words. */
+.connections-unexpected {
+  margin-top: 4px;
+  padding-left: 8px;
+  border-left: 3px solid var(--signal);
+  font-size: var(--text-xs);
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 .audit-filters {
   display: grid;

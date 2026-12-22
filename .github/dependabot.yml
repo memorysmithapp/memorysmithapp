@@ -1,8 +1,11 @@
-# The organisation's own packages, and nothing else (#291). The reading page
-# draws a note with @memorysmithapp/markdown-renderer and follows its latest
-# release: the range in package.json admits every 0.x, and the lockfile is what
-# pins a version, so a new release arrives as a pull request that changes the
-# lockfile, where CI and the review decide.
+# The organisation's own packages (#291), and the actions the workflows run.
+# The reading page draws a note with @memorysmithapp/markdown-renderer and
+# follows its latest release: the range in package.json admits every 0.x, and
+# the lockfile is what pins a version, so a new release arrives as a pull
+# request that changes the lockfile, where CI and the review decide. An action
+# of another repository is pinned by the commit of its release, the release in
+# a comment, which `pnpm quality` checks: a new release arrives the same way, as
+# a pull request that moves both.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -12,5 +15,11 @@ updates:
     allow:
       - dependency-name: '@memorysmithapp/*'
     versioning-strategy: lockfile-only
+    commit-message:
+      prefix: chore(deps)
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: daily
     commit-message:
       prefix: chore(deps)

@@ -147,6 +147,13 @@ export const removeFolderRequestSchema = z.object({
   policy: removalPolicySchema,
 });
 
+/**
+ * Since when a note is archived, and who archived it (#740): set aside by the
+ * person, it stays theirs to read and an agent is given its name, never its
+ * content (RN-KNW-120).
+ */
+export const noteArchivedSchema = z.object({ at: instantSchema, by: authorshipSchema });
+
 export const noteSummarySchema = z.object({
   noteId: ulidSchema,
   notebookId: ulidSchema,
@@ -166,6 +173,8 @@ export const noteSummarySchema = z.object({
    * written (#348); absent when it declared none, or nothing had changed.
    */
   staleContext: z.array(contextPartSchema).optional(),
+  /** Absent when the note is not archived (#740). */
+  archived: noteArchivedSchema.optional(),
   /** On the answer of a write only: the context it declared had changed (#348). */
   contextChanged: contextChangedSchema.optional(),
 });

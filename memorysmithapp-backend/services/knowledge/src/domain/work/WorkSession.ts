@@ -131,12 +131,36 @@ export interface WorkCall {
   readonly notebook: string | null;
   /** The folder a note write lands in, and whether it carries a Template. */
   readonly folder?: { readonly folderId: string; readonly hasTemplate: boolean } | null;
+  /**
+   * The agent profile the write is made as, by name, whatever its case (#710):
+   * only an intent that works as it lets the write through. Left out, the
+   * write is made as the profile every intent that releases it works as.
+   */
+  readonly profile?: string | null;
+}
+
+/** A write that ran, with the intent the gate let it through by, when the connector names it (#710). */
+export interface WorkDone extends WorkCall {
+  readonly intent?: number | null;
+  readonly createdNotebook?: string | null;
 }
 
 /** Why the gate refused, for the connector to word its answer. */
 export type WorkRefusal =
   | { readonly reason: 'closed' | 'abandoned'; readonly sessionId: string }
-  | { readonly reason: 'outside-plan'; readonly tool: string; readonly notebook: string | null }
+  | {
+      readonly reason: 'outside-plan';
+      readonly tool: string;
+      readonly notebook: string | null;
+      /** The profile the write named, which no intent that releases it works as (#710). */
+      readonly profile?: string;
+    }
+  | {
+      readonly reason: 'profile-required';
+      readonly tool: string;
+      /** The profiles the intents that release it work as, null for one that works as none. */
+      readonly profiles: readonly (string | null)[];
+    }
   | {
       readonly reason: 'reads-missing';
       readonly tool: string;
@@ -291,7 +315,10 @@ export class WorkSession {
   /**
    * The gate (RN-KNW-101): the intent that lets this write through, or why
    * none does. An operation no intent releases is outside the plan; one an
-   * intent releases runs once that intent's reads are done.
+   * intent releases runs once that intent's reads are done. When the intents
+   * that release it work as different agent profiles, the write names the one
+   * it is made as, since the server cannot tell which the agent wrote as
+   * (#710, RN-KNW-107).
    */
   check(
     rules: WorkRules,
@@ -300,14 +327,57 @@ export class WorkSession {
   ): Result<number, DomainError> {
     const open = this.mustBeOpen(rules, now);
     if (!open.ok) return open;
-    const candidates = this.candidatesFor(rules, call);
-    if (candidates.length === 0) {
+    const releasing = this.candidatesFor(rules, call);
+    if (releasing.length === 0) {
       return err(
         refused(
           `${call.tool} is not in the plan of this Work session` +
             (call.notebook ? ` for the notebook ${call.notebook}` : '') +
             '. Revise the intent: declare it with add_intent, naming the kind that releases it and the notebook, and read what that kind asks before going on.',
           { reason: 'outside-plan', tool: call.tool, notebook: call.notebook },
+        ),
+      );
+    }
+    const wanted = call.profile?.trim() || null;
+    const candidates = wanted
+      ? releasing.filter((index) => this.profileKeyOf(index) === wanted.toLowerCase())
+      : releasing;
+    if (wanted && candidates.length === 0) {
+      return err(
+        refused(
+          `No intent of this Work session that releases ${call.tool}` +
+            (call.notebook ? ` in the notebook ${call.notebook}` : '') +
+            ` works as the agent profile ${wanted}; they work as ${this.profilesOf(releasing).join(', ')}. ` +
+            `Write as the profile of one of them, or declare an intent that works as ${wanted} with add_intent.`,
+          {
+            reason: 'outside-plan',
+            tool: call.tool,
+            notebook: call.notebook,
+            profile: wanted,
+          },
+        ),
+      );
+    }
+    if (!wanted && new Set(candidates.map((index) => this.profileKeyOf(index))).size > 1) {
+      const profiles = [
+        ...new Map(
+          candidates.map((index) => [
+            this.profileKeyOf(index),
+            this._intents[index]?.profile?.name ?? null,
+          ]),
+        ).values(),
+      ];
+      return err(
+        refused(
+          `${call.tool} is released by intents of this Work session that work as different agent profiles: ` +
+            candidates
+              .map(
+                (index) =>
+                  `intent ${index + 1} as ${this._intents[index]?.profile?.name ?? 'no profile'}`,
+              )
+              .join(', ') +
+            `. Name the one you write as in profile, and call ${call.tool} again.`,
+          { reason: 'profile-required', tool: call.tool, profiles },
         ),
       );
     }
@@ -330,25 +400,50 @@ export class WorkSession {
   }
 
   /**
-   * A write that ran: its step is done, and a notebook it created joins the
-   * intent that created it, read by the very act of creating it.
+   * The intents a write that ran is credited to (#710): the one the gate let
+   * it through by, and every other whose reads were done that releases it as
+   * the same agent profile, so a note that is the step of keeping a file and
+   * of writing notes counts for both. A write made as another profile counts
+   * for none of that profile's intents. With no intent named, the first that
+   * the gate would have let it through by.
    */
-  done(
-    rules: WorkRules,
-    call: WorkCall & { createdNotebook?: string | null },
-    now: Instant = Instant.now(),
-  ): void {
-    const candidates = this.candidatesFor(rules, call);
-    const index =
-      candidates.find((each) => this.missingFor(rules, each, call).length === 0) ?? candidates[0];
-    if (index === undefined) return;
+  credited(rules: WorkRules, call: WorkDone): { by: number; intents: number[] } | null {
+    const wanted = call.profile?.trim().toLowerCase() || null;
+    const releasing = this.candidatesFor(rules, call).filter(
+      (index) => !wanted || this.profileKeyOf(index) === wanted,
+    );
+    const ready = releasing.filter((index) => this.missingFor(rules, index, call).length === 0);
+    const named =
+      typeof call.intent === 'number' && releasing.includes(call.intent) ? call.intent : undefined;
+    const by = named ?? ready[0] ?? releasing[0];
+    if (by === undefined) return null;
+    const as = this.profileKeyOf(by);
+    return {
+      by,
+      intents: [
+        by,
+        ...ready.filter((index) => index !== by && this.profileKeyOf(index) === as),
+      ].sort((a, b) => a - b),
+    };
+  }
+
+  /**
+   * A write that ran: its step is done in each intent it is credited to, and
+   * a notebook it created joins the intent that created it, read by the very
+   * act of creating it.
+   */
+  done(rules: WorkRules, call: WorkDone, now: Instant = Instant.now()): void {
+    const credited = this.credited(rules, call);
+    if (!credited) return;
     this._intents = this._intents.map((intent, at) => {
-      if (at !== index) return intent;
+      if (!credited.intents.includes(at)) return intent;
       return {
         ...intent,
         ran: intent.ran.includes(call.tool) ? intent.ran : [...intent.ran, call.tool],
         created:
-          call.createdNotebook && !intent.created.includes(call.createdNotebook)
+          at === credited.by &&
+          call.createdNotebook &&
+          !intent.created.includes(call.createdNotebook)
             ? [...intent.created, call.createdNotebook]
             : intent.created,
       };
@@ -456,6 +551,54 @@ export class WorkSession {
     };
   }
 
+  /**
+   * The session as one notebook shows it (RN-KNW-103): the intents that
+   * touched that notebook, each naming it alone and keeping its profile only
+   * when that notebook declares it; the reads of that notebook and of the
+   * skills, which belong to none; and the agent's closing summary only when
+   * every intent touched that notebook and no other, since it may speak of
+   * them. Whoever reads the notebook reads this, the owner included. It is a
+   * view and is never saved.
+   */
+  narrowedTo(notebookId: string): WorkSession {
+    const only = (list: readonly string[]): string[] =>
+      list.includes(notebookId) ? [notebookId] : [];
+    const intents = this._intents
+      .filter(
+        (intent) => intent.notebooks.includes(notebookId) || intent.created.includes(notebookId),
+      )
+      .map((intent) => ({
+        ...intent,
+        notebooks: only(intent.notebooks),
+        created: only(intent.created),
+        profile: intent.profile?.notebook === notebookId ? intent.profile : null,
+      }));
+    const reads = this._reads.filter(
+      (key) =>
+        key.startsWith(skillRead('')) ||
+        key === contextRead(notebookId) ||
+        key.startsWith(templateRead(notebookId, '')) ||
+        key.startsWith(profileRead(notebookId, '')),
+    );
+    const alone = this._intents.every((intent) => {
+      const touched = new Set([...intent.notebooks, ...intent.created]);
+      return touched.size === 1 && touched.has(notebookId);
+    });
+    return new WorkSession(
+      this.sessionId,
+      this.userId,
+      this.agent,
+      intents,
+      reads,
+      this.startedAt,
+      this._lastCallAt,
+      this._finishedAt,
+      this._result,
+      alone ? this._summary : null,
+      this.version,
+    );
+  }
+
   private mustBeOpen(rules: WorkRules, now: Instant): Result<void, DomainError> {
     const status = this.statusAt(rules, now);
     if (status === 'open') return ok(undefined);
@@ -468,6 +611,18 @@ export class WorkSession {
         { reason, sessionId: this.sessionId },
       ),
     );
+  }
+
+  /** The profile an intent works as, as the gate compares it: its name in lower case, or null. */
+  private profileKeyOf(index: number): string | null {
+    return this._intents[index]?.profile?.name.toLowerCase() ?? null;
+  }
+
+  /** The profiles some intents work as, each once, as a refusal names them. */
+  private profilesOf(indexes: readonly number[]): string[] {
+    return [
+      ...new Set(indexes.map((index) => this._intents[index]?.profile?.name ?? 'no profile')),
+    ];
   }
 
   private candidatesFor(rules: WorkRules, call: WorkCall): number[] {

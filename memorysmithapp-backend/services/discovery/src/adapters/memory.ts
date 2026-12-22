@@ -240,7 +240,9 @@ export class InMemoryLinkGraph implements LinkGraph {
     const answer = resolveTarget(target, this.names(notebookId));
     return {
       target: answer.target,
-      kind: answer.kind,
+      // The graph keeps no dashboard (§5.10), so it resolves none: a target
+      // that names one is pending here, and the page tells it apart itself.
+      kind: answer.kind === 'dashboard' ? 'pending' : answer.kind,
       by: answer.by,
       notes: answer.noteIds
         .map((noteId) => state.notes.get(noteId))

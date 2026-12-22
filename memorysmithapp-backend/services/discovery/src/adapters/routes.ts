@@ -68,6 +68,11 @@ export interface DiscoveryRequest {
       }
     | null
     | undefined;
+  /**
+   * Whether a connector asks, bound to a person or not: what an archived note
+   * holds is not given to one (RN-DSC-079).
+   */
+  readonly forAgent?: boolean | undefined;
 }
 
 export interface DiscoveryUseCases {
@@ -345,6 +350,7 @@ export function createDiscoveryRoutes(useCases: DiscoveryUseCases): Hono<{ Varia
     const found = await useCases.search(request).execute({
       notebookId,
       query: String(body.query ?? ''),
+      forAgent: request.forAgent,
       ...(typeof body.k === 'number' ? { k: body.k } : {}),
     });
     // What the query looks for, so a note opened from a hit shows where (#610).

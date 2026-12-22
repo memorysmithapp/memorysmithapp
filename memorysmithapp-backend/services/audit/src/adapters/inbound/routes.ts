@@ -32,7 +32,7 @@ import type {
   GetNotebookHistory,
   ReadRevision,
 } from '../../application/index.js';
-import type { GetTimeline, TimelineSource } from './timeline.js';
+import { SAID, type GetTimeline, type TimelineSource } from './timeline.js';
 
 /**
  * The verified context travels with the request. Passing the subscription as a
@@ -50,8 +50,21 @@ export interface AuditRequest {
    * serve its history and its content for a minute.
    */
   readonly holdsNote: (notebookId: string, noteId: string) => Promise<boolean>;
+  /**
+   * Why the content of that note is not given to whoever asks, or null when it
+   * is: an agent reads no revision of an archived note, past ones included
+   * (RN-KNW-121). The rule is Knowledge's, and so is the refusal.
+   */
+  readonly contentRefusal?: (notebookId: string, noteId: string) => Promise<DomainError | null>;
   /** Whether the person asking reads that notebook, live (#446). */
   readonly canRead: (notebookId: string) => Promise<boolean>;
+  /**
+   * Whether the person asking reaches this subscription as a guest, through a
+   * share of one of its notebooks (RN-ACC-026), and not as one of its own
+   * people. A guest reads a notebook's trail only while they read the
+   * notebook; the subscription's own people read a deleted one's too.
+   */
+  readonly guest: boolean;
   /**
    * The notebooks of the Audit page, each read under its own subscription
    * (#602): those the person reaches today, and for the owner the life of the
@@ -73,6 +86,30 @@ export { GetTimeline, lineOfEvent, type TimelineSource } from './timeline.js';
 
 type Variables = { audit: AuditRequest };
 
+/**
+ * What of a payload an entry says: what a line of the timeline says, and
+ * whether the write created what it names, which the connector reads.
+ * Never an address: a share's event names the person it was made with,
+ * whom another reader of the notebook does not see.
+ */
+const ENTRY_SAID: readonly string[] = [...SAID, 'created'];
+
+function payloadOf(event: AuditEvent): Record<string, unknown> {
+  const said: Record<string, unknown> = {};
+  for (const key of ENTRY_SAID) {
+    const value = event.payload[key];
+    if (
+      typeof value === 'string' ||
+      typeof value === 'number' ||
+      typeof value === 'boolean' ||
+      Array.isArray(value)
+    ) {
+      said[key] = value;
+    }
+  }
+  return said;
+}
+
 function entryToDto(event: AuditEvent): Record<string, unknown> {
   return {
     eventId: event.eventId,
@@ -84,7 +121,7 @@ function entryToDto(event: AuditEvent): Record<string, unknown> {
     contentRef: event.contentRef ? event.contentRef.toJSON() : null,
     message: typeof event.payload['message'] === 'string' ? event.payload['message'] : null,
     session: typeof event.payload['session'] === 'string' ? event.payload['session'] : null,
-    payload: event.payload,
+    payload: payloadOf(event),
   };
 }
 
@@ -132,6 +169,8 @@ export function createAuditRoutes(useCases: AuditUseCases): Hono<{ Variables: Va
     const noteId = c.req.param('n') ?? '';
     const denied = await guardNote(request, c.req.param('v') ?? '', noteId);
     if (denied) return fail(c, denied);
+    const refused = await request.contentRefusal?.(c.req.param('v') ?? '', noteId);
+    if (refused) return fail(c, refused);
 
     const read = await useCases.readRevision(request).execute({
       noteId,
@@ -151,6 +190,8 @@ export function createAuditRoutes(useCases: AuditUseCases): Hono<{ Variables: Va
     const noteId = c.req.param('n') ?? '';
     const denied = await guardNote(request, c.req.param('v') ?? '', noteId);
     if (denied) return fail(c, denied);
+    const refused = await request.contentRefusal?.(c.req.param('v') ?? '', noteId);
+    if (refused) return fail(c, refused);
 
     const read = await useCases.readRevision(request).execute({
       noteId,
@@ -178,10 +219,15 @@ export function createAuditRoutes(useCases: AuditUseCases): Hono<{ Variables: Va
     const request = c.get('audit');
     const notebookId = c.req.param('v') ?? '';
     /**
-     * No check of the notebook here, and that is the point: the activity of a
-     * notebook somebody DELETED is what a trail exists to answer, the deletion
-     * itself included. The subscription is what bounds this read.
+     * The subscription's own people get no check of the notebook, and that is
+     * the point: the activity of a notebook somebody DELETED is what a trail
+     * exists to answer, the deletion itself included, and the subscription is
+     * what bounds their read. A guest reads it only while they read the
+     * notebook, and anything else answers as missing (INV-09).
      */
+    if (request.guest && !(await request.canRead(notebookId))) {
+      return fail(c, DomainError.notFound('Notebook not found'));
+    }
     const activity = await useCases.notebookActivity(request).execute({
       notebookId,
       from: c.req.query('from'),

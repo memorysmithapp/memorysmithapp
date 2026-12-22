@@ -20,6 +20,9 @@ import type { Construct } from 'constructs';
 import { ServiceLambda } from '../constructs/service-lambda.js';
 import { accessLogOf } from '../constructs/access-log.js';
 import { hostOf } from '../constructs/deployment.js';
+import { ApiEdge, edgeSecretOf } from '../constructs/edge-protection.js';
+import type { EnvironmentConfig } from '../config/environments.js';
+import { EDGE_SECRET_VARIABLE } from '@memorysmithapp/contracts';
 import { CONNECTOR_BINDING_ROUTE } from './api.stack.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -27,6 +30,8 @@ import { dirname, join } from 'node:path';
 const here = dirname(fileURLToPath(import.meta.url));
 
 export interface AgentStackProps extends StackProps {
+  /** Whose environment this is, and whether the WAF is in front of the connector (#709). */
+  readonly environment: EnvironmentConfig;
   /** Absent on the default endpoints of AWS, where `mcpDomainName` is the name AWS gave. */
   hostedZone?: route53.IHostedZone | undefined;
   certificate?: acm.ICertificate | undefined;
@@ -41,7 +46,9 @@ export interface AgentStackProps extends StackProps {
    * Where the tools reach the other contexts. svc-agent forwards the caller's
    * own token, so the subscription that arrives at the core is the one fixed
    * at consent, and the connector recorded as the agent is the one the proxy
-   * bound that token to (ADR-009).
+   * bound that token to (ADR-009). Behind the WAF the connector reaches
+   * the core at the address API Gateway gave it instead, with the header of
+   * the edge, so its calls are never counted against an address (#709).
    */
   internalApiOrigin: string;
   /** The API of the core, whose connector binding route this function alone may invoke. */
@@ -65,6 +72,11 @@ export class AgentStack extends Stack {
     super(scope, id, props);
 
     const publicOrigin = `https://${props.mcpDomainName}`;
+    // Built from the id of the API, which this stack already imports for the
+    // binding route, so turning the WAF off removes no export it still reads.
+    const coreOrigin = props.environment.waf
+      ? `https://${props.coreApi.apiId}.execute-api.${this.region}.${this.urlSuffix}`
+      : props.internalApiOrigin;
     const cognitoDomain = props.hostedUiOrigin;
     const cognitoIssuer = `https://cognito-idp.${this.region}.amazonaws.com/${props.userPool.userPoolId}`;
 
@@ -109,10 +121,14 @@ export class AgentStack extends Stack {
         PROXY_CLIENT_ID: props.proxyClient.userPoolClientId,
         ...(props.directProvider ? { IDENTITY_PROVIDER: props.directProvider } : {}),
         STATE_SECRET_ID: stateSecret.secretArn,
-        INTERNAL_API_ORIGIN: props.internalApiOrigin,
+        INTERNAL_API_ORIGIN: coreOrigin,
         UPLOADS_ORIGIN: props.uploadsOrigin,
         // Off, the connector serves none of the community's tools.
         COMMUNITY: props.community ? 'on' : 'off',
+        // What it checks every request for, and adds to every call to the core (#709).
+        ...(props.environment.waf
+          ? { [EDGE_SECRET_VARIABLE]: edgeSecretOf(props.environment) }
+          : {}),
       },
     });
     const fn = service.function;
@@ -134,8 +150,10 @@ export class AgentStack extends Stack {
       }),
     );
 
+    // Behind the WAF the host of the connector is its distribution's (#709).
+    const waf = props.environment.waf;
     const domainName =
-      props.hostedZone && props.certificate
+      props.hostedZone && props.certificate && !waf
         ? new apigwv2.DomainName(this, 'McpDomain', {
             domainName: props.mcpDomainName,
             certificate: props.certificate,
@@ -151,20 +169,37 @@ export class AgentStack extends Stack {
     // One line per request the gateway answered, its refusals included.
     accessLogOf(this, 'McpAccessLogs', api);
 
-    if (props.hostedZone && domainName) {
+    const edge = waf
+      ? new ApiEdge(this, 'McpEdge', {
+          environment: props.environment,
+          waf,
+          surface: 'mcp',
+          httpApi: api,
+          domainName: props.hostedZone ? props.mcpDomainName : undefined,
+          certificate: props.hostedZone ? props.certificate : undefined,
+        })
+      : null;
+
+    // The same record, moved to the distribution behind the WAF (#709).
+    const target = edge
+      ? new targets.CloudFrontTarget(edge.distribution)
+      : domainName
+        ? new targets.ApiGatewayv2DomainProperties(
+            domainName.regionalDomainName,
+            domainName.regionalHostedZoneId,
+          )
+        : null;
+    if (props.hostedZone && target) {
       new route53.ARecord(this, 'McpAliasRecord', {
         zone: props.hostedZone,
         recordName: props.mcpDomainName,
-        target: route53.RecordTarget.fromAlias(
-          new targets.ApiGatewayv2DomainProperties(
-            domainName.regionalDomainName,
-            domainName.regionalHostedZoneId,
-          ),
-        ),
+        target: route53.RecordTarget.fromAlias(target),
       });
     } else {
       // What the next synthesis of the delivery reads back as this host (#342).
-      new CfnOutput(this, 'McpHost', { value: hostOf(api.apiEndpoint) });
+      new CfnOutput(this, 'McpHost', {
+        value: edge ? edge.distribution.distributionDomainName : hostOf(api.apiEndpoint),
+      });
     }
 
     new CfnOutput(this, 'McpEndpoint', { value: `${publicOrigin}/mcp` });

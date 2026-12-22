@@ -871,6 +871,45 @@ describe('Discovery queries', () => {
     expect(health.value.orphans.map((note) => note.name)).toEqual(['Nota solta']);
   });
 
+  it('leaves an archived note out of what is loose, and its links out of what is pending (#740)', async () => {
+    // RN-DSC-079: nothing about an archived note is left to do.
+    const known = await deps.catalog.listNotes(NOTEBOOK);
+    await deps.graph.replaceOutgoing(NOTEBOOK, known[2] as never, [
+      { name: 'Ninguém', anchor: null },
+    ]);
+    const before = await new NotebookHealth(deps).execute({ notebookId: NOTEBOOK });
+    expect(before.ok && before.value.pending).toHaveLength(1);
+
+    deps.catalog.set(
+      NOTEBOOK,
+      known.map((note) =>
+        note.noteId === 'n3' || note.noteId === 'n4' ? { ...note, archived: true as const } : note,
+      ),
+    );
+    const after = await new NotebookHealth(deps).execute({ notebookId: NOTEBOOK });
+    expect(after.ok && after.value.orphans).toEqual([]);
+    expect(after.ok && after.value.pending).toEqual([]);
+  });
+
+  it('never answers an archived note to an agent, and answers it to a person last (#740)', async () => {
+    // RN-DSC-079.
+    const known = await deps.catalog.listNotes(NOTEBOOK);
+    deps.catalog.set(
+      NOTEBOOK,
+      known.map((note) => (note.noteId === 'n1' ? { ...note, archived: true as const } : note)),
+    );
+    const search = async (forAgent: boolean) => {
+      const found = await new SearchNotes(deps).execute({
+        notebookId: NOTEBOOK,
+        query: 'prazo',
+        forAgent,
+      });
+      return found.ok ? found.value.map((hit) => hit.note.noteId) : [];
+    };
+    expect(await search(true)).toEqual(['n3']);
+    expect(await search(false)).toEqual(['n3', 'n1']);
+  });
+
   it('searches over the name', async () => {
     const found = await new SearchNotes(deps).execute({
       notebookId: NOTEBOOK,
@@ -1046,6 +1085,48 @@ describe('Where the links of a note go (RN-AGT-034)', () => {
       by: null,
       notes: [],
     });
+  });
+
+  it('names the dashboard a pending target names, and nothing for any other (§5.10, #721)', async () => {
+    const graph = new InMemoryLinkGraph();
+    await graph.replaceOutgoing(
+      NOTEBOOK,
+      { noteId: 'n1', name: 'Índice', aliases: [], folderId: 'f1' },
+      [
+        { name: 'dashboard: Painel da Adega ', anchor: null },
+        { name: 'Dashboard:Painel', anchor: null },
+        { name: 'dashboard:', anchor: null },
+        { name: 'Safra 2026', anchor: null },
+      ],
+    );
+    const deps = {
+      graph,
+      facets: new InMemoryFacetIndex(),
+      catalog: new InMemoryNoteCatalog(),
+      content: new InMemoryContentIndex(),
+    };
+
+    const found = await new NoteLinks(deps).execute({ notebookId: NOTEBOOK, noteId: 'n1' });
+    expect(found.ok).toBe(true);
+    if (!found.ok) return;
+    const byTarget = new Map(found.value.map((link) => [link.target, link]));
+    // Never an edge: the graph keeps it pending, and says which dashboard it names.
+    expect(byTarget.get('dashboard: Painel da Adega ')).toMatchObject({
+      kind: 'pending',
+      dashboard: 'Painel da Adega',
+    });
+    // The prefix is lower case, and names nothing alone.
+    expect(byTarget.get('Dashboard:Painel')).not.toHaveProperty('dashboard');
+    expect(byTarget.get('dashboard:')).not.toHaveProperty('dashboard');
+    expect(byTarget.get('Safra 2026')).not.toHaveProperty('dashboard');
+
+    const health = await new NotebookHealth(deps).execute({ notebookId: NOTEBOOK });
+    expect(health.ok).toBe(true);
+    if (!health.ok) return;
+    const named = health.value.pending.filter((link) => link.dashboard !== undefined);
+    expect(named.map((link) => [link.targetName, link.dashboard])).toEqual([
+      ['dashboard: Painel da Adega ', 'Painel da Adega'],
+    ]);
   });
 
   it('answers nothing for a note the projection does not hold', async () => {

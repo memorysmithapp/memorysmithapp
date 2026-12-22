@@ -389,6 +389,29 @@ test.describe('notes', () => {
     expect((await owner.ok<Note>('GET', path)).content).toContain('- [x] second');
   });
 
+  test('[route:POST /knowledge/notebooks/:v/notes/:n/archive] [route:POST /knowledge/notebooks/:v/notes/:n/unarchive] archives a note without a revision, and the person still reads it (#740)', async ({
+    owner,
+    notebook,
+  }) => {
+    const aside = await owner.ok<Note>('POST', notesPath(notebook), {
+      folderId: notebook.folderId,
+      content: '---\nname: Set aside\n---\n\nWeighed and not chosen.\n',
+    });
+    const path = `${notesPath(notebook)}/${aside.noteId}`;
+    const before = await owner.ok<Note>('GET', path);
+    const archived = await owner.call<{ archived?: { at: string } }>('POST', `${path}/archive`);
+    expect(archived.status).toBe(200);
+    expect(archived.body.archived?.at).toBeTruthy();
+    const read = await owner.ok<Note & { archived?: unknown }>('GET', path);
+    expect(read.content).toContain('Weighed and not chosen.');
+    expect(read.archived).toBeTruthy();
+    expect(read.revision.versionId).toBe(before.revision.versionId);
+
+    const back = await owner.call<{ archived?: unknown }>('POST', `${path}/unarchive`);
+    expect(back.status).toBe(200);
+    expect(back.body.archived).toBeUndefined();
+  });
+
   test('[route:POST /knowledge/notebooks/:v/notes/:n/reorder] [route:POST /knowledge/notebooks/:v/notes/:n/move] puts a note after another, and moves one to another folder', async ({
     owner,
     notebook,

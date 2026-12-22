@@ -1,7 +1,8 @@
 /**
  * The community catalog (#360): publishing a model, withdrawing it, finding
- * and reading what is published, and creating a notebook from it. Only its
- * author withdraws a model (#439).
+ * and reading what is published, and creating a notebook from it. Its author
+ * withdraws a model, and so does the operator of the installation, saying why
+ * (RN-PRT-100); nobody reports one (#439).
  *
  * A published model is read where it is, in its author's subscription,
  * through its catalog entry and nothing else (#356): the entry names the
@@ -195,6 +196,8 @@ export class PublishModel {
       ...model,
       publicId: entry.publicId,
       licenceAcceptedAt: model.licenceAcceptedAt ?? now,
+      // Published again, what the operator's withdrawal said is past (RN-PRT-100).
+      withdrawal: null,
     });
     await this.deps.events.publish([
       publicationEvent(this.caller, 'ModelPublished', input.by, {
@@ -226,6 +229,93 @@ export class WithdrawModel {
       publicationEvent(this.caller, 'ModelWithdrawn', by, {
         notebookId,
         publicId: model.publicId,
+      }),
+    ]);
+    return ok();
+  }
+}
+
+/** The platform administrator, who withdraws a published model and reads nothing of it (INV-12). */
+export interface CatalogOperator {
+  readonly isPlatformAdmin: boolean;
+}
+
+/**
+ * Where the operator's withdrawal writes in the subscription an entry names
+ * (RN-PRT-100): the model, to say it was withdrawn and why, and the outbox of
+ * its notebook, which the trail is written from. Nothing that reads a note is
+ * among them (INV-12), and the subscription is the entry's, never a request's
+ * (INV-02).
+ */
+export interface WithdrawnModelOf {
+  (entry: Pick<CatalogEntry, 'subscriptionId'>): {
+    readonly models: ModelStore;
+    readonly events: EventPublisher;
+  };
+}
+
+export interface OperatorWithdrawalDependencies {
+  readonly catalog: CatalogStore;
+  readonly cache: CatalogCache;
+  readonly of: WithdrawnModelOf;
+}
+
+const WITHDRAWAL_REASON_MAX = 500;
+
+/**
+ * The operator of the installation withdraws a published model (RN-PRT-100):
+ * by its public identifier, which the catalog shows, saying why. The entry
+ * goes, as the owner's withdrawal takes it, and the edge forgets it; the model
+ * says it was withdrawn by the operator and why, until its owner publishes it
+ * again, which is a new publication; the trail of its notebook records it under
+ * the operator's authorship (INV-07). Nothing of the notebook is read, and what
+ * was created from the model is untouched.
+ */
+export class WithdrawByOperator {
+  constructor(
+    private readonly deps: OperatorWithdrawalDependencies,
+    private readonly operator: CatalogOperator,
+  ) {}
+
+  async execute(input: {
+    publicId: string;
+    reason: string;
+    by: Authorship;
+  }): Promise<Result<void, DomainError>> {
+    // A person who is not the operator meets nothing here (INV-09).
+    if (!this.operator.isPlatformAdmin) return err(DomainError.forbidden('Not found'));
+    const reason = input.reason.trim();
+    if (!reason || reason.length > WITHDRAWAL_REASON_MAX) {
+      return err(
+        DomainError.validation(
+          `A withdrawal says why, in 1 to ${WITHDRAWAL_REASON_MAX} characters: the owner reads it`,
+        ),
+      );
+    }
+    const entry = await this.deps.catalog.get(input.publicId);
+    if (!entry) return err(DomainError.notFound('Model not found'));
+    const subscriptionId = SubscriptionId.fromClaim(entry.subscriptionId);
+    if (!subscriptionId.ok) return err(DomainError.notFound('Model not found'));
+
+    const { models, events } = this.deps.of(entry);
+    await this.deps.catalog.remove(entry.publicId);
+    const model = await models.get(entry.notebookId);
+    if (model && model.publicId === entry.publicId) {
+      await models.put({
+        ...model,
+        publicId: null,
+        withdrawal: { by: 'operator', reason, at: Instant.now().toISOString() },
+      });
+    }
+    await this.deps.cache.invalidate(entry.publicId);
+    await events.publish([
+      createEvent({
+        type: 'ModelWithdrawnByOperator',
+        subscriptionId: subscriptionId.value,
+        subject: 'NOTEBOOK',
+        subjectId: entry.notebookId,
+        authorship: input.by,
+        payload: { notebookId: entry.notebookId, publicId: entry.publicId, reason },
       }),
     ]);
     return ok();
@@ -349,7 +439,13 @@ export class ReadCatalogContents {
   }
 }
 
-/** The history of a published model: when and what, never who (#431). */
+/**
+ * The history of a published model: when and what, never who (#431), and only
+ * from its publication (RN-PRT-068). The instant is the entry's `publishedAt`:
+ * publishing again while published keeps it, and withdrawing removes the
+ * entry, so a model published again after a withdrawal starts a new entry, and
+ * a new history, at that publication.
+ */
 export class ReadCatalogHistory {
   constructor(private readonly deps: CatalogReading & { readonly readingOf: ReadingOf }) {}
 
@@ -363,7 +459,9 @@ export class ReadCatalogHistory {
   > {
     const entry = await visible(this.deps, publicId);
     if (!entry) return err(DomainError.notFound('Model not found'));
-    const history = await this.deps.readingOf(entry).history(entry.notebookId);
+    // An entry that says no instant shows nothing rather than everything.
+    if (!entry.publishedAt) return ok({ changes: [], truncated: false });
+    const history = await this.deps.readingOf(entry).history(entry.notebookId, entry.publishedAt);
     return ok({
       // Nor the profile the connector wrote as, which says who as much (#586).
       changes: history.changes.map(

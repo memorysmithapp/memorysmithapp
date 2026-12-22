@@ -1,7 +1,8 @@
 /**
  * The reports of `pnpm tools report`: what the account costs, and who uses an
- * environment (#580). Everything here is pure: `report.ts` reads AWS and hands
- * these functions plain records, so what a report says is tested without AWS.
+ * environment (#580, #704). Everything here is pure: `report.ts` reads AWS,
+ * through `cost-explorer.ts` for the costs, and hands these functions plain
+ * records, so what a report says is tested without AWS.
  *
  * Neither report reads customer content, which the operator of the platform
  * does not reach: the people report counts notebooks by their keys and never
@@ -76,7 +77,30 @@ export interface MonthCost {
   readonly environments: readonly EnvironmentCost[];
   /** Production and the untagged share, which serve the people of production. */
   readonly serving: number;
+  /**
+   * Whether the month has a cost and every amount of it is untagged: what Cost
+   * Explorer shows while the tags are inactive in the account that pays the bill.
+   */
+  readonly untaggedOnly: boolean;
   readonly people?: MonthPeople;
+}
+
+/** The costs of one member account of an organization, month by month. */
+export interface AccountCost {
+  readonly account: string;
+  /** The environment declared for it, or its name in the organization. */
+  readonly name: string;
+  readonly months: readonly MonthCost[];
+}
+
+/**
+ * Whether an environment serves people, so that its cost per person means
+ * something (#704): production, or an installation of somebody else. Staging's
+ * people are the maintainers and the accounts of the functional suite, and its
+ * cost follows the deliveries and the test runs, not them.
+ */
+export function servesPeople(environment: string): boolean {
+  return environment !== 'staging';
 }
 
 /** A value of a tag as Cost Explorer groups it, `app:environment$staging`, without its key. */
@@ -128,6 +152,10 @@ export function costsByMonth(input: {
       total,
       environments,
       serving,
+      untaggedOnly:
+        environments.length > 0 &&
+        environments.every((environment) => environment.environment === '') &&
+        Math.abs(total) >= 0.005,
       ...(people ? { people } : {}),
     };
   });
@@ -155,51 +183,104 @@ function percent(part: number, whole: number): string {
   return whole > 0 ? `${Math.round((part / whole) * 100)}%` : '';
 }
 
-/** The costs as a person reads them in a terminal. */
+/**
+ * The costs as a person reads them in a terminal: of the account of the
+ * credentials, or, given `accounts`, of each member account of the
+ * organization whose management account the credentials are of (#704).
+ */
 export function costLines(input: {
   readonly account: string;
   readonly requests: number;
-  readonly months: readonly MonthCost[];
+  readonly months?: readonly MonthCost[];
+  readonly accounts?: readonly AccountCost[];
   readonly peopleOf?: string;
 }): string[] {
+  const cost = `in US$, from Cost Explorer (${input.requests} requests, US$ ${(input.requests * 0.01).toFixed(2)}).`;
   const lines = [
-    `Costs of account ${input.account}, in US$, from Cost Explorer ` +
-      `(${input.requests} requests, US$ ${(input.requests * 0.01).toFixed(2)}).`,
+    input.accounts
+      ? `Costs of the organization of management account ${input.account}, by member account, ${cost}`
+      : `Costs of account ${input.account}, ${cost}`,
   ];
-  for (const month of input.months) {
+  const peopleOf = input.peopleOf ?? 'production';
+  const perPerson = servesPeople(peopleOf);
+  if (!perPerson) {
+    lines.push(
+      `${peopleOf} serves no people of its own: its cost follows the deliveries and the test runs, ` +
+        'so there is no cost per person.',
+    );
+  }
+  const heading = (month: { month: string; estimated: boolean }): string =>
+    `${month.month}${month.estimated ? ' (estimate, still open)' : ' (closed)'}`;
+
+  if (!input.accounts) {
+    for (const month of input.months ?? []) {
+      lines.push('', row(heading(month), month.total));
+      lines.push(...monthLines(month, '  ', perPerson ? peopleOf : undefined));
+    }
+    return lines;
+  }
+
+  const accounts = input.accounts;
+  for (const [at, name] of (accounts[0]?.months ?? []).map(
+    (month, at) => [at, month.month] as const,
+  )) {
+    const ofAccounts = accounts.map((account) => ({ account, month: account.months[at]! }));
+    const total = sum(ofAccounts.map(({ month }) => month.total));
     lines.push('');
     lines.push(
       row(
-        `${month.month}${month.estimated ? ' (estimate, still open)' : ' (closed)'}`,
-        month.total,
+        heading({ month: name, estimated: ofAccounts.some(({ month }) => month.estimated) }),
+        total,
       ),
     );
-    for (const environment of month.environments) {
+    for (const { account, month } of ofAccounts) {
       lines.push(
         row(
-          `  ${environment.environment || 'untagged'}`,
-          environment.total,
-          percent(environment.total, month.total),
+          `  ${account.name === account.account ? account.name : `${account.name} (${account.account})`}`,
+          month.total,
+          percent(month.total, total),
         ),
       );
-      if (environment.projects.length > 1) {
-        for (const project of environment.projects) {
-          lines.push(row(`    project ${project.name}`, project.amount));
-        }
-      }
-      for (const service of environment.services) {
-        if (Math.abs(service.amount) >= 0.005)
-          lines.push(row(`    ${service.name}`, service.amount));
+      lines.push(...monthLines(month, '    ', perPerson ? peopleOf : undefined));
+    }
+  }
+  return lines;
+}
+
+/** The environments of a month, its notice of inactive tags and its cost per person. */
+function monthLines(month: MonthCost, indent: string, peopleOf: string | undefined): string[] {
+  const lines: string[] = [];
+  for (const environment of month.environments) {
+    lines.push(
+      row(
+        `${indent}${environment.environment || 'untagged'}`,
+        environment.total,
+        percent(environment.total, month.total),
+      ),
+    );
+    if (environment.projects.length > 1) {
+      for (const project of environment.projects) {
+        lines.push(row(`${indent}  project ${project.name}`, project.amount));
       }
     }
-    if (month.people) {
-      const { accounts, active } = month.people;
-      lines.push(
-        `  Per person of ${input.peopleOf ?? 'production'}: production and untagged, ${usd(month.serving)}, ` +
-          `over ${accounts} accounts ${accounts ? usd(month.serving / accounts) : '-'}, ` +
-          `over ${active} active ${active ? usd(month.serving / active) : '-'}.`,
-      );
+    for (const service of environment.services) {
+      if (Math.abs(service.amount) >= 0.005)
+        lines.push(row(`${indent}  ${service.name}`, service.amount));
     }
+  }
+  if (month.untaggedOnly) {
+    lines.push(
+      `${indent}Every amount is untagged: the tags app:environment and app:project are inactive in the`,
+      `${indent}account that pays the bill (pnpm -C memorysmithapp-infra activate-cost-tags, run there).`,
+    );
+  }
+  if (month.people && peopleOf) {
+    const { accounts, active } = month.people;
+    lines.push(
+      `${indent}Per person of ${peopleOf}: production and untagged, ${usd(month.serving)}, ` +
+        `over ${accounts} accounts ${accounts ? usd(month.serving / accounts) : '-'}, ` +
+        `over ${active} active ${active ? usd(month.serving / active) : '-'}.`,
+    );
   }
   return lines;
 }
@@ -226,6 +307,9 @@ export interface SubscriptionRecord {
   readonly ownerId: string;
   readonly status: string;
   readonly quota: string;
+  readonly type?: string;
+  /** The enterprise subscription a member's storage belongs to (#707). */
+  readonly enterpriseId?: string;
 }
 
 export interface ConnectorRecord {
@@ -247,12 +331,19 @@ export interface PersonRow {
   readonly name?: string;
   readonly created: string;
   readonly passwordReplaced: boolean;
+  /** Replaced the temporary password, wrote, or connected an assistant (#737). */
+  readonly signedIn: boolean;
   readonly modified: string;
   /** The latest authored event or connector refresh, empty when there is none. */
   readonly lastActivity: string;
   readonly writes: number;
   readonly through: readonly string[];
-  readonly subscription?: { readonly status: string; readonly quota: string };
+  /** What the account owns: a subscription, or on the enterprise edition the storage of a member (#707). */
+  readonly subscription?: {
+    readonly status: string;
+    readonly quota: string;
+    readonly storage?: boolean;
+  };
   readonly notebooks: number;
   readonly sharedWithThem: number;
 }
@@ -260,7 +351,16 @@ export interface PersonRow {
 export interface PeopleTotals {
   readonly accounts: number;
   readonly neverSignedIn: number;
+  /** Subscriptions, the storages of members aside. */
   readonly subscriptions: number;
+  /** The storages of the members of the enterprise subscription (#707). */
+  readonly storages: number;
+  /** The enterprise subscription, which no account owns, and how many storages it holds. */
+  readonly enterprise?: {
+    readonly subscriptionId: string;
+    readonly status: string;
+    readonly members: number;
+  };
   readonly notebooks: number;
   readonly active7: number;
   readonly active30: number;
@@ -304,7 +404,11 @@ export function peopleRows(input: {
     const events = byAuthor.get(account.userId) ?? [];
     const writing = events.filter((event) => event.type !== REQUEST);
     const passwordReplaced = account.status !== 'FORCE_CHANGE_PASSWORD';
-    const lastActivity = passwordReplaced
+    // A person who signs in through the organization's provider never replaces
+    // the temporary password of the account the provider is linked to (#737):
+    // having written, or connected an assistant, says they signed in.
+    const signedIn = passwordReplaced || writing.length > 0 || connectors.length > 0;
+    const lastActivity = signedIn
       ? latest([
           ...events.map((event) => event.at),
           ...connectors.map((connector) => refreshedAt(connector.expiresAt)),
@@ -321,19 +425,26 @@ export function peopleRows(input: {
       ...(account.name && account.name !== account.email ? { name: account.name } : {}),
       created: account.created,
       passwordReplaced,
+      signedIn,
       modified: account.modified,
       lastActivity,
       writes: writing.length,
       through,
       ...(subscription
-        ? { subscription: { status: subscription.status, quota: subscription.quota } }
+        ? {
+            subscription: {
+              status: subscription.status,
+              quota: subscription.quota,
+              ...(subscription.enterpriseId ? { storage: true } : {}),
+            },
+          }
         : {}),
       notebooks: subscription ? (notebooks.get(subscription.subscriptionId) ?? 0) : 0,
       sharedWithThem: shares.get(account.userId) ?? 0,
     };
   });
 
-  const group = (row: PersonRow): number => (row.writes > 0 ? 0 : row.passwordReplaced ? 1 : 2);
+  const group = (row: PersonRow): number => (row.writes > 0 ? 0 : row.signedIn ? 1 : 2);
   return rows.sort(
     (a, b) =>
       group(a) - group(b) ||
@@ -386,10 +497,25 @@ export function peopleTotals(
         until,
       ),
     ).length;
+  const storages = input.subscriptions.filter((sub) => sub.enterpriseId);
+  const enterprise = input.subscriptions.find(
+    (sub) => sub.type === 'enterprise' && !sub.enterpriseId,
+  );
   return {
     accounts: rows.length,
-    neverSignedIn: rows.filter((row) => !row.passwordReplaced).length,
-    subscriptions: input.subscriptions.length,
+    neverSignedIn: rows.filter((row) => !row.signedIn).length,
+    subscriptions: input.subscriptions.length - storages.length,
+    storages: storages.length,
+    ...(enterprise
+      ? {
+          enterprise: {
+            subscriptionId: enterprise.subscriptionId,
+            status: enterprise.status,
+            members: storages.filter((sub) => sub.enterpriseId === enterprise.subscriptionId)
+              .length,
+          },
+        }
+      : {}),
     notebooks: input.notebooks.length,
     active7: activeSince(7),
     active30: activeSince(30),
@@ -449,7 +575,9 @@ export function peopleLines(input: {
     day(row.modified),
     day(row.lastActivity),
     String(row.writes),
-    row.subscription ? `${row.subscription.status} ${row.subscription.quota}` : '-',
+    row.subscription
+      ? `${row.subscription.storage ? 'storage ' : ''}${row.subscription.status} ${row.subscription.quota}`
+      : '-',
     String(row.notebooks),
     String(row.sharedWithThem),
     row.through.join(', ') || '-',
@@ -469,20 +597,31 @@ export function peopleLines(input: {
       )
       .join('  ');
   const { totals } = input;
+  const enterprise = totals.enterprise
+    ? [
+        `Enterprise subscription ${totals.enterprise.subscriptionId}: ${totals.enterprise.status}, ` +
+          `${totals.enterprise.members} member storage(s); a member's row shows their storage.`,
+        '',
+      ]
+    : [];
   return [
     `Accounts of ${input.environment} and their subscriptions, sorted by writes; dates in UTC.`,
     '',
+    ...enterprise,
     line(header),
     ...cells.map(line),
     '',
-    `${totals.accounts} accounts, ${totals.neverSignedIn} never replaced their temporary password; ` +
-      `${totals.subscriptions} subscriptions, ${totals.notebooks} notebooks, ${totals.writes} writes; ` +
+    `${totals.accounts} accounts, ${totals.neverSignedIn} never signed in; ` +
+      `${totals.subscriptions} subscriptions${totals.storages > 0 ? `, ${totals.storages} storages of members` : ''}, ` +
+      `${totals.notebooks} notebooks, ${totals.writes} writes; ` +
       `active in 7 days ${totals.active7}, in 30 days ${totals.active30}.`,
     '',
     'Writes are the events of the audit trail a person authored, the request of a subscription aside.',
     'Last activity is the latest of those and of a connector refreshing its token: reads are not',
     'recorded, so a person who only reads shows an older date. "Changed" is the last change to the',
     'account in the pool, a new password included; the pool keeps no date of the password alone.',
+    'Who signs in through the provider never replaces a password: having written or connected an',
+    'assistant counts as signing in, so a person of the provider who only reads counts as never.',
   ];
 }
 

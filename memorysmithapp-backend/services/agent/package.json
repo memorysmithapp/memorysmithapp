@@ -1,6 +1,6 @@
 {
   "name": "@memorysmithapp/svc-agent",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "private": true,
   "type": "module",
   "description": "Agent Access bounded context: remote MCP server, OAuth resource server and CIMD registration proxy.",
@@ -11,12 +11,13 @@
   "dependencies": {
     "@aws-sdk/client-secrets-manager": "^3.1165.0",
     "@memorysmithapp/contracts": "workspace:*",
-    "@memorysmithapp/markdown-renderer": ">=0.15.1 <1.0.0",
+    "@memorysmithapp/markdown-renderer": ">=0.16.1 <1.0.0",
     "@memorysmithapp/observability": "workspace:*",
     "@smithy/signature-v4": "5.7.5",
     "hono": "^4.13.27",
     "jose": "^6.0.13",
-    "katex": "^0.18.5"
+    "katex": "^0.18.5",
+    "undici": "^8.14.1"
   },
   "devDependencies": {
     "@types/aws-lambda": "^8.10.152",

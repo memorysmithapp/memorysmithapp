@@ -12,6 +12,7 @@
         "account": "364362227104",
         "region": "us-east-1",
         "hostedZoneName": "memorysmith.app",
+        "inbox": ["privacy"],
         "hostedZoneId": "Z1003210YHFJUFXNHOVX",
         "delegations": [
           {
@@ -32,12 +33,17 @@
               "ns-188.awsdns-23.com"
             ]
           }
-        ]
+        ],
+        "socialProviders": {
+          "google": "305539449570-oj59655nme7kbrc3660a7j1m3cfhqmov.apps.googleusercontent.com",
+          "microsoft": "6d164f84-b49d-49ed-951d-80bf7d4ba7b3"
+        }
       },
       "staging": {
         "account": "188369548256",
         "region": "us-east-1",
         "hostedZoneName": "stg.memorysmith.app",
+        "inbox": ["privacy"],
         "hostedZoneId": "Z1001618GUR74JR2OL6D",
         "delegations": [
           {
@@ -49,7 +55,11 @@
               "ns-876.awsdns-45.net"
             ]
           }
-        ]
+        ],
+        "socialProviders": {
+          "google": "305539449570-g68caaso933ectpje4vjk587bv3mt1sm.apps.googleusercontent.com",
+          "microsoft": "c1f3116d-71ca-4a32-af59-4df8a5234bed"
+        }
       }
     },
     "repository": "memorysmithapp/memorysmithapp",

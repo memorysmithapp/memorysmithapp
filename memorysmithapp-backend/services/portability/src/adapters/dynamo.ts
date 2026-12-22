@@ -33,6 +33,7 @@ import type { KeptUsage, Transfer, TransferStore, TransferUpload } from '../doma
 import {
   PARAMETER_TYPES,
   type ModelStore,
+  type ModelWithdrawal,
   type NotebookModel,
   type ModelVersionMeta,
   type ParameterDeclaration,
@@ -146,6 +147,66 @@ export class DynamoTransferStore implements TransferStore {
       )
       .catch((error: { name?: string }) => {
         if (error?.name === 'ConditionalCheckFailedException') return;
+        throw error;
+      });
+  }
+
+  async beat(userId: string, transferId: string, at: string): Promise<void> {
+    await this.db
+      .send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: this.key(userId, transferId),
+          UpdateExpression: 'SET #heartbeatAt = :at',
+          ExpressionAttributeNames: { '#heartbeatAt': 'heartbeatAt', '#status': 'status' },
+          ExpressionAttributeValues: { ':at': at, ':running': 'running' },
+          ConditionExpression: 'attribute_exists(SK) AND #status = :running',
+        }),
+      )
+      .catch((error: { name?: string }) => {
+        if (error?.name === 'ConditionalCheckFailedException') return;
+        throw error;
+      });
+  }
+
+  async settle(
+    userId: string,
+    transferId: string,
+    seen: string | null,
+    changes: Partial<Transfer>,
+  ): Promise<boolean> {
+    const names: Record<string, string> = { '#status': 'status', '#heartbeatAt': 'heartbeatAt' };
+    const values: Record<string, unknown> = { ':running': 'running' };
+    const sets: string[] = [];
+    for (const field of PATCHABLE) {
+      if (!(field in changes)) continue;
+      names[`#${field}`] = field;
+      values[`:${field}`] = changes[field];
+      sets.push(`#${field} = :${field}`);
+    }
+    if (sets.length === 0) return false;
+    // Still running, and nothing heard from its worker since it was read.
+    let unchanged = 'attribute_not_exists(#heartbeatAt) OR #heartbeatAt = :null';
+    values[':null'] = null;
+    if (seen !== null) {
+      unchanged = '#heartbeatAt = :seen';
+      delete values[':null'];
+      values[':seen'] = seen;
+    }
+    return this.db
+      .send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: this.key(userId, transferId),
+          UpdateExpression: `SET ${sets.join(', ')}`,
+          ExpressionAttributeNames: names,
+          ExpressionAttributeValues: values,
+          ConditionExpression: `attribute_exists(SK) AND #status = :running AND (${unchanged})`,
+        }),
+      )
+      .then(() => true)
+      .catch((error: { name?: string }) => {
+        if (error?.name === 'ConditionalCheckFailedException') return false;
         throw error;
       });
   }
@@ -471,6 +532,7 @@ function transferOf(item: Item): Transfer {
     fileName: item['fileName'] ? String(item['fileName']) : null,
     ...(item['noticeRead'] === true ? { noticeRead: true } : {}),
     ...(item['cancelRequested'] === true ? { cancelRequested: true } : {}),
+    ...(typeof item['heartbeatAt'] === 'string' ? { heartbeatAt: item['heartbeatAt'] } : {}),
     ...(item['upload'] ? { upload: uploadOf(item['upload'] as Item) } : {}),
     ...(item['model'] ? { model: modelVersionOf(item['model'] as Item) } : {}),
     ...(item['origin']
@@ -591,6 +653,23 @@ export class InMemoryTransferStore implements TransferStore {
     this.of(userId).set(transferId, { ...found, ...changes });
   }
 
+  async beat(userId: string, transferId: string, at: string): Promise<void> {
+    const found = this.of(userId).get(transferId);
+    if (found?.status === 'running') this.of(userId).set(transferId, { ...found, heartbeatAt: at });
+  }
+
+  async settle(
+    userId: string,
+    transferId: string,
+    seen: string | null,
+    changes: Partial<Transfer>,
+  ): Promise<boolean> {
+    const found = this.of(userId).get(transferId);
+    if (!found || found.status !== 'running' || (found.heartbeatAt ?? null) !== seen) return false;
+    this.of(userId).set(transferId, { ...found, ...changes });
+    return true;
+  }
+
   async remove(userId: string, transferId: string): Promise<void> {
     this.of(userId).delete(transferId);
   }
@@ -688,7 +767,12 @@ export class DynamoModelStore implements ModelStore {
     await this.db.send(
       new PutCommand({
         TableName: this.tableName,
-        Item: { ...this.key(model.notebookId), entity: 'MODEL', ...model },
+        Item: {
+          ...this.key(model.notebookId),
+          entity: 'MODEL',
+          ...model,
+          withdrawal: model.withdrawal ?? null,
+        },
       }),
     );
   }
@@ -712,6 +796,19 @@ function modelOf(item: Item): NotebookModel {
     updatedAt: String(item['updatedAt'] ?? ''),
     licenceAcceptedAt: item['licenceAcceptedAt'] ? String(item['licenceAcceptedAt']) : null,
     publicId: item['publicId'] ? String(item['publicId']) : null,
+    withdrawal: withdrawalOf(item['withdrawal']),
+  };
+}
+
+/** What the operator's withdrawal of a model left on it (RN-PRT-100), or null. */
+function withdrawalOf(raw: unknown): ModelWithdrawal | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const written = raw as Item;
+  if (written['by'] !== 'operator') return null;
+  return {
+    by: 'operator',
+    reason: String(written['reason'] ?? ''),
+    at: String(written['at'] ?? ''),
   };
 }
 

@@ -5,7 +5,6 @@
  * which is what a script does with the signed address in production.
  */
 
-import { inflateRawSync } from 'node:zlib';
 import type { StagedEntry, UploadedArchive } from '../application/ImportNotebook.js';
 import type { PrintJob, PrintQueue, PrintState, PrintStore } from '../application/Prints.js';
 import type { PartStore } from '../application/Uploads.js';
@@ -14,8 +13,11 @@ import {
   STORED,
   bufferSource,
   dataStartOf,
-  readDirectory,
+  inflateEntry,
+  DirectoryLookup,
   readText,
+  entryBytes,
+  rangeChunks,
   type ZipDirectoryEntry,
 } from './zip.js';
 import type {
@@ -46,8 +48,14 @@ export class InMemoryPartStore implements PartStore {
     return multipartId;
   }
 
-  async signPart(key: string, multipartId: string, part: number, seconds: number): Promise<string> {
-    return `memory://${key}?uploadId=${multipartId}&partNumber=${part}&expires=${seconds}`;
+  async signPart(
+    key: string,
+    multipartId: string,
+    part: number,
+    bytes: number,
+    seconds: number,
+  ): Promise<string> {
+    return `memory://${key}?uploadId=${multipartId}&partNumber=${part}&bytes=${bytes}&expires=${seconds}`;
   }
 
   /** What a PUT to a signed address does. */
@@ -68,13 +76,16 @@ export class InMemoryPartStore implements PartStore {
       .map(([part, each]) => ({ part, lastModified: each.at }));
   }
 
-  async completeMultipart(key: string, multipartId: string): Promise<string> {
+  async completeMultipart(
+    key: string,
+    multipartId: string,
+  ): Promise<{ versionId: string; bytes: number }> {
     const found = this.multiparts.get(multipartId);
     if (!found) throw new Error('NoSuchUpload');
     const ordered = [...found.parts.entries()].sort(([left], [right]) => left - right);
     const whole = Buffer.concat(ordered.map(([, each]) => each.bytes));
     this.multiparts.delete(multipartId);
-    return this.putObject(key, whole);
+    return { versionId: await this.putObject(key, whole), bytes: whole.byteLength };
   }
 
   async abortMultipart(_key: string, multipartId: string): Promise<void> {
@@ -112,27 +123,44 @@ export async function archiveInMemory(
   keep: (key: string, bytes: Uint8Array) => string,
 ): Promise<UploadedArchive | 'not-an-archive'> {
   const source = bufferSource(archive);
-  let directory: ZipDirectoryEntry[];
+  let directory: DirectoryLookup;
   try {
-    directory = await readDirectory(source);
+    directory = await DirectoryLookup.of(source);
   } catch {
     return 'not-an-archive';
   }
-  const byName = new Map(directory.map((entry) => [entry.name, entry]));
+  const named = async (name: string): Promise<ZipDirectoryEntry> => {
+    const entry = await directory.entry(name);
+    if (!entry) throw new Error(`no entry ${name}`);
+    return entry;
+  };
   return {
-    entries: directory.map((entry) => entry.name),
-    text: async (name) => {
-      const entry = byName.get(name);
-      if (!entry) throw new Error(`no entry ${name}`);
-      return readText(source, entry);
-    },
+    names: () => directory.names(),
+    holds: (names) => directory.holds(names),
+    text: async (name) => readText(source, await named(name)),
+    stream: (name) => ({
+      async *[Symbol.asyncIterator]() {
+        const entry = await named(name);
+        const start = await dataStartOf(source, entry);
+        yield* entryBytes(rangeChunks(source, start, entry.compressedSize), entry);
+      },
+    }),
     stage: async (name, key): Promise<StagedEntry | null> => {
-      const entry = byName.get(name);
+      const entry = await directory.entry(name);
       if (!entry) return null;
       const start = await dataStartOf(source, entry);
       const data = await source.read(start, entry.compressedSize);
-      const bytes =
-        entry.method === STORED ? data : entry.method === DEFLATED ? inflateRawSync(data) : null;
+      let bytes: Buffer | null;
+      try {
+        bytes =
+          entry.method === STORED
+            ? data
+            : entry.method === DEFLATED
+              ? inflateEntry(data, entry.uncompressedSize)
+              : null;
+      } catch {
+        return null;
+      }
       if (!bytes) return null;
       return { key, versionId: keep(key, new Uint8Array(bytes)), size: bytes.length };
     },

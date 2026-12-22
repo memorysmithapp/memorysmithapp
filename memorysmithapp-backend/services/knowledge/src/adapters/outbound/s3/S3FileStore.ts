@@ -185,7 +185,8 @@ export class S3FileStore implements FileStore {
     versionId: string;
     mimeType: string;
     sha256: string;
-  }): Promise<ContentRef | 'mismatch' | null> {
+    bytes: number;
+  }): Promise<ContentRef | 'mismatch' | 'size-mismatch' | null> {
     if (!this.isUpload(input.key)) return null;
     let body: AsyncIterable<Uint8Array> | undefined;
     try {
@@ -205,6 +206,9 @@ export class S3FileStore implements FileStore {
       hash.update(chunk);
       size += chunk.byteLength;
     }
+    // The size the storage was admitted for is the size kept (RN-SUB-023): a
+    // whole of any other size is not the file that was declared.
+    if (size !== input.bytes) return 'size-mismatch';
     const sha256 = hash.digest('hex');
     if (sha256 !== input.sha256) return 'mismatch';
 

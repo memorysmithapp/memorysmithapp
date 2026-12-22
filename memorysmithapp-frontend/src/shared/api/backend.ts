@@ -7,11 +7,7 @@
 // call names the notebook it reads with the identifier the address carried and
 // never goes through the listing to find it.
 
-import {
-  notebookStyleOf,
-  type NotebookStyle,
-  type NotebookStylePatch,
-} from '@memorysmithapp/contracts';
+import type { NotebookStyle, NotebookStylePatch } from '@memorysmithapp/contracts';
 import type {
   AgentProfileDto,
   AgentProfileSummaryDto,
@@ -32,6 +28,8 @@ import type {
   IncomingShareDto,
   NotificationDto,
   NotificationListDto,
+  MemberInvitationDto,
+  NotebookInvitationDto,
   OutgoingShareDto,
   ShareProfileDto,
   NoteContextDto,
@@ -80,6 +78,9 @@ import type {
   PublicModelHistoryDto,
   NotebookModelDto,
   WorkSessionDto,
+  EnterpriseMemberFaceDto,
+  EnterpriseMemberFaceListDto,
+  EnterpriseMemberListDto,
 } from '@memorysmithapp/contracts';
 import type {
   FolderNode,
@@ -99,11 +100,47 @@ export async function getSession(): Promise<SessionDto> {
 }
 
 /**
+ * A page of the members of the enterprise subscription, to a member of it
+ * (#707, RN-ACC-050, #738): who they are, and nothing of their notebooks,
+ * searched on the server by `q` and continued by `cursor`.
+ */
+export async function listEnterpriseMembers(ask: {
+  q?: string;
+  cursor?: string;
+  limit?: number;
+}): Promise<EnterpriseMemberListDto> {
+  const query = new URLSearchParams();
+  if (ask.q !== undefined) query.set('q', ask.q);
+  if (ask.cursor) query.set('cursor', ask.cursor);
+  if (ask.limit !== undefined) query.set('limit', String(ask.limit));
+  const asked = query.toString();
+  return request<EnterpriseMemberListDto>(`/access/enterprise/members${asked ? `?${asked}` : ''}`);
+}
+
+/** The pictures of at most 20 members, asked apart from the list (#738). */
+export async function listEnterpriseMemberFaces(
+  userIds: readonly string[],
+): Promise<EnterpriseMemberFaceDto[]> {
+  const ids = encodeURIComponent(userIds.join(','));
+  return (
+    await request<EnterpriseMemberFaceListDto>(`/access/enterprise/members/pictures?ids=${ids}`)
+  ).faces;
+}
+
+/**
  * Records the language the person chose on their account, which every message
  * the product sends them is written in (RN-ACC-018).
  */
 export async function recordAccountLocale(locale: AccountLocaleDto): Promise<void> {
   await request<void>('/access/session/locale', { method: 'PUT', body: { locale } });
+}
+
+/**
+ * Asks for a subscription of this person's own (#705). It grants nothing by
+ * itself: the platform administrator is told, and approves it, or not.
+ */
+export async function requestSubscription(): Promise<{ subscriptionId: string }> {
+  return request<{ subscriptionId: string }>('/access/subscriptions', { method: 'POST' });
 }
 
 /**
@@ -415,6 +452,7 @@ function nest(folders: FolderDto[], notes: NoteSummaryDto[]): FolderNode[] {
           name: note.name,
           folderId: note.folderId,
           ...(note.staleContext ? { staleContext: note.staleContext } : {}),
+          ...(note.archived ? { archivedAt: note.archived.at } : {}),
           updatedAt: note.updatedAt,
           updatedBy: {
             userId: note.updatedBy.userId,
@@ -572,11 +610,22 @@ export async function deleteNotebookFile(notebookId: string, fileId: string): Pr
   await request<void>(`/knowledge/notebooks/${notebookId}/files/${fileId}`, { method: 'DELETE' });
 }
 
+/**
+ * The reader of a notebook's style, from the contracts, which bring zod with
+ * them: imported when a notebook is first read, never by the entry, which
+ * every screen downloads before it draws, the sign-in included (#547).
+ */
+async function readStyle(value: unknown): Promise<NotebookStyle> {
+  const { notebookStyleOf } = await import('@memorysmithapp/contracts');
+  return notebookStyleOf(value);
+}
+
 export async function getNotebookStructure(notebookId: string): Promise<NotebookStructure> {
   const [detail, notes] = await Promise.all([
     request<NotebookDetailDto>(`/knowledge/notebooks/${notebookId}`),
     request<NoteSummaryDto[]>(`/knowledge/notebooks/${notebookId}/notes`),
   ]);
+  const style = await readStyle(detail.style);
 
   return {
     notebook: toSummary(detail),
@@ -585,7 +634,7 @@ export async function getNotebookStructure(notebookId: string): Promise<Notebook
     structureRevision: detail.structureRevision,
     permissions: detail.permissions,
     // An API older than the style answers none, which is the default (#493).
-    style: notebookStyleOf(detail.style),
+    style,
     effectiveRole: detail.effectiveRole,
     folders: nest(detail.folders, notes),
   };
@@ -648,6 +697,7 @@ export async function getNote(notebookId: string, noteId: string): Promise<NoteD
     // The version, which is what a write echoes back (RN-AGT-005).
     revision: note.revision.versionId,
     updatedAt: note.updatedAt,
+    ...(note.archived ? { archivedAt: note.archived.at } : {}),
   };
 }
 
@@ -929,7 +979,7 @@ export async function setNotebookStyle(
     method: 'PATCH',
     body: style,
   });
-  return notebookStyleOf(answered.style);
+  return readStyle(answered.style);
 }
 
 /**
@@ -1079,18 +1129,57 @@ export async function listNotebookShares(notebookId: string): Promise<OutgoingSh
   return request<OutgoingShareDto[]>(`/access/notebooks/${notebookId}/shares`);
 }
 
-/** The answer is the same whatever the e-mail is (RN-ACC-025). */
+/**
+ * The answer is the same whatever the e-mail is (RN-ACC-025), but in the open
+ * edition, which says of an e-mail that it has no subscription and invites it
+ * when `inviteIn` names the language of the message (#741).
+ */
 export async function shareNotebook(
   notebookId: string,
   email: string,
   profile: ShareProfileDto,
   /** Sharing a model distributes it under CC0 1.0, accepted once (#355). */
   acceptLicence = false,
+  inviteIn?: string,
 ): Promise<void> {
   await request<void>(`/access/notebooks/${notebookId}/shares`, {
     method: 'POST',
-    body: { email, profile, acceptLicence },
+    body: {
+      email,
+      profile,
+      acceptLicence,
+      ...(inviteIn ? { invite: true, locale: inviteIn } : {}),
+    },
   });
+}
+
+/** The people a notebook is offered to who have no subscription yet (#741). */
+export async function listNotebookInvitations(
+  notebookId: string,
+): Promise<NotebookInvitationDto[]> {
+  return request<NotebookInvitationDto[]>(`/access/notebooks/${notebookId}/invitations`);
+}
+
+export async function resendInvitation(
+  notebookId: string,
+  invitee: string,
+  locale: string,
+): Promise<void> {
+  await request<void>(`/access/notebooks/${notebookId}/invitations/${invitee}/message`, {
+    method: 'POST',
+    body: { locale },
+  });
+}
+
+export async function cancelInvitation(notebookId: string, invitee: string): Promise<void> {
+  await request<void>(`/access/notebooks/${notebookId}/invitations/${invitee}`, {
+    method: 'DELETE',
+  });
+}
+
+/** Whom the person invited, and what became of each (#741, RN-SUB-039). */
+export async function listOwnInvitations(): Promise<MemberInvitationDto[]> {
+  return request<MemberInvitationDto[]>('/access/invitations');
 }
 
 /**

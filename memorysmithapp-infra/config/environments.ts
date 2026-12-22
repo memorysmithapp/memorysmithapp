@@ -25,17 +25,26 @@
 import {
   budgetOf,
   choiceOf,
+  DEFAULT_SESSION_DAYS,
+  inboxOf,
   installationEnvironmentOf,
+  socialProvidersOf,
   type ContextReader,
   type Delegation,
   type EnvironmentConfig,
   type EnvironmentName,
   type InstallationVariables,
+  wafOf,
 } from '../installation/index.js';
 
 export {
+  edgeSecretName,
+  inboxOf,
   GITHUB_ISSUER,
+  MICROSOFT_CONSUMERS_ISSUER,
   physicalName,
+  socialProviderSecretName,
+  suitePasswordsAdmitted,
   stackId,
   trustOf,
   type DefaultHosts,
@@ -43,6 +52,10 @@ export {
   type EnvironmentConfig,
   type EnvironmentName,
   type RepositoryHost,
+  type SocialProviderName,
+  type SocialProviders,
+  type WafConfig,
+  type WafPlan,
 } from '../installation/index.js';
 
 export const ENVIRONMENT_NAMES: readonly EnvironmentName[] = ['production', 'staging'];
@@ -145,16 +158,51 @@ export function environmentOf(
     );
   }
   const budget = budgetOf(requested as EnvironmentName, alarmEmail);
+  // memorysmith.app is of the open edition (#705): its clients of Google and
+  // Microsoft are named here, since a client id is no secret; their secrets
+  // travel from the GitHub environment through `deliver`.
+  const declaredSocial = raw['socialProviders'];
+  if (
+    typeof declaredSocial !== 'object' ||
+    declaredSocial === null ||
+    Array.isArray(declaredSocial)
+  ) {
+    throw new Error(
+      `The ${requested} environment in cdk.json has no "socialProviders": memorysmith.app signs in with Google and Microsoft, each named by its client id.`,
+    );
+  }
+  const clientIds = declaredSocial as Record<string, unknown>;
+  const socialProviders = socialProvidersOf(
+    node,
+    Object.keys(clientIds),
+    (provider) => String(clientIds[provider] ?? ''),
+    `The ${requested} environment in cdk.json`,
+  );
   const repository =
     typeof node.tryGetContext('repository') === 'string'
       ? String(node.tryGetContext('repository'))
       : 'memorysmithapp/memorysmithapp';
 
+  const region = text('region');
+  const waf = wafOf(node, region);
+  // The addresses memorysmith.app receives mail at (#731), as local parts.
+  const declaredInbox = raw['inbox'] ?? [];
+  if (!Array.isArray(declaredInbox) || !declaredInbox.every((part) => typeof part === 'string')) {
+    throw new Error(
+      `The ${requested} environment in cdk.json names its "inbox" as a list of local parts, e.g. ["support", "privacy"].`,
+    );
+  }
+  const inbox = inboxOf(declaredInbox as string[], {
+    zone: text('hostedZoneName'),
+    relay: false,
+    origin: `The ${requested} environment in cdk.json`,
+  });
+
   return {
     name: requested as EnvironmentName,
     installation: null,
     account,
-    region: text('region'),
+    region,
     hostedZoneName: text('hostedZoneName'),
     hostedZoneId: text('hostedZoneId'),
     hosts: null,
@@ -173,5 +221,9 @@ export function environmentOf(
     community: projectCommunityOf(node, requested),
     ...(notified ? { alarmEmail } : {}),
     ...(budget ? { budget } : {}),
+    sessionDays: DEFAULT_SESSION_DAYS,
+    socialProviders,
+    ...(waf ? { waf } : {}),
+    ...(inbox ? { inbox } : {}),
   };
 }

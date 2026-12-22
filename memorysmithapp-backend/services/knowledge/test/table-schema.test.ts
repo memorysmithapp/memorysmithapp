@@ -14,7 +14,7 @@ import {
   tableSchema,
   type Column,
 } from '../src/domain/table/TableSchema.js';
-import { compileFilter, pageOf } from '../src/domain/table/RowQuery.js';
+import { compileFilter, mayKeep, pageOf } from '../src/domain/table/RowQuery.js';
 import type { Row } from '../src/domain/table/Row.js';
 import { authorship, expectErr, unwrap } from './fixtures.js';
 
@@ -146,5 +146,33 @@ describe('the rows of a table, filtered', () => {
     expect(names('-description:rent')).toEqual(['Market', 'Farmácia']);
     expect(expectErr(compileFilter(columns, 'category:food')).message).toContain('"category"');
     expect(expectErr(compileFilter(columns, 'description:>a')).message).toContain('interval');
+  });
+});
+
+describe('what a filter says of one column (#725)', () => {
+  const status = column({ id: 'c1', name: 'status', enum: ['aberto', 'em análise', 'fechado'] });
+  const tags = column({ id: 'c3', name: 'tags', type: 'list', enum: ['urgente', 'interno'] });
+  const columns: Column[] = [status, column({ id: 'c2', name: 'valor', type: 'number' }), tags];
+  const kept = (where: string | null, value: string, of: Column = status) =>
+    mayKeep(columns, where, of, value);
+
+  it('leaves out a value the filter refuses on that column', () => {
+    expect(kept('status:aberto', 'aberto')).toBe(true);
+    expect(kept('status:aberto', 'fechado')).toBe(false);
+    expect(kept('-status:fechado', 'fechado')).toBe(false);
+    expect(kept('-status:fechado', 'em análise')).toBe(true);
+    expect(kept('status:aberto OR status:fechado', 'em análise')).toBe(false);
+    expect(kept('STATUS:Analise', 'em análise')).toBe(true);
+    expect(kept('tags:urgente', 'interno', tags)).toBe(false);
+  });
+
+  it('keeps a value when what settles it is another column, a bare word or nothing', () => {
+    expect(kept(null, 'fechado')).toBe(true);
+    expect(kept('valor:>100', 'fechado')).toBe(true);
+    expect(kept('status:aberto OR valor:>100', 'fechado')).toBe(true);
+    expect(kept('status:aberto valor:>100', 'fechado')).toBe(false);
+    expect(kept('-(status:aberto valor:>100)', 'aberto')).toBe(true);
+    expect(kept('urgente', 'fechado')).toBe(true);
+    expect(kept('status:(aberto', 'fechado')).toBe(true);
   });
 });

@@ -24,10 +24,12 @@ import {
   deletedSubjects,
   filtersOf,
   isFiltered,
+  isOperatorLine,
   KIND_GROUP_IDS,
   nameOf,
   noFilters,
   paramsOf,
+  reasonOf,
   serverQueryOf,
   subjectAddress,
   type AuditFilters,
@@ -176,6 +178,7 @@ function AuditLines({
               const gone = notebook?.deleted ?? false;
               const subject = subjectAddress(line, { notebook: gone, deleted });
               const name = nameOf(line);
+              const reason = reasonOf(line);
               const person = line.you ? t('noteAuthor.you') : t('noteAuthor.person');
               return (
                 <tr key={line.id} className="audit-line">
@@ -205,12 +208,19 @@ function AuditLines({
                         <Link to={subject}>{t('audit.open')}</Link>
                       </>
                     ) : null}
+                    {reason ? (
+                      // Why the operator of the installation withdrew a model (RN-PRT-100).
+                      <span className="audit-line-reason"> {t('audit.reason', { reason })}</span>
+                    ) : null}
                   </td>
                   <td
                     data-label={t('audit.columns.who')}
                     className={line.agent ? 'audit-line-who is-agent' : 'audit-line-who'}
                   >
-                    {line.agent ? (
+                    {isOperatorLine(line) ? (
+                      // The operator acts for the installation, and is named as such (RN-PRT-100).
+                      t('audit.byOperator')
+                    ) : line.agent ? (
                       line.profile ? (
                         // The profile, like the session, narrows the timeline to
                         // itself (#631): the form keeps no field for either.
@@ -291,7 +301,11 @@ function AuditFilterForm({
       if (line.agent) seen.set(writeTimelineWho({ agent: line.agent }), line.agent);
       seen.set(
         writeTimelineWho({ person: line.userId }),
-        line.you ? t('noteAuthor.you') : t('audit.otherPerson', { id: line.userId.slice(-4) }),
+        line.you
+          ? t('noteAuthor.you')
+          : isOperatorLine(line)
+            ? t('audit.operator')
+            : t('audit.otherPerson', { id: line.userId.slice(-4) }),
       );
     }
     if (filters.who && !seen.has(filters.who))

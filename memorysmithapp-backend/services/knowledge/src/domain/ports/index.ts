@@ -227,17 +227,20 @@ export interface FileStore {
    */
   peekAssembled(key: string, versionId: string, bytes: number): Promise<Uint8Array | null>;
   /**
-   * Makes a file out of that whole, if and only if its bytes hash to `sha256`:
-   * reading it hashes it, and a copy inside the store writes it where a file
-   * lives, so the bytes never pass through the function a second time. It
-   * answers `mismatch` rather than keeping what merely looks like the file.
+   * Makes a file out of that whole, if and only if its bytes hash to `sha256`
+   * and number exactly `bytes`, the size the storage was admitted for: reading
+   * it hashes and counts it, and a copy inside the store writes it where a
+   * file lives, so the bytes never pass through the function a second time. It
+   * answers `mismatch` for another hash and `size-mismatch` for another size,
+   * rather than keeping what merely looks like the file.
    */
   adoptAssembled(input: {
     key: string;
     versionId: string;
     mimeType: string;
     sha256: string;
-  }): Promise<ContentRef | 'mismatch' | null>;
+    bytes: number;
+  }): Promise<ContentRef | 'mismatch' | 'size-mismatch' | null>;
   signedUrl(
     ref: ContentRef,
     downloadName: string,
@@ -365,7 +368,22 @@ export interface SheetReader {
  */
 export interface WorkSessionRepository {
   find(sessionId: string): Promise<WorkSession | null>;
+  /** The whole session, written only over the version it was loaded at. */
   save(session: WorkSession): Promise<Result<void, DomainError | ConcurrencyError>>;
+  /**
+   * A read the session made, added to the session as it stands, whatever
+   * other call changed it meanwhile (#712): reads made at once all land, and
+   * a read already recorded, or one that arrives once the session is closed,
+   * changes nothing.
+   */
+  addRead(session: WorkSession, read: string, at: Instant): Promise<void>;
+  /**
+   * A write that ran, added to the operations of the intents it is credited
+   * to, as they stand (#712): steps recorded at once all land.
+   */
+  addRan(session: WorkSession, intents: readonly number[], tool: string): Promise<void>;
+  /** A call the gate let through, which keeps an open session from going quiet. */
+  touch(session: WorkSession, at: Instant): Promise<void>;
   /** The sessions of a person not closed yet: open, or abandoned and never closed. */
   unclosedOf(userId: string): Promise<WorkSession[]>;
   /** The sessions that touched a notebook, the newest first. */

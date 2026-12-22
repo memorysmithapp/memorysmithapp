@@ -108,103 +108,56 @@ test.describe('the session', () => {
 });
 
 test.describe('the person', () => {
-  test('[route:GET /access/profile] [route:PUT /access/profile] records the name the person typed, and the session answers it from then on', async ({
+  /**
+   * Staging is of the open edition, as memorysmith.app is: a person's name and
+   * face are the ones Google or Microsoft gives, and MemorySmith keeps no
+   * password of theirs (RN-ACC-046, RN-ACC-048). The routes that changed them
+   * answer that, with the reason the interface explains, and change nothing.
+   */
+  type Refusal = { code: string; details?: { reason?: string } };
+
+  test('[route:GET /access/profile] [route:PUT /access/profile] [route:PUT /access/profile/picture] reads the name and the face of the account, and changes neither on the open edition (#705)', async ({
     owner,
+    state,
   }) => {
-    const chosen = `Owner ${Date.now()}`;
-    const saved = await owner.call('PUT', '/access/profile', {
-      name: chosen,
-      avatar: 'initials',
-    });
-    const profile = await owner.ok<{ name: string; avatar: string; email: string }>(
+    const before = await owner.ok<{ name: string; avatar: string; email: string }>(
       'GET',
       '/access/profile',
     );
-    const session = await owner.ok<Session>('GET', '/access/session');
-
-    expect(saved.status).toBe(204);
-    expect(profile.name).toBe(chosen);
-    expect(profile.avatar).toBe('initials');
-    // And the name wins over the one the TOKEN carries, which is the one that
-    // was true when it was minted (RN-ACC-021).
-    expect(session.user.name).toBe(chosen);
-    expect(session.user.avatar).toBe('initials');
-  });
-
-  test('[route:PUT /access/profile] refuses a name that is not one, and a source that does not exist', async ({
-    owner,
-  }) => {
-    const empty = await owner.call<{ code: string }>('PUT', '/access/profile', {
-      name: '   ',
-      avatar: 'gravatar',
+    const named = await owner.call<Refusal>('PUT', '/access/profile', {
+      name: `Owner ${Date.now()}`,
+      avatar: 'initials',
     });
-    const invented = await owner.call<{ code: string }>('PUT', '/access/profile', {
-      name: 'Owner',
-      avatar: 'a-url-of-my-own',
-    });
-    // And a source with nothing behind it: choosing the upload without ever
-    // having sent a picture would leave every screen drawing nothing.
-    const nothing = await owner.call<{ code: string }>('PUT', '/access/profile', {
-      name: 'Owner',
-      avatar: 'upload',
-    });
-
-    expect(empty.status).toBe(400);
-    expect(invented.status).toBe(400);
-    expect(invented.body.code).toBe('VALIDATION');
-    expect(nothing.status).toBe(400);
-  });
-
-  test('[route:PUT /access/profile/picture] keeps a picture and refuses bytes that are not the type they claim', async ({
-    owner,
-  }) => {
-    // The smallest real PNG there is, which is what makes this a check of the
-    // BYTES and not of a name: nothing here is called anything.
-    const png =
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-    const kept = await owner.call('PUT', '/access/profile/picture', {
+    // The smallest real PNG there is: refused for the edition, not the bytes.
+    const pictured = await owner.call<Refusal>('PUT', '/access/profile/picture', {
       mime: 'image/png',
-      bytes: png,
+      bytes:
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
     });
-    const profile = await owner.ok<{ picture: string | null }>('GET', '/access/profile');
-    // A PDF declared as a picture: the bytes say otherwise and that is what decides.
-    const lying = await owner.call<{ code: string }>('PUT', '/access/profile/picture', {
-      mime: 'image/png',
-      bytes: Buffer.from('%PDF-1.7\n').toString('base64'),
-    });
-    const unknown = await owner.call<{ code: string }>('PUT', '/access/profile/picture', {
-      mime: 'image/gif',
-      bytes: png,
-    });
+    const after = await owner.ok<{ name: string; avatar: string; email: string }>(
+      'GET',
+      '/access/profile',
+    );
 
-    expect(kept.status).toBe(204);
-    expect(profile.picture?.startsWith('data:image/png;base64,')).toBe(true);
-    expect(lying.status).toBe(400);
-    expect(unknown.status).toBe(400);
+    expect(before.email).toBe(state.accounts.owner.email);
+    for (const refused of [named, pictured]) {
+      expect(refused.status).toBe(403);
+      expect(refused.body.code).toBe('FORBIDDEN');
+      expect(refused.body.details?.reason).toBe('edition');
+    }
+    expect(after).toEqual(before);
   });
 
-  test('[route:POST /access/password] refuses a change that does not state the current password', async ({
+  test('[route:POST /access/password] keeps no password to change on the open edition (#705)', async ({
     owner,
   }) => {
-    /**
-     * The refusal and not the change: changing the password of the account the
-     * rest of this suite signs in with would end every other case of the run.
-     * What is worth proving here is the half that guards it, and that the
-     * refusal says nothing about WHICH half failed.
-     */
-    const wrong = await owner.call<{ code: string; message: string }>('POST', '/access/password', {
+    const changed = await owner.call<Refusal>('POST', '/access/password', {
       current: 'not-the-password-of-this-account',
       next: 'Another-Password-12345',
     });
-    const empty = await owner.call<{ code: string }>('POST', '/access/password', {
-      current: '',
-      next: 'Another-Password-12345',
-    });
 
-    expect(wrong.status).toBe(400);
-    expect(wrong.body.code).toBe('VALIDATION');
-    expect(wrong.body.message).not.toContain('password policy');
-    expect(empty.status).toBe(400);
+    expect(changed.status).toBe(403);
+    expect(changed.body.details?.reason).toBe('edition');
   });
 });
 
@@ -352,6 +305,98 @@ test.describe('the platform', () => {
     const link = session.subscriptions.find((each) => each.subscriptionId === subscriptionId);
     expect(link?.status).toBe('canceled');
     expect(link?.quota).toBe('2GB');
+  });
+
+  test('[route:GET /access/platform/free] [route:PUT /access/platform/free] [route:GET /access/platform/free/people] [route:DELETE /access/platform/free/people/:user] shows and configures the free subscription to the platform administrator, and to nobody else (#705)', async ({
+    admin,
+    owner,
+  }) => {
+    const free = await admin.ok<{ exists: boolean; seatsTaken: number; waiting: number }>(
+      'GET',
+      '/access/platform/free',
+    );
+    expect(typeof free.exists).toBe('boolean');
+    expect(free.seatsTaken).toBeGreaterThanOrEqual(0);
+    expect((await owner.call('GET', '/access/platform/free')).status).toBe(404);
+
+    // A limit that is no whole number is refused before anything is written,
+    // so the case opens nothing on the environment it runs in.
+    expect((await admin.call('PUT', '/access/platform/free', { dailyLimit: 0 })).status).toBe(400);
+    expect((await owner.call('PUT', '/access/platform/free', {})).status).toBe(404);
+
+    const people = await admin.ok<unknown[]>('GET', '/access/platform/free/people');
+    expect(Array.isArray(people)).toBe(true);
+    expect((await owner.call('GET', '/access/platform/free/people')).status).toBe(404);
+
+    // Nobody of the suite holds a seat: the suite signs in with a password.
+    expect(
+      (await admin.call('DELETE', '/access/platform/free/people/nobody-of-the-suite')).status,
+    ).toBe(404);
+    expect(
+      (await owner.call('DELETE', '/access/platform/free/people/nobody-of-the-suite')).status,
+    ).toBe(404);
+  });
+
+  test('[route:GET /access/platform/member-invitations] [route:PUT /access/platform/member-invitations] shows whom people invited to the platform administrator, and to nobody else (#741)', async ({
+    admin,
+    owner,
+  }) => {
+    const route = '/access/platform/member-invitations';
+    const view = await admin.ok<{ dailyEmails: number; invitations: unknown[] }>('GET', route);
+    expect(view.dailyEmails).toBeGreaterThan(0);
+    expect(Array.isArray(view.invitations)).toBe(true);
+    // The number it holds, written again: the environment stays as it was.
+    expect((await admin.call('PUT', route, { dailyEmails: view.dailyEmails })).status).toBe(204);
+    expect((await admin.call('PUT', route, { dailyEmails: 0 })).status).toBe(400);
+    expect((await owner.call('GET', route)).status).toBe(404);
+    expect((await owner.call('PUT', route, { dailyEmails: 5 })).status).toBe(404);
+  });
+
+  test('[route:POST /access/platform/invitations] [route:GET /access/platform/invitations] [route:DELETE /access/platform/invitations/:s] lets only the platform administrator invite, and says what it cannot (#705)', async ({
+    admin,
+    owner,
+  }) => {
+    const invited = await admin.call('POST', '/access/platform/invitations', {
+      email: 'nobody-of-the-suite@example.com',
+      locale: 'en_US',
+    });
+    // No such account, or an installation that sends no message: nothing was sent.
+    expect([404, 412]).toContain(invited.status);
+    expect(
+      (await owner.call('POST', '/access/platform/invitations', { email: 'x@example.com' })).status,
+    ).toBe(404);
+
+    expect(Array.isArray(await admin.ok<unknown[]>('GET', '/access/platform/invitations'))).toBe(
+      true,
+    );
+    expect((await owner.call('GET', '/access/platform/invitations')).status).toBe(404);
+    expect((await admin.call('DELETE', `/access/platform/invitations/${unknownId()}`)).status).toBe(
+      404,
+    );
+  });
+
+  test('[route:GET /access/enterprise/members] [route:GET /access/enterprise/members/pictures] [route:GET /access/platform/enterprise] [route:PUT /access/platform/enterprise] [route:GET /access/platform/enterprise/members] [route:POST /access/platform/enterprise/migrate] [route:DELETE /access/platform/enterprise/members/:user] keeps no enterprise subscription on the open edition (#707)', async ({
+    admin,
+    owner,
+  }) => {
+    // Staging is of the open edition: nothing of the enterprise subscription
+    // exists there, to the platform administrator or to anybody else.
+    for (const caller of [admin, owner]) {
+      expect((await caller.call('GET', '/access/enterprise/members')).status).toBe(404);
+      expect(
+        (await caller.call('GET', '/access/enterprise/members/pictures?ids=nobody')).status,
+      ).toBe(404);
+      expect((await caller.call('GET', '/access/platform/enterprise')).status).toBe(404);
+      expect((await caller.call('PUT', '/access/platform/enterprise', {})).status).toBe(404);
+      expect((await caller.call('GET', '/access/platform/enterprise/members')).status).toBe(404);
+      expect(
+        (await caller.call('POST', '/access/platform/enterprise/migrate', { apply: false })).status,
+      ).toBe(404);
+      expect(
+        (await caller.call('DELETE', '/access/platform/enterprise/members/nobody-of-the-suite'))
+          .status,
+      ).toBe(404);
+    }
   });
 
   test('knows a platform administrator, who operates the platform and owns nothing in it', async ({

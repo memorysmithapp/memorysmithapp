@@ -100,6 +100,24 @@ describe('authorize (item 3 of 13.3)', () => {
     expect(response.status).toBe(400);
   });
 
+  it('refuses a plain http redirect_uri outside loopback without fetching or redirecting', async () => {
+    const fetched = vi.fn();
+    vi.stubGlobal('fetch', fetched);
+    const query = new URLSearchParams({
+      response_type: 'code',
+      client_id: 'https://c.example.com/m.json',
+      redirect_uri: 'http://a.example.com/cb',
+      code_challenge: 'x',
+      code_challenge_method: 'S256',
+    });
+    const response = await app.request(`/authorize?${query.toString()}`);
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body['error']).toBe('invalid_client');
+    expect(String(body['error_description'])).toContain('REDIRECT_URI_NOT_REGISTERED');
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
   it('refuses a client_id that is not an HTTPS URL without redirecting', async () => {
     const response = await app.request(
       '/authorize?response_type=code&client_id=plain-id&redirect_uri=https://a.example.com/cb&code_challenge=x&code_challenge_method=S256',
@@ -216,12 +234,16 @@ function fieldOf(page: string, name: string): string {
   return (match?.[1] ?? '').replace(/&amp;/g, '&');
 }
 
-/** The answer the page asking for consent posts, as a browser sends it. */
+/**
+ * The answer the page asking for consent posts, as a browser sends it. The
+ * clients of these cases are none MemorySmith knows, so the person typed the
+ * word unless a case says otherwise (RN-AGT-090).
+ */
 function answer(fields: Record<string, string>, origin = config.publicOrigin): RequestInit {
   return {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded', origin },
-    body: new URLSearchParams(fields).toString(),
+    body: new URLSearchParams({ agreement: 'AGREE', ...fields }).toString(),
   };
 }
 
@@ -272,6 +294,94 @@ describe('the person allows a connector before its code travels on (RN-AGT-088)'
     expect(page).toContain('chosen by the application itself');
   });
 
+  it('confirms a known assistant by the name of the list, never by its own (#708)', async () => {
+    const { page } = await pageFor(
+      stateFor({
+        clientId: 'https://claude.ai/oauth/mcp-oauth-client-metadata',
+        clientName: 'Totally Claude',
+        redirectUri: 'https://claude.ai/api/mcp/auth_callback',
+      }),
+    );
+    expect(page).toContain('data-consent="known"');
+    expect(page).not.toContain('data-consent="unexpected"');
+    expect(page).toContain('<bdi class="name" data-consent="name">Claude</bdi>');
+    expect(page).not.toContain('Totally Claude');
+    expect(page).not.toContain('name="agreement"');
+  });
+
+  it('recognises Muse by the document this host publishes for it (#708)', async () => {
+    const { page } = await pageFor(
+      stateFor({
+        clientId: `${config.publicOrigin}/clients/muse-ai.json`,
+        clientName: 'Muse',
+        redirectUri: 'https://agent.meta.ai/api/hatch/oauth/callback',
+      }),
+    );
+    expect(page).toContain('data-consent="known"');
+  });
+
+  it('alerts on addresses no known assistant has, and asks for the word (RN-AGT-090)', async () => {
+    const english = await pageFor(stateFor());
+    expect(english.page).toContain('data-consent="unexpected"');
+    expect(english.page).toContain('name="agreement"');
+    expect(english.page).toContain('<strong class="word">AGREE</strong>');
+    const portuguese = await pageFor(stateFor(), 'pt-BR');
+    expect(portuguese.page).toContain('<strong class="word">CONCORDO</strong>');
+    // A known assistant sending its access elsewhere is not a match.
+    const elsewhere = await pageFor(
+      stateFor({
+        clientId: 'https://claude.ai/oauth/mcp-oauth-client-metadata',
+        redirectUri: 'https://client.example/callback',
+      }),
+    );
+    expect(elsewhere.page).toContain('data-consent="unexpected"');
+  });
+
+  it('refuses an allow without the word for a client it does not know, and takes it in either language, any case', async () => {
+    const { page } = await pageFor(stateFor());
+    const fields = { state: fieldOf(page, 'state'), consent: fieldOf(page, 'consent') };
+    for (const agreement of ['', 'agreed', 'SIM']) {
+      const refused = await app.request(
+        '/callback',
+        answer({ ...fields, decision: 'allow', agreement }),
+      );
+      expect(refused.status).toBe(400);
+      expect(refused.headers.get('location')).toBeNull();
+    }
+    for (const agreement of ['agree', ' Concordo ', 'AGREE']) {
+      const allowed = await app.request(
+        '/callback',
+        answer({ ...fields, decision: 'allow', agreement }),
+      );
+      expect(allowed.status).toBe(303);
+    }
+    // Denying never needs it.
+    const denied = await app.request(
+      '/callback',
+      answer({ ...fields, decision: 'deny', agreement: '' }),
+    );
+    expect(denied.status).toBe(303);
+  });
+
+  it('allows a known assistant without the word', async () => {
+    const state = stateFor({
+      clientId: 'https://chatgpt.com/oauth/client.json',
+      redirectUri: 'https://chatgpt.com/connector_platform_oauth_redirect',
+    });
+    const { page } = await pageFor(state);
+    const response = await app.request(
+      '/callback',
+      answer({
+        state: fieldOf(page, 'state'),
+        consent: fieldOf(page, 'consent'),
+        decision: 'allow',
+        agreement: '',
+      }),
+    );
+    expect(response.status).toBe(303);
+    expect(new URL(response.headers.get('location') ?? '').searchParams.get('code')).toMatch(/\./);
+  });
+
   it('shows the scheme of an address that is not https', async () => {
     const { page } = await pageFor(stateFor({ redirectUri: 'http://127.0.0.1:53682/callback' }));
     expect(page).toContain(
@@ -298,7 +408,7 @@ describe('the person allows a connector before its code travels on (RN-AGT-088)'
 
   it('isolates the name the client gives itself from the text around it', async () => {
     const { page } = await pageFor(stateFor({ clientName: 'Cla\u202Eude\u200B\u2066x' }));
-    expect(page).toContain('<bdi class="name">Claudex</bdi>');
+    expect(page).toContain('<bdi class="name" data-consent="name">Claudex</bdi>');
   });
 
   it('escapes the name the client gives itself', async () => {
@@ -314,9 +424,14 @@ describe('the person allows a connector before its code travels on (RN-AGT-088)'
   });
 
   it('cannot be framed, loads nothing, is never cached and keeps its address to itself', async () => {
-    const { response } = await pageFor(stateFor());
+    const { response, page } = await pageFor(stateFor());
     const policy = response.headers.get('content-security-policy') ?? '';
     expect(policy).toContain("default-src 'none'");
+    // Its face travels inside it, and nothing else may come from anywhere (#708).
+    expect(policy).toContain('font-src data:;');
+    expect(policy).not.toContain('img-src');
+    expect(page).not.toMatch(/(src|href)="https?:/);
+    expect(page).not.toMatch(/url\((?!data:|#)/);
     expect(policy).toContain("frame-ancestors 'none'");
     // No form-action: it would hold every redirect after the answer, and a
     // callback that goes on to another host would never be reached (#686).
@@ -558,6 +673,8 @@ describe('the connector is bound to the token it was issued (item 4 of 13.3)', (
           accessToken: 'access.jwt',
           connector: { clientId: CLIENT, clientName: 'Example Client' },
           refreshToken: 'refresh-1',
+          // The client is none MemorySmith knows, and the connection says so (#708).
+          unexpectedAddresses: { publishedAt: 'client.example.com', sentTo: 'client.example.com' },
         },
       },
     ]);

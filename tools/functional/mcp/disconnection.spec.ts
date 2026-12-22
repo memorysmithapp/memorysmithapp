@@ -43,6 +43,12 @@ test('[route:GET /access/connections] [route:DELETE /access/connections/:id] a p
   const connection = listed.find((each) => !before.has(each.connectionId));
   expect(connection, 'the new connection is listed for the person').toBeDefined();
   expect(connection?.clientName).toBe(FUNCTIONAL_CLIENT.name);
+  // Its client is no assistant MemorySmith knows, so the connection keeps the
+  // addresses the person typed the word for (#708, RN-AGT-090).
+  expect(connection?.unexpectedAddresses).toEqual({
+    publishedAt: new URL(connector.clientId).host,
+    sentTo: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/),
+  });
   const id = connection?.connectionId ?? '';
 
   // An assistant never disconnects anything; the person does.

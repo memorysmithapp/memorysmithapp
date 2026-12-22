@@ -95,6 +95,15 @@ const afterFolderArgument = {
     'the refusal lists the ones of this level.',
 };
 
+/** The notes one call archives or brings back (#740). */
+const archivedNotesArgument = {
+  type: 'array',
+  items: { type: 'string' },
+  minItems: 1,
+  maxItems: 50,
+  description: 'The identifiers of the notes, as list_notes prints them, at most 50 in one call.',
+} as const;
+
 const afterNoteArgument = {
   type: ['string', 'null'],
   description:
@@ -205,8 +214,9 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'profiles, the intent works as one, named in `profile`: the answer carries its whole ' +
       'definition, already read for the session, so its read step is done and there is no ' +
       'get_agent_profile to call for it; that definition is how you work for the rest of the ' +
-      'intent. Reading needs no session. A person holds ' +
-      'at most three open sessions, and one with no call for two hours ends by itself. The ' +
+      'intent. Reading needs no session. A session is the work of the assistant that opened ' +
+      'it alone. A person holds at most three open sessions; with three open, begin_work is ' +
+      'refused naming them, and one with no call for two hours ends by itself. The ' +
       'kinds: ' +
       WORK_KINDS.map((kind) => `\`${kind}\`, ${WORK_KIND_SPECS[kind].summary.toLowerCase()}`).join(
         ' ',
@@ -245,8 +255,10 @@ const DEFINITIONS: readonly ToolDefinition[] = [
     name: 'add_intent',
     title: 'Add an intent to a Work session',
     description:
-      'Adds another intent to an open Work session: what to do when the person asks for more, ' +
-      'or when a write was refused as outside the plan. It takes the same kind, description and ' +
+      'Adds another intent to an open Work session you opened: what to do when the person asks ' +
+      'for more, or when a write was refused as outside the plan. Never add one to a session ' +
+      'you did not open, another assistant’s included: its finish_work closes every intent in ' +
+      'it. It takes the same kind, description and ' +
       'notebooks as begin_work, and answers what the new intent asks before its first write. A ' +
       'new intent that works as an agent profile answers its definition as begin_work does, ' +
       'already read for the session. A session holds up to twelve intents.',
@@ -836,7 +848,8 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'Index of the notes of a notebook, or of a single folder, in the ORDER DEFINED by whoever ' +
       'authored the notebook. The order is content, not decoration: it says where to start. ' +
       'A folder that orders its notes by name lists them by name. ' +
-      'Each note comes as its identifier, name, folder and position, one page at a time: the ' +
+      'Each note comes as its identifier, name, folder and position, and `archived` when the ' +
+      'person set it aside, one page at a time: the ' +
       'answer is { notes, nextCursor }, and while nextCursor is not null pass it back as cursor ' +
       'to read the next page. Read a note with read_note, and find notes by their text with ' +
       'search_notes instead of reading the whole index.',
@@ -869,11 +882,14 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'string to pass back unchanged as baseRevision when you edit it. It also answers ' +
       '`folder`, the names of the folders from the root down to the one the note lives in, and ' +
       '`links`, every link target the note writes with the notes it reaches, each with its ' +
-      'identifier and folder: a target reaching two notes lists both, and a target no note ' +
-      'carries yet is `pending`. The links are as recent as the link index, which follows a ' +
+      'identifier and folder: a target reaching two notes lists both, a target no note ' +
+      'carries yet is `pending`, and `[[dashboard:Name]]` is `dashboard` with the name of the ' +
+      'dashboard it opens, or `pending` with `dashboard` when the notebook keeps none of that ' +
+      'name. The links are as recent as the link index, which follows a ' +
       'write within seconds. With asOf, returns ' +
       'the revision that was in force on that date, rebuilt from the audit trail, which is ' +
-      'what lets a past piece of work be redone against the base as it stood then.',
+      'what lets a past piece of work be redone against the base as it stood then. An archived ' +
+      'note is refused, its past revisions too: the person set it aside, so work without it.',
     inputSchema: object(
       {
         notebook: notebookArgument,
@@ -1643,6 +1659,41 @@ const DEFINITIONS: readonly ToolDefinition[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   },
   {
+    name: 'archive_note',
+    title: 'Archive notes',
+    description:
+      'Sets notes aside: the person still opens, reads and finds them, marked as archived, and ' +
+      'no agent is given their content any more. You keep seeing that they exist, by their ' +
+      'names, in list_notes and wherever another note links to them; read_note, preview_note ' +
+      'and update_note refuse them, search_notes does not return them, and system-notes has no ' +
+      'row for them. Use it when the person sets something aside — the hypotheses not chosen, a ' +
+      'plan replaced by another — so that it stops being read as current. Say which notes you ' +
+      'mean to archive before you do, unless the person named them. Nothing is lost: a note ' +
+      'keeps its content, name, place, links and history, and unarchive_note brings it back. ' +
+      'It is not a way to delete, and it hides nothing from a person. Answers each note ' +
+      'archived, and `refused` with the reason for any that was not.',
+    inputSchema: object({ notebook: notebookArgument, notes: archivedNotesArgument }, [
+      'notebook',
+      'notes',
+    ]),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  },
+  {
+    name: 'unarchive_note',
+    title: 'Bring archived notes back',
+    description:
+      'Brings archived notes back as they were, so they are read, searched and updated again. ' +
+      'Call it only when the person asks for those notes to come back: an archived note was ' +
+      'set aside by the person, and unarchiving one to get around a refusal of read_note or ' +
+      'update_note undoes what they decided. When the work seems to need one, say so and ask. ' +
+      'Answers each note brought back, and `refused` with the reason for any that was not.',
+    inputSchema: object({ notebook: notebookArgument, notes: archivedNotesArgument }, [
+      'notebook',
+      'notes',
+    ]),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  },
+  {
     name: 'delete_note',
     title: 'Delete a note',
     description:
@@ -1663,7 +1714,8 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'Searches the text of a notebook: the body of every note, its name, its folder and its ' +
       'headings. Matching is literal and by substring, accents and case ignored, so a term ' +
       'written once inside one note is found by typing part of it. It does NOT search by ' +
-      'meaning: a note that discusses a subject in other words will not come back. ' +
+      'meaning: a note that discusses a subject in other words will not come back. An archived ' +
+      'note is never returned. ' +
       'The query accepts: several terms (all must match), "an exact phrase", -exclusion, ' +
       'OR, parentheses, and the fields name:, folder:, content: and section:. ' +
       'Any other prefix is read as a frontmatter attribute of the notebook, so maturity:evergreen ' +
@@ -1687,7 +1739,7 @@ const DEFINITIONS: readonly ToolDefinition[] = [
     description:
       'Walks the link graph from a note and returns the tree of notes it depends on. In a ' +
       'regulated notebook this is the trail of grounding: which norms a finding rests on. Depth ' +
-      'is capped at 3 and the traversal at 200 nodes.',
+      'is capped at 3 and the traversal at 200 nodes. A note the person archived says so.',
     inputSchema: object(
       {
         notebook: notebookArgument,
@@ -1702,7 +1754,8 @@ const DEFINITIONS: readonly ToolDefinition[] = [
     name: 'backlinks',
     title: 'List what points at a note',
     description:
-      'Returns the notes that link to this one, which is how a notebook says what a note is used for.',
+      'Returns the notes that link to this one, which is how a notebook says what a note is used ' +
+      'for. One the person archived carries `archived`.',
     inputSchema: object(
       { notebook: notebookArgument, note: { type: 'string', description: 'Note identifier.' } },
       ['notebook', 'note'],
@@ -1715,10 +1768,11 @@ const DEFINITIONS: readonly ToolDefinition[] = [
     description:
       'The sweep to run before saying a piece of work is done. Returns `pending`, every name ' +
       'the notebook links to that no note or file carries yet, each with the notes that link to ' +
-      'it; `orphans`, the notes nothing links to; `unshownFiles`, the files kept that no note ' +
+      'it, and every `[[dashboard:Name]]` naming a dashboard the notebook does not keep, with ' +
+      '`dashboard`; `orphans`, the notes nothing links to; `unshownFiles`, the files kept that no note ' +
       'names; and `openUploads`, the uploads not finished. A pending link is fine on purpose: a ' +
       'note still to write, or a file the person will attach from the editor. One with `likelyMeant` looks broken instead ' +
-      '— it almost reaches a note or a file the notebook has, in another case, without its ' +
+      '— it almost reaches a note, a file or a dashboard the notebook has, in another case, without its ' +
       'accents or as the start of a longer name — and the link is what to fix. A file no note ' +
       'shows may be kept on purpose: tell the person which. An upload left open is finished, ' +
       'or thrown away with discard_file_upload. ' +
@@ -1729,7 +1783,7 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'template or structure — that had already changed when they were written: review each ' +
       'against the current one, and it leaves the list once rewritten declaring the current ' +
       'context. It is as recent as the link index, which follows a write within seconds, so ' +
-      'right after the last write, run it again.',
+      'right after the last write, run it again. An archived note is left out of all of it.',
     inputSchema: object({ notebook: notebookArgument }, ['notebook']),
     annotations: { readOnlyHint: true },
   },
@@ -1865,8 +1919,11 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'model is shared. A model shared with this person from another subscription names its ' +
       'owner in `sharedBy`, and only its owner changes it. `licence` is `CC0-1.0` once the ' +
       'model was distributed: whoever receives it may reuse and republish it freely, the ' +
-      'community included, so say so before the person shares one. A notebook that is no model ' +
-      'answers NOT_FOUND.',
+      'community included, so say so before the person shares one. `publication` is what the ' +
+      'model is published as in the community, or null; `withdrawal`, when not null, says the ' +
+      'operator of this installation withdrew it from the community, with its `reason` and ' +
+      'when, which tell the person: publishing it again is a new publication. A notebook that ' +
+      'is no model answers NOT_FOUND.',
     inputSchema: object({ notebook: notebookArgument }, ['notebook']),
     annotations: { readOnlyHint: true },
   },
@@ -1983,8 +2040,8 @@ const DEFINITIONS: readonly ToolDefinition[] = [
       'is for, its author and credit, its parameters, then `contents`, the model whole as it ' +
       'stands now — its Guidance, every folder with its Template, every note, the files it ' +
       'keeps, its tables and dashboards, with `{{name}}` where a value goes — and `history`, ' +
-      'the changes of its notebook, the newest first: when and what, never who. Read it with ' +
-      'the person before creating a notebook from it.',
+      'the changes of its notebook since it was published, the newest first: when and what, ' +
+      'never who. Read it with the person before creating a notebook from it.',
     inputSchema: object(
       { model: { type: 'string', description: 'The public identifier of the model.' } },
       ['model'],
@@ -2063,9 +2120,10 @@ function writesInANotebook(tool: ToolDefinition): boolean {
  * optional, added here so no write tool can be added without it.
  */
 const SESSION_WRITE =
-  ' It runs in a Work session: pass the session begin_work answered as `session`. A write ' +
-  'outside the plan of the session, or before the reads it waits on, is refused saying what to ' +
-  'do, and nothing is written.';
+  ' It runs in a Work session: pass the session begin_work answered as `session`, and the ' +
+  'agent profile you write as in `profile` when its intent works as one. A write outside the ' +
+  'plan of the session, or before the reads it waits on, is refused saying what to do, and ' +
+  'nothing is written.';
 const SESSION_READ =
   ' Given the `session` you are working in, the session records the read, which its writes ' +
   'wait on; it needs none to read.';
@@ -2092,6 +2150,19 @@ function withSession(tool: ToolDefinition, required: boolean): ToolDefinition {
             ? 'The Work session this write runs in, as begin_work answered it.'
             : 'The Work session this read is made for, when you are working in one.',
         },
+        // The profile a write is made as picks its intent (#710, RN-AGT-083).
+        ...(required
+          ? {
+              profile: {
+                type: 'string',
+                description:
+                  'The agent profile you make this write as, by name, as the intent of the ' +
+                  'session that works as it declared it. Required when intents of the session ' +
+                  'that release this write work as different profiles; left out otherwise, it ' +
+                  'is the profile of the intent that releases it.',
+              },
+            }
+          : {}),
       },
       ...(required ? { required: [...(schema.required ?? []), 'session'] } : {}),
     },

@@ -24,7 +24,13 @@ import {
   sealConsent,
   unsealCode,
 } from './state.js';
-import { consentLocaleOf, consentPageHeaders, renderConsentPage } from './consent.js';
+import {
+  consentLocaleOf,
+  consentPageHeaders,
+  isAgreement,
+  renderConsentPage,
+  shownAddress,
+} from './consent.js';
 import { authorizationServerMetadata, protectedResourceMetadata } from './oauth.js';
 import {
   HOSTED_CLIENTS_PATH,
@@ -36,7 +42,7 @@ import { verifyAccessToken } from './auth.js';
 import { handleMcpRequest } from './mcp.js';
 import type { McpToolAdapter } from './mcp/tools.js';
 import { ConnectionRevoked, type ConnectorBinder } from './connector-binding.js';
-import { DEPLOYMENT_HEADERS, type Deployment } from '@memorysmithapp/contracts';
+import { DEPLOYMENT_HEADERS, knownAssistantOf, type Deployment } from '@memorysmithapp/contracts';
 import { PRODUCTION_DEFAULT } from './mcp/environment.js';
 import { annotate, errorFieldsOf } from '@memorysmithapp/observability';
 import { operationErrorHandler, operationLog } from '@memorysmithapp/observability/hono';
@@ -175,6 +181,8 @@ export function createApp(
     return c.json(document);
   });
   const hosted = hostedClientDocuments(config.publicOrigin);
+  /** Where Muse's document is published, the one this host serves for it (#708). */
+  const connectorHost = new URL(config.publicOrigin).host;
 
   // ---- Authorization endpoint (item 3) -------------------------------------
 
@@ -281,6 +289,7 @@ export function createApp(
       clientId: state.clientId,
       clientName: state.clientName,
       redirectUri: state.redirectUri,
+      known: knownAssistantOf(state.clientId, state.redirectUri, connectorHost),
       state: encoded,
       consent,
       nonce,
@@ -330,6 +339,21 @@ export function createApp(
       );
     }
 
+    // A client MemorySmith does not know is allowed only with the word the
+    // page asked for (RN-AGT-090): the page keeps Allow off without it, and
+    // this holds whatever posted the answer.
+    const known = knownAssistantOf(consent.clientId, consent.redirectUri, connectorHost);
+    if (decision === 'allow' && !known && !isAgreement(form['agreement'])) {
+      return c.json(
+        {
+          error: 'invalid_request',
+          error_description:
+            'Allowing a client MemorySmith does not know takes the word the page asks for',
+        },
+        400,
+      );
+    }
+
     const target = new URL(consent.redirectUri);
     if (decision === 'allow') {
       target.searchParams.set(
@@ -339,6 +363,16 @@ export function createApp(
             code: consent.code,
             clientId: consent.clientId,
             ...(consent.clientName ? { clientName: consent.clientName } : {}),
+            // The connection says it was allowed at addresses no known
+            // assistant has, and which (#708).
+            ...(known
+              ? {}
+              : {
+                  unexpectedAddresses: {
+                    publishedAt: shownAddress(consent.clientId),
+                    sentTo: shownAddress(consent.redirectUri),
+                  },
+                }),
             // Cognito's code was issued when the page was served, and the
             // sealed one lives no longer than it from then.
             issuedAt: consent.issuedAt,
@@ -409,6 +443,9 @@ export function createApp(
             clientName: (sealed.clientName || sealed.clientId).slice(0, CLIENT_NAME_LIMIT),
           },
           refreshToken: tokens.refreshToken,
+          ...(sealed.unexpectedAddresses
+            ? { unexpectedAddresses: sealed.unexpectedAddresses }
+            : {}),
         });
     } else if (grantType === 'refresh_token') {
       const presented = form['refresh_token'];

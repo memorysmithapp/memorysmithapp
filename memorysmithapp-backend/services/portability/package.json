@@ -1,6 +1,6 @@
 {
   "name": "@memorysmithapp/svc-portability",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "private": true,
   "type": "module",
   "description": "Portability bounded context: export of a notebook as a readable folder of Markdown files. Zero lock-in is a requirement, not a courtesy.",
@@ -8,6 +8,7 @@
     "./adapters/http": "./src/adapters/http.ts",
     "./adapters/s3": "./src/adapters/s3.ts",
     "./adapters/zip": "./src/adapters/zip.ts",
+    "./adapters/document-stream": "./src/adapters/document-stream.ts",
     "./application": "./src/application/ExportNotebook.ts",
     "./domain": "./src/domain/NotebookDocumentBuilder.ts",
     "./application/import": "./src/application/ImportNotebook.ts",

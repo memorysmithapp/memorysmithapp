@@ -100,6 +100,9 @@ export const queryKeys = {
   ownShares: () => ['own-shares'] as const,
   /** The people one notebook is shared with, in its Share dialog. */
   notebookShares: (notebookId: string) => ['notebook-shares', notebookId] as const,
+  /** Whom the notebook is offered to by an invitation, and whom the person invited (#741). */
+  notebookInvitations: (notebookId: string) => ['notebook-invitations', notebookId] as const,
+  ownInvitations: () => ['own-invitations'] as const,
   // Notebook models (#353), read as they stand, with their history (#431).
   models: () => ['models'] as const,
   model: (notebookId: string) => ['model', notebookId] as const,
@@ -115,6 +118,9 @@ export const queryKeys = {
   catalogHistory: (publicId: string) => ['catalog-history', publicId] as const,
   /** The notebooks shared with the person, pending and accepted. */
   incomingShares: () => ['incoming-shares'] as const,
+  /** The members of the enterprise subscription, to a member of it (#707). */
+  enterpriseMembers: (asked: string) => ['enterprise-members', asked] as const,
+  enterpriseMemberFaces: (ids: string) => ['enterprise-member-faces', ids] as const,
   /** What the notifications button lists (RN-ACC-029). */
   notifications: () => ['notifications'] as const,
 } as const;

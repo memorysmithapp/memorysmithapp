@@ -1,12 +1,14 @@
 /**
  * The pre sign-up trigger of the user pool, on an installation that declares
- * the organization's identity provider (#395, ADR-026).
+ * the organization's identity provider (#395, ADR-026), or the social
+ * providers of the open edition (#705).
  *
  * Cognito calls it once per identity of the provider, on its first sign-in,
  * before it would create a second account for it. It links that identity to
- * the account of the same e-mail instead, creating it when the installation
- * allows (RN-ACC-039, RN-ACC-040, RN-SUB-026). Every other sign-up, an
- * account `onboard` creates included, passes untouched.
+ * the account of the same e-mail instead, creating it when there is none
+ * (RN-ACC-039, RN-ACC-040), and on the enterprise edition gives the person a
+ * storage of their own in the enterprise subscription (RN-SUB-026, #707).
+ * Every other sign-up, an account `onboard` creates included, passes untouched.
  *
  * A refusal is thrown, and Cognito hands its message back to the page the
  * sign-in started from as `PreSignUp failed with error <message>.`, which is
@@ -18,10 +20,12 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { Instant } from '@memorysmithapp/kernel';
 import { observe } from '@memorysmithapp/observability';
-import { FederatedSignIn, type FirstSignIn } from '../../application/federation.js';
+import { JoinEnterprise } from '../../application/enterprise.js';
+import { FederatedSignIn } from '../../application/federation.js';
 import { StorageQuota } from '../../domain/values.js';
 import { CognitoFederatedAccounts } from '../outbound/cognito/CognitoFederatedAccounts.js';
 import { DynamoOnboarding } from '../outbound/dynamodb/DynamoAccess.js';
+import { DynamoEnterprise } from '../outbound/dynamodb/DynamoEnterprise.js';
 import { NULL_OUTBOX_SINK } from '../outbound/dynamodb/items.js';
 
 export interface PreSignUpEvent {
@@ -44,22 +48,27 @@ export function identityOf(
   return { provider: event.userName.slice(0, cut), providerUserId: event.userName.slice(cut + 1) };
 }
 
-const firstSignIn = (process.env['FIRST_SIGN_IN'] ?? 'request') as FirstSignIn;
+/** The open edition (#705): Google and Microsoft, each under its own rule, and no subscription. */
+const social = process.env['SOCIAL'] === 'on';
 const quota = StorageQuota.create(process.env['QUOTA'] ?? '');
 
 let signIn: FederatedSignIn | null = null;
 function federatedSignIn(userPoolId: string): FederatedSignIn {
+  const db = DynamoDBDocumentClient.from(new DynamoDBClient({}));
+  const table = process.env['ACCESS_TABLE'] ?? '';
   signIn ??= new FederatedSignIn(
     new CognitoFederatedAccounts(userPoolId, new CognitoIdentityProviderClient({})),
-    new DynamoOnboarding(
-      DynamoDBDocumentClient.from(new DynamoDBClient({})),
-      process.env['ACCESS_TABLE'] ?? '',
-      NULL_OUTBOX_SINK,
-    ),
+    // The enterprise edition: whoever the provider lets in is a member (#707).
+    social
+      ? null
+      : new JoinEnterprise(
+          new DynamoEnterprise(db, table, NULL_OUTBOX_SINK),
+          new DynamoOnboarding(db, table, NULL_OUTBOX_SINK),
+        ),
     {
-      firstSignIn,
       emailClaim: process.env['EMAIL_CLAIM'] ?? 'email',
       requireVerified: process.env['REQUIRE_VERIFIED'] === 'true',
+      social,
       quota: quota.ok ? quota.value : StorageQuota.DEFAULT,
     },
   );

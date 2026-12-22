@@ -32,6 +32,35 @@ import type {
 } from '../../../application/onboarding.js';
 import type { ListPlatformQueue, ReviewSubscription } from '../../../application/platform.js';
 import type {
+  ConfigureFree,
+  DescribeFree,
+  ListFreePeople,
+  ReleaseFreeSeat,
+} from '../../../application/free.js';
+import type {
+  DescribeEnterprise,
+  ListEnterpriseMemberFaces,
+  ListEnterpriseMembers,
+  ListPlatformEnterpriseMembers,
+  MigrateToEnterprise,
+  OpenEnterprise,
+  RemoveEnterpriseMember,
+} from '../../../application/enterprise.js';
+import type {
+  ForgetInvitation,
+  InviteToSubscription,
+  ListInvitations,
+} from '../../../application/invitations.js';
+import type {
+  CancelInvitation,
+  ListNotebookInvitations,
+  ListOwnInvitations,
+  ListPlatformMemberInvitations,
+  ResendInvitation,
+  SetDailyEmails,
+} from '../../../application/member-invitations.js';
+import { outcomeOf } from '../../../application/member-invitations.js';
+import type {
   ChangeMemberRole,
   ListMembers,
   RemoveMember,
@@ -72,9 +101,16 @@ import { noticeAt } from '../../../application/shares.js';
 import type { Share } from '../../../domain/share/Share.js';
 import {
   connectorBindingRequestSchema,
+  enterpriseMemberFaceListSchema,
+  enterpriseMemberListSchema,
+  enterpriseMigrationSchema,
+  platformEnterpriseMemberListSchema,
+  platformEnterpriseSchema,
   incomingShareSchema,
   leaveShareRequestSchema,
   notificationListSchema,
+  memberInvitationSchema,
+  notebookInvitationSchema,
   outgoingShareSchema,
   shareNotebookRequestSchema,
   changeShareProfileRequestSchema,
@@ -128,6 +164,35 @@ export interface AccessUseCases {
   readonly listConnections: (request: AccessRequest) => ListConnections;
   readonly disconnectConnection: (request: AccessRequest) => DisconnectConnection;
   readonly subscriptionUsage: (request: AccessRequest) => SubscriptionUsageQuery;
+  /**
+   * The edition of the installation and its free subscription (#705). Absent,
+   * the installation is enterprise and has none.
+   */
+  readonly free?: {
+    readonly edition: 'open' | 'enterprise';
+    readonly describe: () => DescribeFree;
+    readonly configure: () => ConfigureFree;
+    readonly people: () => ListFreePeople;
+    readonly release: () => ReleaseFreeSeat;
+    readonly invite: () => InviteToSubscription;
+    readonly invitations: () => ListInvitations;
+    readonly forgetInvitation: () => ForgetInvitation;
+  };
+  /**
+   * The enterprise subscription of an organization's installation and its
+   * members (#707). Absent, nothing of it exists, and every route answers 404.
+   */
+  readonly enterprise?: {
+    /** The members, to a member of it (RN-ACC-050). */
+    readonly members: (request: AccessRequest) => ListEnterpriseMembers;
+    /** The pictures of some members, asked apart from the list (#738). */
+    readonly faces: (request: AccessRequest) => ListEnterpriseMemberFaces;
+    readonly describe: () => DescribeEnterprise;
+    readonly open: () => OpenEnterprise;
+    readonly platformMembers: () => ListPlatformEnterpriseMembers;
+    readonly remove: () => RemoveEnterpriseMember;
+    readonly migrate: () => MigrateToEnterprise;
+  };
   // Sharing a notebook with a person of another subscription (RN-ACC-024 to RN-ACC-030).
   readonly shareNotebook: (request: AccessRequest) => ShareNotebook;
   readonly listNotebookShares: (request: AccessRequest) => ListNotebookShares;
@@ -141,6 +206,18 @@ export interface AccessUseCases {
   readonly leaveShare: (request: AccessRequest) => LeaveShare;
   readonly dismissRevokedShare: (request: AccessRequest) => DismissRevokedShare;
   readonly listNotifications: (request: AccessRequest) => ListNotifications;
+  /**
+   * The invitations of the people of an open installation (#741). Absent, no
+   * person invites, and every route of theirs answers 404.
+   */
+  readonly memberInvitations?: {
+    readonly ofNotebook: () => ListNotebookInvitations;
+    readonly resend: () => ResendInvitation;
+    readonly cancel: () => CancelInvitation;
+    readonly own: () => ListOwnInvitations;
+    readonly platform: () => ListPlatformMemberInvitations;
+    readonly setDailyEmails: () => SetDailyEmails;
+  };
 }
 
 /** One line of the owner's Share dialog. */
@@ -230,6 +307,9 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
       role: view.value.role,
       usedBytes: view.value.usedBytes,
       welcomeSeen: view.value.welcomeSeen,
+      edition: view.value.edition,
+      freePlacesTaken: view.value.freePlacesTaken,
+      inEnterprise: view.value.inEnterprise,
     };
     // Parsed, not cast. A cast would let the shape drift from the declared
     // contract in silence, which is exactly how this response came to send
@@ -315,6 +395,7 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
 
   app.put('/profile', async (c) => {
     const request = c.get('access');
+    if (useCases.free?.edition === 'open') return respond(c, providerProfileOnly());
     const body = (await c.req.json().catch(() => ({}))) as { name?: string; avatar?: string };
     return respond(
       c,
@@ -334,6 +415,7 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
    */
   app.put('/profile/picture', async (c) => {
     const request = c.get('access');
+    if (useCases.free?.edition === 'open') return respond(c, providerProfileOnly());
     const body = (await c.req.json().catch(() => ({}))) as { mime?: string; bytes?: string };
     let bytes: Uint8Array;
     try {
@@ -360,6 +442,7 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
    */
   app.post('/password', async (c) => {
     const request = c.get('access');
+    if (useCases.free?.edition === 'open') return respond(c, providerProfileOnly());
     const body = (await c.req.json().catch(() => ({}))) as { current?: string; next?: string };
     return respond(
       c,
@@ -397,6 +480,7 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
         clientId: connection.agent.clientId,
         connectedAt: connection.connectedAt.toISOString(),
         lastUsedAt: connection.lastUsedAt.toISOString(),
+        unexpectedAddresses: connection.unexpectedAddresses,
       })),
     });
   });
@@ -441,6 +525,50 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
         : created,
       201,
     );
+  });
+
+  // ---- The enterprise subscription (#707) -----------------------------------
+
+  /**
+   * The members of the enterprise subscription, to a member (RN-ACC-050), a
+   * page at a time and searched on the server (#738): `q` holds at least two
+   * letters, `limit` is at most 50, `cursor` continues the previous page.
+   * Name and e-mail, and nothing of their notebooks. A session that is not of
+   * a member's storage is told nothing exists (INV-09).
+   */
+  app.get('/enterprise/members', async (c) => {
+    const request = c.get('access');
+    if (!useCases.enterprise) return respond(c, notOpen());
+    const limit = c.req.query('limit');
+    const query = c.req.query('q');
+    const cursor = c.req.query('cursor');
+    const listed = await useCases.enterprise.members(request).execute({
+      context: request.context,
+      ...(query !== undefined ? { query } : {}),
+      ...(cursor ? { cursor } : {}),
+      ...(limit !== undefined ? { limit: Number(limit) } : {}),
+    });
+    if (!listed.ok) return respond(c, listed);
+    return c.json(enterpriseMemberListSchema.parse(listed.value), 200);
+  });
+
+  /**
+   * The pictures of at most 20 members, named by `ids` separated by commas
+   * (#738), each read under the storage the member's item names (INV-01); a
+   * person who is no member is left out of the answer (INV-09).
+   */
+  app.get('/enterprise/members/pictures', async (c) => {
+    const request = c.get('access');
+    if (!useCases.enterprise) return respond(c, notOpen());
+    const ids = (c.req.query('ids') ?? '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean);
+    const listed = await useCases.enterprise
+      .faces(request)
+      .execute({ context: request.context, userIds: ids });
+    if (!listed.ok) return respond(c, listed);
+    return c.json(enterpriseMemberFaceListSchema.parse({ faces: listed.value }), 200);
   });
 
   // ---- Members -------------------------------------------------------------
@@ -588,8 +716,112 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
         email: body.data.email,
         profile: body.data.profile,
         acceptLicence: body.data.acceptLicence ?? false,
+        invite: body.data.invite ?? false,
+        ownerName: request.profile.name,
+        locale: body.data.locale ?? '',
         by: Authorship.byHuman(request.profile.userId),
       }),
+    );
+  });
+
+  // ---- Invitations of a person, in the open edition (#741) ------------------
+
+  /** The people a notebook is offered to who have no subscription yet. */
+  app.get('/notebooks/:v/invitations', async (c) => {
+    const request = c.get('access');
+    const context = requireContext(request);
+    if (!context.ok) return respond(c, context);
+    if (!useCases.memberInvitations) return respond(c, notOpen());
+    const notebookId = notebookIdOf(c.req.param('v'));
+    if (!notebookId.ok) return respond(c, notebookId);
+    const listed = await useCases.memberInvitations
+      .ofNotebook()
+      .execute({ context: context.value, notebookId: notebookId.value });
+    const now = Instant.now();
+    return respond(
+      c,
+      listed.ok
+        ? {
+            ok: true as const,
+            value: listed.value.map((offer) =>
+              notebookInvitationSchema.parse({
+                invitee: offer.key,
+                email: offer.email,
+                profile: offer.profile,
+                invitedAt: offer.invitedAt.toISOString(),
+                expiresAt: offer.expiresAt.toISOString(),
+                expired: !offer.expiresAt.isAfter(now),
+              }),
+            ),
+          }
+        : listed,
+    );
+  });
+
+  app.post('/notebooks/:v/invitations/:invitee/message', async (c) => {
+    const request = c.get('access');
+    const context = requireContext(request);
+    if (!context.ok) return respond(c, context);
+    if (!useCases.memberInvitations) return respond(c, notOpen());
+    const notebookId = notebookIdOf(c.req.param('v'));
+    if (!notebookId.ok) return respond(c, notebookId);
+    const body = (await c.req.json().catch(() => ({}))) as { locale?: unknown } | null;
+    return respond(
+      c,
+      await useCases.memberInvitations.resend().execute({
+        context: context.value,
+        owner: { email: request.profile.email, name: request.profile.name },
+        notebookId: notebookId.value,
+        key: c.req.param('invitee'),
+        locale: String(body?.locale ?? ''),
+      }),
+    );
+  });
+
+  app.delete('/notebooks/:v/invitations/:invitee', async (c) => {
+    const request = c.get('access');
+    const context = requireContext(request);
+    if (!context.ok) return respond(c, context);
+    if (!useCases.memberInvitations) return respond(c, notOpen());
+    const notebookId = notebookIdOf(c.req.param('v'));
+    if (!notebookId.ok) return respond(c, notebookId);
+    return respond(
+      c,
+      await useCases.memberInvitations.cancel().execute({
+        context: context.value,
+        notebookId: notebookId.value,
+        key: c.req.param('invitee'),
+        by: Authorship.byHuman(request.profile.userId),
+      }),
+    );
+  });
+
+  /** Who the person invited, and what became of each (RN-SUB-039). */
+  app.get('/invitations', async (c) => {
+    const request = c.get('access');
+    const context = requireContext(request);
+    if (!context.ok) return respond(c, context);
+    if (!useCases.memberInvitations) return respond(c, notOpen());
+    const listed = await useCases.memberInvitations.own().execute({ context: context.value });
+    const now = Instant.now();
+    return respond(
+      c,
+      listed.ok
+        ? {
+            ok: true as const,
+            value: listed.value.map((invitation) =>
+              memberInvitationSchema.parse({
+                invitationId: invitation.invitationId,
+                email: invitation.email,
+                notebookName: invitation.notebookName,
+                invitedAt: invitation.invitedAt.toISOString(),
+                expiresAt: invitation.expiresAt.toISOString(),
+                outcome: outcomeOf(invitation, now),
+                joinedAt: invitation.joinedAt?.toISOString() ?? null,
+              }),
+            ),
+          }
+        : listed,
     );
   });
 
@@ -816,7 +1048,248 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
   app.put('/platform/subscriptions/:s/status', async (c) => platformAction(c, useCases, 'status'));
   app.patch('/platform/subscriptions/:s/plan', async (c) => platformAction(c, useCases, 'plan'));
 
+  // ---- The free subscription of the open edition (#705) ---------------------
+
+  const platformActor = (request: AccessRequest) => ({
+    userId: request.profile.userId,
+    isPlatformAdmin: request.profile.isPlatformAdmin,
+  });
+  app.get('/platform/free', async (c) => {
+    const request = c.get('access');
+    if (useCases.free?.edition !== 'open') return respond(c, notOpen());
+    return respond(c, await useCases.free.describe().execute({ actor: platformActor(request) }));
+  });
+
+  /** Opens the free subscription when there is none, and sets its limits; null clears one. */
+  app.put('/platform/free', async (c) => {
+    const request = c.get('access');
+    if (useCases.free?.edition !== 'open') return respond(c, notOpen());
+    const body = (await c.req.json().catch(() => ({}))) as {
+      dailyLimit?: unknown;
+      seatCeiling?: unknown;
+    };
+    return respond(
+      c,
+      await useCases.free.configure().execute({
+        actor: platformActor(request),
+        ...('dailyLimit' in body ? { dailyLimit: body.dailyLimit } : {}),
+        ...('seatCeiling' in body ? { seatCeiling: body.seatCeiling } : {}),
+        by: Authorship.byHuman(request.profile.userId),
+      }),
+      204,
+    );
+  });
+
+  app.get('/platform/free/people', async (c) => {
+    const request = c.get('access');
+    if (useCases.free?.edition !== 'open') return respond(c, notOpen());
+    const listed = await useCases.free.people().execute({ actor: platformActor(request) });
+    return respond(
+      c,
+      listed.ok
+        ? {
+            ok: true as const,
+            value: listed.value.map((person) => ({
+              userId: person.userId.value,
+              joinedAt: person.joinedAt,
+              lastActiveOn: person.lastActiveOn,
+            })),
+          }
+        : listed,
+    );
+  });
+
+  app.delete('/platform/free/people/:user', async (c) => {
+    const request = c.get('access');
+    if (useCases.free?.edition !== 'open') return respond(c, notOpen());
+    const user = UserId.create(c.req.param('user'));
+    if (!user.ok) return respond(c, user);
+    return respond(
+      c,
+      await useCases.free.release().execute({ actor: platformActor(request), user: user.value }),
+      204,
+    );
+  });
+
+  /** Tells a person that the subscription prepared for them waits (#705), and records it. */
+  app.post('/platform/invitations', async (c) => {
+    const request = c.get('access');
+    if (useCases.free?.edition !== 'open') return respond(c, notOpen());
+    const body = (await c.req.json().catch(() => ({}))) as { email?: unknown; locale?: unknown };
+    const invited = await useCases.free.invite().execute({
+      actor: platformActor(request),
+      email: String(body.email ?? ''),
+      locale: String(body.locale ?? 'pt_BR'),
+      at: new Date().toISOString(),
+    });
+    return respond(c, invited.ok ? { ok: true as const, value: undefined } : invited, 204);
+  });
+
+  app.get('/platform/invitations', async (c) => {
+    const request = c.get('access');
+    if (useCases.free?.edition !== 'open') return respond(c, notOpen());
+    const listed = await useCases.free.invitations().execute({ actor: platformActor(request) });
+    return respond(
+      c,
+      listed.ok
+        ? {
+            ok: true as const,
+            value: listed.value.map((invitation) => ({
+              email: invitation.email,
+              userId: invitation.userId.value,
+              subscriptionId: invitation.subscriptionId.value,
+              invitedAt: invitation.invitedAt,
+            })),
+          }
+        : listed,
+    );
+  });
+
+  app.delete('/platform/invitations/:s', async (c) => {
+    const request = c.get('access');
+    if (useCases.free?.edition !== 'open') return respond(c, notOpen());
+    const subscriptionId = SubscriptionId.fromClaim(c.req.param('s'));
+    if (!subscriptionId.ok)
+      return respond(c, { ok: false, error: DomainError.notFound('Not found') });
+    return respond(
+      c,
+      await useCases.free
+        .forgetInvitation()
+        .execute({ actor: platformActor(request), subscriptionId: subscriptionId.value }),
+      204,
+    );
+  });
+
+  /** Every invitation a person made, and the daily number of e-mails (#741). */
+  app.get('/platform/member-invitations', async (c) => {
+    const request = c.get('access');
+    if (!useCases.memberInvitations) return respond(c, notOpen());
+    const listed = await useCases.memberInvitations
+      .platform()
+      .execute({ actor: platformActor(request) });
+    if (!listed.ok) return respond(c, listed);
+    const now = Instant.now();
+    return c.json({
+      dailyEmails: listed.value.dailyEmails,
+      invitations: listed.value.invitations.map((invitation) => ({
+        invitationId: invitation.invitationId,
+        inviterUserId: invitation.inviterUserId,
+        inviterEmail: invitation.inviterEmail,
+        inviterSubscriptionId: invitation.inviterSubscriptionId,
+        email: invitation.email,
+        invitedAt: invitation.invitedAt.toISOString(),
+        expiresAt: invitation.expiresAt.toISOString(),
+        outcome: outcomeOf(invitation, now),
+        joinedAt: invitation.joinedAt?.toISOString() ?? null,
+        joinedUserId: invitation.joinedUserId,
+      })),
+    });
+  });
+
+  app.put('/platform/member-invitations', async (c) => {
+    const request = c.get('access');
+    if (!useCases.memberInvitations) return respond(c, notOpen());
+    const body = (await c.req.json().catch(() => null)) as { dailyEmails?: unknown } | null;
+    return respond(
+      c,
+      await useCases.memberInvitations
+        .setDailyEmails()
+        .execute({ actor: platformActor(request), dailyEmails: body?.dailyEmails }),
+    );
+  });
+
+  // ---- The enterprise subscription, to the platform administrator (#707) ----
+
+  app.get('/platform/enterprise', async (c) => {
+    const request = c.get('access');
+    if (!useCases.enterprise) return respond(c, notOpen());
+    const view = await useCases.enterprise.describe().execute({ actor: platformActor(request) });
+    if (!view.ok) return respond(c, view);
+    return c.json(platformEnterpriseSchema.parse(view.value), 200);
+  });
+
+  /** Opens the enterprise subscription when there is none; opening it again changes nothing. */
+  app.put('/platform/enterprise', async (c) => {
+    const request = c.get('access');
+    if (!useCases.enterprise) return respond(c, notOpen());
+    const view = await useCases.enterprise.open().execute({
+      actor: platformActor(request),
+      by: Authorship.byHuman(request.profile.userId),
+    });
+    if (!view.ok) return respond(c, view);
+    return c.json(platformEnterpriseSchema.parse(view.value), 200);
+  });
+
+  /** The members with their storages, those taken away included (RN-SUB-035). */
+  app.get('/platform/enterprise/members', async (c) => {
+    const request = c.get('access');
+    if (!useCases.enterprise) return respond(c, notOpen());
+    const listed = await useCases.enterprise
+      .platformMembers()
+      .execute({ actor: platformActor(request) });
+    if (!listed.ok) return respond(c, listed);
+    return c.json(platformEnterpriseMemberListSchema.parse({ members: listed.value }), 200);
+  });
+
+  /** Marks a member as taken away; their storage stays (RN-SUB-035, INV-11). */
+  app.delete('/platform/enterprise/members/:user', async (c) => {
+    const request = c.get('access');
+    if (!useCases.enterprise) return respond(c, notOpen());
+    const user = UserId.create(c.req.param('user'));
+    if (!user.ok) return respond(c, user);
+    return respond(
+      c,
+      await useCases.enterprise.remove().execute({
+        actor: platformActor(request),
+        user: user.value,
+        by: Authorship.byHuman(request.profile.userId),
+      }),
+      204,
+    );
+  });
+
+  /**
+   * Links every individual subscription of the installation to the
+   * enterprise subscription as its person's storage (RN-SUB-034); with
+   * `apply: false`, says what it would do and writes nothing.
+   */
+  app.post('/platform/enterprise/migrate', async (c) => {
+    const request = c.get('access');
+    if (!useCases.enterprise) return respond(c, notOpen());
+    const body = (await c.req.json().catch(() => ({}))) as { apply?: unknown };
+    if (typeof body.apply !== 'boolean') {
+      return respond(c, err(DomainError.validation('apply is true or false')));
+    }
+    const migrated = await useCases.enterprise.migrate().execute({
+      actor: platformActor(request),
+      apply: body.apply,
+      by: Authorship.byHuman(request.profile.userId),
+    });
+    if (!migrated.ok) return respond(c, migrated);
+    return c.json(enterpriseMigrationSchema.parse(migrated.value), 200);
+  });
+
   return app;
+}
+
+/** What an installation with no free subscription answers to its routes, whoever asks. */
+function notOpen(): { ok: false; error: DomainError } {
+  return { ok: false, error: DomainError.forbidden('Not found') };
+}
+
+/**
+ * The open edition takes the name and the picture from the provider alone
+ * (RN-ACC-046, #705), and its accounts have no password of MemorySmith.
+ */
+function providerProfileOnly(): { ok: false; error: DomainError } {
+  return {
+    ok: false,
+    error: DomainError.forbiddenVisible(
+      'Your name and your picture come from the account you sign in with, Google or Microsoft, ' +
+        'and MemorySmith keeps no password of yours: change them there.',
+      { reason: 'edition' },
+    ),
+  };
 }
 
 /** What the route the connector proxy binds a token through needs. */
@@ -892,6 +1365,7 @@ export function createConnectorBindingRoutes(deps: ConnectorBindingDependencies)
           tokenExpiresAt: expiresAt.value,
           agent: agent.value,
           refreshTokenHash: binding.refreshTokenHash,
+          unexpectedAddresses: binding.unexpectedAddresses ?? null,
         }),
         204,
       );

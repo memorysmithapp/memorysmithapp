@@ -194,10 +194,49 @@ describe('API DTOs', () => {
       // Somebody who has never been shown what the product is, which is every
       // brand new account: the interface opens the welcome surface once.
       welcomeSeen: false,
+      // An installation of the open edition, whose free subscription still has
+      // room: the interface says how to ask for one, not that places ran out.
+      edition: 'open',
+      freePlacesTaken: false,
+      // No storage, so none of the enterprise subscription either (#707).
+      inEnterprise: false,
     });
     expect(session.activeSubscription).toBeNull();
     expect(session.role).toBe('NONE');
     expect(session.usedBytes).toBeNull();
     expect(session.welcomeSeen).toBe(false);
+  });
+
+  it("describes a member's session of the enterprise subscription, in a storage of their own (#707)", () => {
+    const storage = {
+      subscriptionId: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
+      status: 'active',
+      type: 'enterprise',
+      quota: '1GB',
+      quotaBytes: 1024 * 1024 * 1024,
+      isOwner: true,
+      isDefault: true,
+      joinedAt: '2026-12-20T10:00:00.000Z',
+    };
+    const session = sessionSchema.parse({
+      user: {
+        userId: 'user-1',
+        email: 'member@example.com',
+        name: 'Member',
+        isPlatformAdmin: false,
+        avatar: 'upload',
+        picture: null,
+      },
+      activeSubscription: storage,
+      subscriptions: [storage],
+      role: 'OWNER',
+      usedBytes: 0,
+      welcomeSeen: true,
+      edition: 'enterprise',
+      freePlacesTaken: false,
+      inEnterprise: true,
+    });
+    expect(session.activeSubscription?.type).toBe('enterprise');
+    expect(session.inEnterprise).toBe(true);
   });
 });

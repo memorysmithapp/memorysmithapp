@@ -4,7 +4,7 @@
  * are atomic, or "wrote but did not publish" happens silently (ADR-006).
  */
 
-import type { DomainEvent } from '@memorysmithapp/kernel';
+import { ENTERPRISE_SUBSCRIPTION_ID, type DomainEvent } from '@memorysmithapp/kernel';
 import { currentCorrelationId } from '@memorysmithapp/observability';
 
 export type Item = Record<string, unknown>;
@@ -46,3 +46,28 @@ export const NULL_OUTBOX_SINK: OutboxSink = {
     // The DynamoDB stream carries them from here (ADR-006).
   },
 };
+
+/** The partition of the enterprise subscription of an organization's installation (#707). */
+export const ENTERPRISE_PARTITION = `S#${ENTERPRISE_SUBSCRIPTION_ID}`;
+
+/**
+ * A member of the enterprise subscription, under it (INV-01): `PERSON#`, not
+ * `MEMBER#`, which is the prefix of a membership of a subscription, and which
+ * every save of a subscription reads back and rewrites whole.
+ */
+export function enterpriseMemberItem(member: {
+  readonly userId: { readonly value: string };
+  readonly email: string;
+  readonly storageId: { readonly value: string };
+  readonly joinedAt: string;
+}): Item {
+  return {
+    PK: ENTERPRISE_PARTITION,
+    SK: `PERSON#${member.userId.value}`,
+    entity: 'ENTERPRISE_MEMBER',
+    userId: member.userId.value,
+    email: member.email,
+    storageId: member.storageId.value,
+    joinedAt: member.joinedAt,
+  };
+}

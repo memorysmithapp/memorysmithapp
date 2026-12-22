@@ -6,23 +6,36 @@
 
 import {
   ConcurrencyError,
+  err,
   DomainError,
   ok,
   type AgentIdentity,
+  type Authorship,
   type Instant,
   type DomainEvent,
   type EventPublisher,
   type NotebookId,
   type Result,
   type SubscriptionContext,
-  type SubscriptionId,
+  SubscriptionId,
   type SubscriptionStatus,
   type UserId,
+  ENTERPRISE_SUBSCRIPTION_ID,
 } from '@memorysmithapp/kernel';
+import { FREE_SUBSCRIPTION_ID } from '@memorysmithapp/contracts';
 import type { Subscription } from '../../../domain/subscription/Subscription.js';
-import { Share } from '../../../domain/share/Share.js';
+import { Share, type ShareReading, type ShareSide } from '../../../domain/share/Share.js';
 import { hourOf, type AccountLocale, type Email, type PersonName } from '../../../domain/values.js';
 import type {
+  EnterpriseMember,
+  EnterpriseStore,
+  Invitation,
+  InvitationStore,
+  FreePerson,
+  FreeSettings,
+  FreeSubscriptionStore,
+  PlatformNotices,
+  ReceivedMailNotice,
   AccountDirectory,
   AvatarRepository,
   MemberAvatar,
@@ -53,9 +66,12 @@ export class InMemoryAccessDatabase {
   readonly avatars = new Map<string, MemberAvatar>();
   /** Both sides of every share, keyed as the table keys them (INV-01). */
   readonly shares = new Map<string, Share>();
+  /** The members of the enterprise subscription, by person (#707). */
+  readonly enterpriseMembers = new Map<string, EnterpriseMember>();
 
   clear(): void {
     this.shares.clear();
+    this.enterpriseMembers.clear();
     this.subscriptions.clear();
     this.links.clear();
     this.connectors.clear();
@@ -186,7 +202,17 @@ export class InMemoryOnboarding implements SubscriptionOnboarding {
   async create(input: {
     subscription: Subscription;
     link: SubscriptionLink;
+    member?: Omit<EnterpriseMember, 'removedAt'>;
   }): Promise<Result<void, ConcurrencyError>> {
+    if (input.member && this.db.enterpriseMembers.has(input.member.userId.value)) {
+      return { ok: false, error: new ConcurrencyError() };
+    }
+    if (input.member) {
+      this.db.enterpriseMembers.set(input.member.userId.value, {
+        ...input.member,
+        removedAt: null,
+      });
+    }
     const pending = input.subscription.pullEvents();
     input.subscription.markPersisted();
     this.db.subscriptions.set(`S#${input.subscription.id.value}`, {
@@ -384,23 +410,36 @@ const granteeSide = (grantee: string, notebookId: string): string =>
   `USER#${grantee}|SHARED#${notebookId}`;
 
 /** A copy, so what is kept never changes under a use case still holding it. */
-function copyOf(share: Share): Share {
-  return Share.rehydrate({
-    notebookId: share.notebookId,
-    ownerSubscriptionId: share.ownerSubscriptionId,
-    ownerUserId: share.ownerUserId,
-    ownerEmail: share.ownerEmail,
-    granteeUserId: share.granteeUserId,
-    granteeEmail: share.granteeEmail,
-    profile: share.profile,
-    pendingProfile: share.pendingProfile,
-    pendingSince: share.pendingSince,
-    state: share.state,
-    sharedAt: share.sharedAt,
-    answeredAt: share.answeredAt,
-    notifyOwner: share.notifyOwner,
-    ownerSeenAt: share.ownerSeenAt,
-  });
+function copyOf(share: Share, side: ShareSide): Share {
+  return Share.rehydrate(
+    {
+      notebookId: share.notebookId,
+      ownerSubscriptionId: share.ownerSubscriptionId,
+      ownerUserId: share.ownerUserId,
+      ownerEmail: share.ownerEmail,
+      granteeUserId: share.granteeUserId,
+      granteeEmail: share.granteeEmail,
+      profile: share.profile,
+      pendingProfile: share.pendingProfile,
+      pendingSince: share.pendingSince,
+      state: share.state,
+      sharedAt: share.sharedAt,
+      answeredAt: share.answeredAt,
+      notifyOwner: share.notifyOwner,
+      ownerSeenAt: share.ownerSeenAt,
+    },
+    side,
+  );
+}
+
+/** Whether a stored item still holds what a share was read as. */
+function holds(stored: Share, reading: ShareReading): boolean {
+  return (
+    stored.state === reading.state &&
+    stored.sharedAt.toISOString() === reading.sharedAt.toISOString() &&
+    stored.profile === reading.profile &&
+    stored.pendingProfile === reading.pendingProfile
+  );
 }
 
 /** Both items of a share, under the keys the table uses, and its events published. */
@@ -426,26 +465,48 @@ export class InMemoryShareRepository implements ShareRepository {
     await this.events.publish(share.pullEvents());
   }
 
-  async save(share: Share): Promise<void> {
-    this.db.shares.set(this.owner(share), copyOf(share));
-    this.db.shares.set(this.grantee(share), copyOf(share));
-    await this.publish(share);
+  /**
+   * The condition the table puts on every save of a share: the item it was
+   * read from still holds what it was read as, and the other one is gone or
+   * holds the same; a share just offered finds none waiting or accepted.
+   */
+  private unchanged(share: Share): boolean {
+    const owner = this.db.shares.get(this.owner(share));
+    const grantee = this.db.shares.get(this.grantee(share));
+    const { reading } = share;
+    if (!reading) return !owner?.standsInTheWay && !grantee?.standsInTheWay;
+    const [read, other] = reading.side === 'owner' ? [owner, grantee] : [grantee, owner];
+    return !!read && holds(read, reading) && (!other || holds(other, reading));
   }
 
-  async saveRevoked(share: Share): Promise<void> {
+  async save(share: Share): Promise<Result<void, ConcurrencyError>> {
+    if (!this.unchanged(share)) return err(new ConcurrencyError());
+    this.db.shares.set(this.owner(share), copyOf(share, 'owner'));
+    this.db.shares.set(this.grantee(share), copyOf(share, 'grantee'));
+    await this.publish(share);
+    return ok();
+  }
+
+  async saveRevoked(share: Share): Promise<Result<void, ConcurrencyError>> {
+    if (!this.unchanged(share)) return err(new ConcurrencyError());
     this.db.shares.delete(this.owner(share));
-    this.db.shares.set(this.grantee(share), copyOf(share));
+    this.db.shares.set(this.grantee(share), copyOf(share, 'grantee'));
     await this.publish(share);
+    return ok();
   }
 
-  async saveClosedByGrantee(share: Share): Promise<void> {
-    this.db.shares.set(this.owner(share), copyOf(share));
+  async saveClosedByGrantee(share: Share): Promise<Result<void, ConcurrencyError>> {
+    if (!this.unchanged(share)) return err(new ConcurrencyError());
+    this.db.shares.set(this.owner(share), copyOf(share, 'owner'));
     this.db.shares.delete(this.grantee(share));
     await this.publish(share);
+    return ok();
   }
 
-  async saveOwnerSide(share: Share): Promise<void> {
-    this.db.shares.set(this.owner(share), copyOf(share));
+  async saveOwnerSide(share: Share): Promise<Result<void, ConcurrencyError>> {
+    if (!this.unchanged(share)) return err(new ConcurrencyError());
+    this.db.shares.set(this.owner(share), copyOf(share, 'owner'));
+    return ok();
   }
 
   async removeOutgoing(share: Share): Promise<void> {
@@ -460,26 +521,26 @@ export class InMemoryShareRepository implements ShareRepository {
     const found = this.db.shares.get(
       ownerSide(owner.subscriptionId.value, notebookId.value, grantee.value),
     );
-    return found ? copyOf(found) : null;
+    return found ? copyOf(found, 'owner') : null;
   }
 
   async listOutgoing(owner: SubscriptionContext, notebookId: NotebookId | null): Promise<Share[]> {
     const prefix = `S#${owner.subscriptionId.value}|SHARE#${notebookId ? `${notebookId.value}#` : ''}`;
     return [...this.db.shares.entries()]
       .filter(([key]) => key.startsWith(prefix))
-      .map(([, share]) => copyOf(share));
+      .map(([, share]) => copyOf(share, 'owner'));
   }
 
   async findIncoming(grantee: UserId, notebookId: NotebookId): Promise<Share | null> {
     const found = this.db.shares.get(granteeSide(grantee.value, notebookId.value));
-    return found ? copyOf(found) : null;
+    return found ? copyOf(found, 'grantee') : null;
   }
 
   async listIncoming(grantee: UserId): Promise<Share[]> {
     const prefix = `USER#${grantee.value}|SHARED#`;
     return [...this.db.shares.entries()]
       .filter(([key]) => key.startsWith(prefix))
-      .map(([, share]) => copyOf(share));
+      .map(([, share]) => copyOf(share, 'grantee'));
   }
 
   async dismissIncoming(grantee: UserId, notebookId: NotebookId): Promise<void> {
@@ -504,5 +565,220 @@ export class InMemoryAccountLookup implements AccountLookup {
 
   async userIdOf(email: Email): Promise<UserId | null> {
     return this.accounts.get(email.value) ?? null;
+  }
+}
+
+function need<T>(result: Result<T, DomainError>): T {
+  if (!result.ok) throw new Error(result.error.message);
+  return result.value;
+}
+
+/** The free subscription of the open edition, in memory (#705). */
+export class InMemoryFreeSubscription implements FreeSubscriptionStore {
+  private state: {
+    dailyLimit: number | null;
+    seatCeiling: number | null;
+    taken: number;
+    waiting: Set<string>;
+    noticeOn: string | null;
+  } | null = null;
+  readonly people_ = new Map<string, FreePerson>();
+  readonly days = new Map<string, number>();
+
+  constructor(
+    private readonly db: InMemoryAccessDatabase,
+    private readonly events: EventPublisher,
+  ) {}
+
+  async settings(): Promise<FreeSettings | null> {
+    if (!this.state) return null;
+    return {
+      dailyLimit: this.state.dailyLimit,
+      seatCeiling: this.state.seatCeiling,
+      seatsTaken: this.state.taken,
+      waiting: [...this.state.waiting],
+    };
+  }
+
+  async open(subscription: Subscription): Promise<void> {
+    if (this.state) return;
+    const pending = subscription.pullEvents();
+    subscription.markPersisted();
+    this.db.subscriptions.set(`S#${subscription.id.value}`, {
+      subscription,
+      version: subscription.version,
+    });
+    this.state = {
+      dailyLimit: null,
+      seatCeiling: null,
+      taken: 0,
+      waiting: new Set(),
+      noticeOn: null,
+    };
+    await this.events.publish(pending);
+  }
+
+  async setLimits(limits: {
+    readonly dailyLimit?: number | null;
+    readonly seatCeiling?: number | null;
+  }): Promise<void> {
+    if (!this.state) throw new Error('no free subscription');
+    if (limits.dailyLimit !== undefined) this.state.dailyLimit = limits.dailyLimit;
+    if (limits.seatCeiling !== undefined) this.state.seatCeiling = limits.seatCeiling;
+  }
+
+  async claimSeat(user: UserId, at: string): Promise<'claimed' | 'full'> {
+    if (!this.state) throw new Error('no free subscription');
+    const full = this.state.seatCeiling !== null && this.state.taken >= this.state.seatCeiling;
+    if (full || this.people_.has(user.value)) {
+      if (full) this.state.waiting.add(user.value);
+      return full ? 'full' : 'claimed';
+    }
+    this.state.taken += 1;
+    this.state.waiting.delete(user.value);
+    this.people_.set(user.value, { userId: user, joinedAt: at, lastActiveOn: null });
+    const id = need(SubscriptionId.fromClaim(FREE_SUBSCRIPTION_ID));
+    this.db.links.set(`USER#${user.value}#SUB#${FREE_SUBSCRIPTION_ID}`, {
+      userId: user,
+      subscriptionId: id,
+      isOwner: false,
+      isDefault: true,
+      joinedAt: at,
+      welcomedAt: null,
+    });
+    return 'claimed';
+  }
+
+  async leave(user: UserId): Promise<boolean> {
+    this.db.links.delete(`USER#${user.value}#SUB#${FREE_SUBSCRIPTION_ID}`);
+    if (!this.state || !this.people_.delete(user.value)) return false;
+    this.state.taken -= 1;
+    return true;
+  }
+
+  async people(): Promise<FreePerson[]> {
+    return [...this.people_.values()];
+  }
+
+  async countRequest(user: UserId, day: string, limit: number | null): Promise<number | null> {
+    const key = `${day}#${user.value}`;
+    const count = this.days.get(key) ?? 0;
+    if (limit !== null && count >= limit) return null;
+    this.days.set(key, count + 1);
+    return count + 1;
+  }
+
+  async touch(user: UserId, day: string): Promise<void> {
+    const person = this.people_.get(user.value);
+    if (person) this.people_.set(user.value, { ...person, lastActiveOn: day });
+  }
+
+  async claimNotice(day: string): Promise<boolean> {
+    if (!this.state || (this.state.noticeOn !== null && this.state.noticeOn >= day)) return false;
+    this.state.noticeOn = day;
+    return true;
+  }
+}
+
+/** The notices the platform administrator would receive, kept for a test to read. */
+export class RecordingPlatformNotices implements PlatformNotices {
+  readonly sent: Array<{ kind: string; detail: string | number }> = [];
+
+  async invitation(input: {
+    readonly email: string;
+    readonly locale: AccountLocale;
+  }): Promise<void> {
+    this.sent.push({ kind: 'invitation', detail: `${input.email} ${input.locale.name}` });
+  }
+
+  async subscriptionRequested(input: { readonly email: string }): Promise<void> {
+    this.sent.push({ kind: 'requested', detail: input.email });
+  }
+
+  async freePlacesTaken(input: { readonly waiting: number }): Promise<void> {
+    this.sent.push({ kind: 'full', detail: input.waiting });
+  }
+
+  /** The last invitation of each address, whole, for what a test follows from it (#741). */
+  readonly memberInvitations = new Map<
+    string,
+    Parameters<PlatformNotices['memberInvitation']>[0]
+  >();
+
+  async memberInvitation(input: Parameters<PlatformNotices['memberInvitation']>[0]): Promise<void> {
+    this.sent.push({ kind: 'memberInvitation', detail: input.email });
+    this.memberInvitations.set(input.email, input);
+  }
+
+  async mailReceived(input: ReceivedMailNotice): Promise<void> {
+    this.sent.push({ kind: 'mail', detail: `${input.address} ${input.id}` });
+  }
+}
+
+/** The invitations of the open edition, in memory (#705). */
+export class InMemoryInvitations implements InvitationStore {
+  readonly invitations = new Map<string, Invitation>();
+
+  async record(invitation: Invitation): Promise<void> {
+    this.invitations.set(invitation.subscriptionId.value, invitation);
+  }
+
+  async list(): Promise<Invitation[]> {
+    return [...this.invitations.values()];
+  }
+
+  async forget(subscriptionId: SubscriptionId): Promise<boolean> {
+    return this.invitations.delete(subscriptionId.value);
+  }
+}
+
+/** The enterprise subscription and its members, in memory (#707). */
+export class InMemoryEnterprise implements EnterpriseStore {
+  constructor(
+    private readonly db: InMemoryAccessDatabase,
+    private readonly events: EventPublisher,
+  ) {}
+
+  async find(): Promise<Subscription | null> {
+    return this.db.subscriptions.get(`S#${ENTERPRISE_SUBSCRIPTION_ID}`)?.subscription ?? null;
+  }
+
+  async open(subscription: Subscription): Promise<void> {
+    if (this.db.subscriptions.has(`S#${subscription.id.value}`)) return;
+    const pending = subscription.pullEvents();
+    subscription.markPersisted();
+    this.db.subscriptions.set(`S#${subscription.id.value}`, {
+      subscription,
+      version: subscription.version,
+    });
+    await this.events.publish(pending);
+  }
+
+  async members(): Promise<EnterpriseMember[]> {
+    return [...this.db.enterpriseMembers.values()];
+  }
+
+  async member(user: UserId): Promise<EnterpriseMember | null> {
+    return this.db.enterpriseMembers.get(user.value) ?? null;
+  }
+
+  async rename(user: UserId, name: string): Promise<void> {
+    const found = this.db.enterpriseMembers.get(user.value);
+    if (found) this.db.enterpriseMembers.set(user.value, { ...found, name });
+  }
+
+  async join(member: Omit<EnterpriseMember, 'removedAt'>): Promise<void> {
+    if (this.db.enterpriseMembers.has(member.userId.value)) return;
+    this.db.enterpriseMembers.set(member.userId.value, { ...member, removedAt: null });
+  }
+
+  async remove(user: UserId, by: Authorship): Promise<boolean> {
+    const found = this.db.enterpriseMembers.get(user.value);
+    if (!found) return false;
+    this.db.enterpriseMembers.set(user.value, {
+      ...found,
+      removedAt: found.removedAt ?? by.at.toISOString(),
+    });
+    return true;
   }
 }

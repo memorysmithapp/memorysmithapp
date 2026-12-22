@@ -51,6 +51,43 @@ test.describe('signing in', () => {
     await expect(page.getByText('Refused by a functional case')).toBeVisible();
     await expect(page.getByRole('button', { name: words.tryAgain })).toBeVisible();
   });
+
+  test('[page:/auth/callback] says in the language of the interface that the provider did not authorize the sign-in', async ({
+    page,
+    state,
+    appLocale,
+    words,
+  }) => {
+    await speak(page, state, appLocale);
+    // As Cognito forwards a refusal of Microsoft's consent (#730).
+    const description =
+      'The user has denied access to the scope requested by the client application.; error=access_denied';
+    await page.goto(
+      `${state.surfaces.site}/auth/callback?error=access_denied&error_description=${encodeURIComponent(description)}`,
+    );
+
+    await expect(page.getByText(words.signInDeclined)).toBeVisible();
+    await expect(page.getByText('error=access_denied')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: words.tryAgain })).toBeVisible();
+  });
+
+  test('[page:/auth/callback] says in the language of the interface that the provider could not finish the sign-in', async ({
+    page,
+    state,
+    appLocale,
+    words,
+  }) => {
+    await speak(page, state, appLocale);
+    // As Cognito forwards a server_error of Microsoft (#733).
+    const description = 'Error response from Identity Provider; error=server_error';
+    await page.goto(
+      `${state.surfaces.site}/auth/callback?error=server_error&error_description=${encodeURIComponent(description)}`,
+    );
+
+    await expect(page.getByText(words.signInUnavailable)).toBeVisible();
+    await expect(page.getByText('error=server_error')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: words.tryAgain })).toBeVisible();
+  });
 });
 
 test.describe('the pages of an account', () => {
@@ -674,54 +711,55 @@ test.describe('the pages of an account', () => {
     }
   });
 
-  test('[page:/profile] [page:/profile/password] draws the initials nobody is asked for, and asks for the current password before changing it', async ({
+  test("[page:/profile] [page:/profile/password] offers no profile and no password on the open edition, whose name and face are the provider's (#705)", async ({
     app,
     state,
     words,
   }) => {
     await app.goto(`${state.surfaces.site}/`);
     await app.locator('button.user-menu-trigger').click();
-    await app.getByRole('menuitem', { name: words.profileMenu }).click();
-    await app.waitForURL(`${state.surfaces.site}/profile`);
+    // The menu still signs out, and offers neither page.
+    await expect(app.getByRole('menuitem', { name: words.profileMenu })).toHaveCount(0);
+    await expect(app.getByRole('menuitem', { name: words.passwordMenu })).toHaveCount(0);
+    await app.keyboard.press('Escape');
 
-    // The e-mail is shown and cannot be typed: changing it is another
-    // delivery with another rule (RN-ACC-021).
-    const email = app.locator('.field input[type="email"]');
-    await expect(email).toHaveValue(state.accounts.owner.email);
-    await expect(email).toBeDisabled();
-
-    /**
-     * The source that asks nothing of anybody: choosing it draws two letters
-     * HERE, and no request leaves for them. Which is the whole point of the
-     * option, so the case proves the drawing and not the label.
-     */
-    await app.getByText(words.initials, { exact: true }).click();
-    await expect(app.locator('.profile-face .avatar-initials')).toBeVisible();
-
-    await app.getByRole('link', { name: words.passwordMenu }).click();
-    await app.waitForURL(`${state.surfaces.site}/profile/password`);
-    // Drawn as the sign-in screen: the card and the lockup of the managed
-    // login, outside the frame of the application (#214).
-    await expect(app.locator('.password-card img.password-logo')).toBeVisible();
-    await expect(app.locator('button.user-menu-trigger')).toHaveCount(0);
-    // It says what it will do to the other sessions BEFORE it happens.
-    await expect(app.getByText(words.endsOtherSessions)).toBeVisible();
-    // And giving up is free: nothing about the account was touched.
-    await app.getByRole('button', { name: words.cancel }).click();
-    await app.waitForURL(`${state.surfaces.site}/profile`);
+    // An address typed by hand leads home, to the notebooks.
+    for (const page of ['/profile', '/profile/password']) {
+      await app.goto(`${state.surfaces.site}${page}`);
+      await app.waitForURL((url) => !url.pathname.startsWith('/profile'));
+    }
   });
 
-  test('gives up a change of password back on the page it was asked from', async ({
+  test('[page:/members] offers the members of an organization to nobody outside its enterprise subscription, from the menu or at the address (#707)', async ({
     app,
     state,
     words,
   }) => {
-    await app.goto(`${state.surfaces.site}/transfers`);
+    // Staging is of the open edition: no session there is a member's storage.
+    await app.goto(`${state.surfaces.site}/`);
     await app.locator('button.user-menu-trigger').click();
-    await app.getByRole('menuitem', { name: words.passwordMenu }).click();
-    await app.waitForURL(`${state.surfaces.site}/profile/password`);
-    await app.getByRole('button', { name: words.cancel }).click();
-    await app.waitForURL(`${state.surfaces.site}/transfers`);
+    await expect(app.getByRole('menuitem', { name: words.membersMenu })).toHaveCount(0);
+    await app.keyboard.press('Escape');
+
+    await app.goto(`${state.surfaces.site}/members`);
+    await expect(app.getByText(words.notFound, { exact: true })).toBeVisible();
+    await expect(app.locator('.members-list')).toHaveCount(0);
+  });
+
+  test('[page:/invitations] is reached from the menu of the person, and [page:/no-invitations] by the link of a message (#741)', async ({
+    app,
+    state,
+    words,
+  }) => {
+    await app.goto(`${state.surfaces.site}/`);
+    await app.locator('button.user-menu-trigger').click();
+    await app.getByRole('menuitem', { name: words.invitationsMenu }).click();
+    await expect(app).toHaveURL(`${state.surfaces.site}/invitations`);
+    await expect(app.getByRole('heading', { name: words.invitationsMenu, level: 1 })).toBeVisible();
+
+    await app.goto(`${state.surfaces.site}/no-invitations#${'x'.repeat(43)}`);
+    await app.getByRole('button', { name: words.receiveNoOther }).click();
+    await expect(app.getByText(words.receivesNoOther)).toBeVisible();
   });
 
   test('[page:/notebooks/:notebookId] opens a notebook on its overview: the notebook in numbers and what changed last (#417)', async ({

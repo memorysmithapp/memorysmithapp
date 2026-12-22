@@ -27,6 +27,8 @@ import {
 } from '../domain/NotebookModel.js';
 import {
   buildNotebookDocument,
+  materialized,
+  withoutArchived,
   type DocumentModel,
   type NotebookDocument,
 } from '../domain/NotebookDocumentBuilder.js';
@@ -60,8 +62,12 @@ export interface ModelCaller {
  */
 export interface ModelReading {
   readonly source: ExportSource;
-  /** The history of the model notebook, summarized from its trail by Audit (#446). */
-  history(notebookId: string): Promise<ModelHistory>;
+  /**
+   * The history of the model notebook, summarized from its trail by Audit
+   * (#446); with `since`, an ISO instant, only what happened at it or after
+   * (RN-PRT-068).
+   */
+  history(notebookId: string, since?: string | null): Promise<ModelHistory>;
 }
 
 export interface ModelDependencies {
@@ -129,7 +135,13 @@ export async function contentsOf(
 ): Promise<NotebookDocument | null> {
   // The files say what each is and are never opened: no byte of one is read.
   const input = await reading.source.load(notebookId);
-  return input ? buildNotebookDocument(input, Instant.now().toISOString(), null) : null;
+  return input
+    ? buildNotebookDocument(
+        await materialized(withoutArchived(input)),
+        Instant.now().toISOString(),
+        null,
+      )
+    : null;
 }
 
 /** Declares a notebook of the subscription as a model, or says again what it is. */

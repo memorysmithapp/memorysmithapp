@@ -193,35 +193,8 @@ export function fillText(text: string, values: FilledValues): string {
 export function fillDocument(document: NotebookDocument, values: FilledValues): NotebookDocument {
   return {
     ...document,
-    notebook: {
-      name: fillText(document.notebook.name, values),
-      description: fillText(document.notebook.description, values),
-      guidance:
-        document.notebook.guidance === null
-          ? null
-          : fillMarkdown(document.notebook.guidance, values),
-      // A style holds no text to fill, and goes with the notebook as it is (#493).
-      // Its tags do not: they are the circumstance of the source, which a model
-      // leaves behind, so a notebook made from one starts with none (#601).
-      ...(document.notebook.style ? { style: document.notebook.style } : {}),
-      // Its agent profiles, their description and definition filled; a name is
-      // a word the person calls the agent by, and is never a parameter (#586).
-      ...(document.notebook.agentProfiles
-        ? {
-            agentProfiles: document.notebook.agentProfiles.map((profile) => ({
-              name: profile.name,
-              description: fillText(profile.description, values),
-              content: fillMarkdown(profile.content, values),
-            })),
-          }
-        : {}),
-    },
-    folders: document.folders.map((folder) => ({
-      ...folder,
-      name: fillText(folder.name, values),
-      description: fillText(folder.description, values),
-      template: folder.template === null ? null : fillMarkdown(folder.template, values),
-    })),
+    notebook: fillNotebook(document.notebook, values),
+    folders: document.folders.map((folder) => fillFolder(folder, values)),
     notes: document.notes.map((note) => ({ ...note, body: fillMarkdown(note.body, values) })),
     // A table's name and descriptions are filled, and never a row: a row is
     // data, and data is never rewritten underneath (RN-PRT-071).
@@ -235,7 +208,54 @@ export function fillDocument(document: NotebookDocument, values: FilledValues): 
   };
 }
 
-function fillDashboard(dashboard: DocumentDashboard, values: FilledValues): DocumentDashboard {
+/**
+ * The notebook of a document filled in: its name, its description, its
+ * Guidance and its agent profiles. An import fills each piece of a document
+ * as it writes it (#728), by the same functions `fillDocument` fills it whole.
+ */
+export function fillNotebook(
+  notebook: NotebookDocument['notebook'],
+  values: FilledValues,
+): NotebookDocument['notebook'] {
+  return {
+    name: fillText(notebook.name, values),
+    description: fillText(notebook.description, values),
+    guidance: notebook.guidance === null ? null : fillMarkdown(notebook.guidance, values),
+    // A style holds no text to fill, and goes with the notebook as it is (#493).
+    // Its tags do not: they are the circumstance of the source, which a model
+    // leaves behind, so a notebook made from one starts with none (#601).
+    ...(notebook.style ? { style: notebook.style } : {}),
+    // Its agent profiles, their description and definition filled; a name is
+    // a word the person calls the agent by, and is never a parameter (#586).
+    ...(notebook.agentProfiles
+      ? {
+          agentProfiles: notebook.agentProfiles.map((profile) => ({
+            name: profile.name,
+            description: fillText(profile.description, values),
+            content: fillMarkdown(profile.content, values),
+          })),
+        }
+      : {}),
+  };
+}
+
+/** A folder of a document filled in: its name, its description and its Template. */
+export function fillFolder(
+  folder: NotebookDocument['folders'][number],
+  values: FilledValues,
+): NotebookDocument['folders'][number] {
+  return {
+    ...folder,
+    name: fillText(folder.name, values),
+    description: fillText(folder.description, values),
+    template: folder.template === null ? null : fillMarkdown(folder.template, values),
+  };
+}
+
+export function fillDashboard(
+  dashboard: DocumentDashboard,
+  values: FilledValues,
+): DocumentDashboard {
   const components = (dashboard.definition['components'] ?? []) as Array<Record<string, unknown>>;
   return {
     name: fillText(dashboard.name, values),
@@ -257,7 +277,10 @@ function fillDashboard(dashboard: DocumentDashboard, values: FilledValues): Docu
   };
 }
 
-function fillTable(table: DocumentTable, values: FilledValues): DocumentTable {
+export function fillTable<T extends Omit<DocumentTable, 'rows'>>(
+  table: T,
+  values: FilledValues,
+): T {
   const properties = (table.schema['properties'] ?? {}) as Record<string, Record<string, unknown>>;
   return {
     ...table,

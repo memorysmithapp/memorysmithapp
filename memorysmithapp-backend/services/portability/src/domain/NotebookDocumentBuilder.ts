@@ -28,7 +28,7 @@ import type { ParameterDeclaration } from './NotebookModel.js';
  * through that schema, so what reaches the archive is what the specification
  * of the format describes and nothing else (RN-PRT-011).
  */
-export const NOTEBOOK_DOCUMENT_VERSION = '1.10';
+export const NOTEBOOK_DOCUMENT_VERSION = '1.11';
 
 /**
  * One version of a model, as a `1.4` document carried it (#397): its meta and
@@ -251,6 +251,8 @@ export interface NotebookDocument {
     readonly position: string;
     readonly createdAt: string;
     readonly updatedAt: string;
+    /** Set only on an archived note, and absent up to `1.10` (#740). */
+    readonly archived?: boolean | undefined;
     readonly body: string;
   }>;
   /** Absent unless the export was asked to carry it (RN-PRT-022). */
@@ -263,6 +265,37 @@ export interface NotebookDocument {
   readonly dashboards?: readonly DocumentDashboard[];
   /** The model the notebook is declared as; absent from every document written before `1.4` (#397). */
   readonly model?: DocumentModel;
+}
+
+/**
+ * The document of an export as a stream of its pieces (#728): what is small
+ * whole, whole, and what grows with the notebook as something read while it
+ * is written. The writer at the edge turns it into the text of the document,
+ * piece by piece, validating each against the published schema (RN-PRT-011).
+ */
+export interface StreamedDocument {
+  readonly documentVersion: string;
+  readonly exportedAt: string;
+  readonly notebook: NotebookDocument['notebook'];
+  readonly folders: NotebookDocument['folders'];
+  readonly notes: AsyncIterable<NotebookDocument['notes'][number]>;
+  readonly history?:
+    | {
+        readonly entries: DocumentHistory['entries'];
+        /** Each revision as its key and its body. */
+        readonly revisions: AsyncIterable<readonly [string, string]>;
+      }
+    | undefined;
+  readonly files?: readonly DocumentFile[] | undefined;
+  /** Each table and its rows, read when the table is written; `null` is a table carried without rows. */
+  readonly tables?:
+    | ReadonlyArray<{
+        readonly table: Omit<DocumentTable, 'rows'>;
+        readonly rows: AsyncIterable<DocumentRow> | null;
+      }>
+    | undefined;
+  readonly dashboards?: readonly DocumentDashboard[] | undefined;
+  readonly model?: DocumentModel | undefined;
 }
 
 /** A notebook as a `1.4` version of a model froze it: a document with no model of its own. */
@@ -282,14 +315,57 @@ export interface ExportFolder {
   readonly noteOrder: 'manual' | 'alphabetical';
 }
 
-export interface ExportNote {
+export interface ExportNoteMeta {
   readonly noteId: string;
   readonly folderId: string;
   readonly position: string;
   readonly createdAt: string;
   readonly updatedAt: string;
+  /** Set only on an archived note (#740). */
+  readonly archived?: true | undefined;
+}
+
+export interface ExportNote extends ExportNoteMeta {
   readonly content: string;
 }
+
+/**
+ * One note whose body is read when its line of the document is written
+ * (#728): an export reads each body as it writes it, so the bodies of a
+ * notebook are never held together.
+ */
+export interface LazyNote extends ExportNoteMeta {
+  readonly read: () => Promise<string>;
+}
+
+/** One row of a table, by column name. */
+export type DocumentRow = Readonly<Record<string, unknown>>;
+
+/**
+ * One table as the Knowledge context hands it over: with its rows, or with a
+ * way to read them when the table is written (#728), so the rows of one table
+ * at a time are held and never those of every table together.
+ */
+export type ExportTable = DocumentTable & {
+  readonly readRows?: (() => Promise<readonly DocumentRow[]>) | undefined;
+};
+
+/**
+ * The history as the Audit context hands it over for an export (#728): the
+ * entries, and each revision they name with a way to read it when its line
+ * of the document is written. A revision that cannot be read answers `null`,
+ * and is left out as it always was.
+ */
+export interface LazyHistory {
+  readonly entries: DocumentHistory['entries'];
+  readonly revisionsToRead: ReadonlyArray<{
+    readonly key: string;
+    readonly read: () => Promise<string | null>;
+  }>;
+}
+
+/** A history whose revisions were read, or one whose revisions are read as they are written. */
+export type ExportHistory = DocumentHistory | LazyHistory;
 
 /**
  * A notebook's style as the document carries it (#493): each setting by its
@@ -304,7 +380,25 @@ export interface DocumentAgentProfile {
   readonly content: string;
 }
 
-export interface ExportInput {
+/**
+ * The notebook an export reads, with each body, row and revision read
+ * already: what a whole document is built from.
+ */
+export type ExportInput = NotebookToExport<ExportNote, DocumentTable, DocumentHistory>;
+
+/**
+ * The notebook as the Knowledge context hands it over (#728): a body, the
+ * rows of a table and a revision of the history may each be read already, or
+ * read when the document is written. An export writes it as a stream; a
+ * reader of the whole document reads it whole first (`materialized`).
+ */
+export type LoadedNotebook = NotebookToExport<ExportNote | LazyNote, ExportTable, ExportHistory>;
+
+export interface NotebookToExport<
+  Note extends ExportNoteMeta = ExportNote,
+  Table extends DocumentTable = DocumentTable,
+  History extends ExportHistory = DocumentHistory,
+> {
   readonly notebookName: string;
   readonly notebookDescription: string;
   readonly guidance: string | null;
@@ -318,9 +412,9 @@ export interface ExportInput {
   /** Its own tags (#601); a person's tags never travel. */
   readonly tags?: readonly string[] | undefined;
   readonly folders: ExportFolder[];
-  readonly notes: ExportNote[];
+  readonly notes: Note[];
   /** What the trail says about this notebook, when it was asked for. */
-  readonly history?: DocumentHistory | undefined;
+  readonly history?: History | undefined;
   /**
    * The files the notebook keeps. They are outside the selection on purpose: a
    * file belongs to the notebook rather than to a folder, and an embed that
@@ -328,8 +422,8 @@ export interface ExportInput {
    * a larger archive (RN-PRT-025).
    */
   readonly files?: readonly ExportFile[] | undefined;
-  /** The tables of the notebook, each with its rows (#366). */
-  readonly tables?: readonly DocumentTable[] | undefined;
+  /** The tables of the notebook, each with its rows, or a way to read them (#366, #728). */
+  readonly tables?: readonly Table[] | undefined;
   /** The dashboards of the notebook (#368). */
   readonly dashboards?: readonly DocumentDashboard[] | undefined;
 }
@@ -345,8 +439,8 @@ export interface ExportInput {
  *
  * `null` is the whole notebook, which is what almost everyone wants.
  */
-export function carried(
-  input: ExportInput,
+export function carried<I extends NotebookToExport<ExportNoteMeta, DocumentTable, ExportHistory>>(
+  input: I,
   selection: {
     guidance: boolean;
     folders: readonly string[];
@@ -367,7 +461,7 @@ export function carried(
     /** The dashboards, by name (#399). Absent is every dashboard whose tables go. */
     dashboards?: readonly string[] | undefined;
   } | null,
-): ExportInput {
+): I {
   if (!selection) return input;
 
   const parentOf = new Map(input.folders.map((folder) => [folder.folderId, folder.parentFolderId]));
@@ -429,10 +523,13 @@ export function dashboardsNamed<T extends { readonly name: string }>(
  * rows or with its schema alone. The choice is made at each transfer and
  * stored on nothing; what is stored is the archive.
  */
-export function tablesChosen(
-  tables: readonly DocumentTable[],
-  choices: readonly TableChoice[],
-): DocumentTable[] {
+export function tablesChosen<
+  T extends {
+    readonly name: string;
+    readonly rows?: unknown;
+    readonly readRows?: unknown;
+  },
+>(tables: readonly T[], choices: readonly TableChoice[]): T[] {
   const wanted = new Map(
     choices.map((choice) => [choice.name.normalize('NFC').toLowerCase(), choice.rows]),
   );
@@ -440,8 +537,9 @@ export function tablesChosen(
     const rows = wanted.get(table.name.normalize('NFC').toLowerCase());
     if (rows === undefined) return [];
     if (rows) return [table];
-    const { rows: _left, ...schema } = table;
-    return [schema];
+    // Its rows go, and so does any way of reading them.
+    const { rows: _left, readRows: _unread, ...schema } = table;
+    return [schema as T];
   });
 }
 
@@ -463,8 +561,21 @@ export interface CarriedSubjects {
   readonly notes: ReadonlySet<string>;
 }
 
+/**
+ * The notebook as its model shows and copies it: an archived note was set
+ * aside in this notebook, and no notebook made from it starts with one
+ * (RN-PRT-102). A link to it is pending there, as any note not carried is.
+ */
+export function withoutArchived<
+  I extends NotebookToExport<ExportNoteMeta, DocumentTable, ExportHistory>,
+>(input: I): I {
+  return { ...input, notes: input.notes.filter((note) => !note.archived) };
+}
+
 /** What a document carries, read off the document itself and not the request. */
-export function subjectsOf(input: ExportInput): CarriedSubjects {
+export function subjectsOf(
+  input: NotebookToExport<ExportNoteMeta, DocumentTable, ExportHistory>,
+): CarriedSubjects {
   return {
     guidance: input.guidance !== null,
     folders: new Set(input.folders.map((folder) => folder.folderId)),
@@ -528,72 +639,284 @@ export function carriesEntry(
   return false;
 }
 
+/** The notebook as the document describes it: its name, its Guidance, its style, tags and profiles. */
+function notebookOf(input: LoadedNotebook): NotebookDocument['notebook'] {
+  return {
+    name: input.notebookName,
+    description: input.notebookDescription,
+    guidance: input.guidance,
+    ...(input.style ? { style: input.style } : {}),
+    ...(input.tags && input.tags.length > 0 ? { tags: [...input.tags] } : {}),
+    ...(input.agentProfiles && input.agentProfiles.length > 0
+      ? { agentProfiles: input.agentProfiles.map((profile) => ({ ...profile })) }
+      : {}),
+  };
+}
+
+function foldersOf(input: LoadedNotebook): NotebookDocument['folders'] {
+  return input.folders.map((folder) => ({
+    folderId: folder.folderId,
+    parentFolderId: folder.parentFolderId,
+    name: folder.name,
+    description: folder.description,
+    position: folder.position,
+    template: folder.templateContent,
+    ...(folder.lastNumber ? { lastNumber: folder.lastNumber } : {}),
+    // Only where it is not the default, as `lastNumber` is said only where
+    // the folder issued one: a reader that knows nothing of it reads the
+    // document it always read.
+    ...(folder.noteOrder === 'alphabetical' ? { noteOrder: 'alphabetical' as const } : {}),
+  }));
+}
+
+/** A note as the document carries it, its body byte for byte. */
+function documentNoteOf(note: ExportNoteMeta, body: string): NotebookDocument['notes'][number] {
+  return {
+    noteId: note.noteId,
+    folderId: note.folderId,
+    position: note.position,
+    createdAt: note.createdAt,
+    updatedAt: note.updatedAt,
+    ...(note.archived ? { archived: true } : {}),
+    // Byte for byte. Nothing here reads it and nothing here rewrites it.
+    body,
+  };
+}
+
+/**
+ * The files, whenever the notebook keeps any (RN-PRT-025): what each one is
+ * and the entry its bytes are written under, never the bytes themselves
+ * (RN-PRT-092).
+ */
+function filesOf(input: LoadedNotebook): DocumentFile[] {
+  return (input.files ?? []).map((file, index): DocumentFile => ({
+    name: file.name,
+    description: file.description,
+    mimeType: file.mimeType,
+    tags: file.tags,
+    path: file.path,
+    entry: fileEntryOf(index + 1, file.name),
+    size: file.size,
+    sha256: file.sha256,
+  }));
+}
+
+/** Whether a history still has revisions to read. */
+function isLazy(history: ExportHistory): history is LazyHistory {
+  return 'revisionsToRead' in history;
+}
+
+/**
+ * How many bodies, revisions or tables are read from the store at once while
+ * a document is written (#728): enough that the latency of the store is not
+ * paid one read at a time, few enough that what is held is a handful of
+ * pieces and never the notebook.
+ */
+export const READ_AHEAD = 24;
+
+/**
+ * The results of `read` over `items`, in their order, with up to `limit`
+ * reads in flight: each is handed over as soon as it and every one before it
+ * arrived. A reader that stops early leaves the reads already started to end
+ * on their own, their failures ignored.
+ */
+export async function* readAhead<T, U>(
+  items: readonly T[],
+  limit: number,
+  read: (item: T) => Promise<U>,
+): AsyncGenerator<U> {
+  const inFlight: Array<Promise<U>> = [];
+  let next = 0;
+  const start = (): void => {
+    const item = items[next++] as T;
+    const reading = read(item);
+    // A read nobody waits for any more must not end as an unhandled rejection.
+    reading.catch(() => undefined);
+    inFlight.push(reading);
+  };
+  while (next < items.length && inFlight.length < limit) start();
+  while (inFlight.length > 0) {
+    const value = await (inFlight.shift() as Promise<U>);
+    if (next < items.length) start();
+    yield value;
+  }
+}
+
+/**
+ * Notes in the order a person reads them: by their position, and in the
+ * order the notebook listed them where two say the same (#728). An import
+ * writes the notes of a folder in this order, so a document written in it is
+ * read straight through.
+ */
+export function byPositionStable<T extends { readonly position: string }>(
+  items: readonly T[],
+): T[] {
+  return [...items].sort((a, b) =>
+    a.position < b.position ? -1 : a.position > b.position ? 1 : 0,
+  );
+}
+
+/**
+ * The document of an export as a stream of its pieces (#728): what is small
+ * whole — the notebook, its folders, its files, dashboards and model, the
+ * entries of its history — and what grows with the notebook — the bodies of
+ * its notes, the revisions of its history, the rows of its tables — read
+ * from the store as each line of the document is written, a few at a time.
+ *
+ * The notes are written in the order a person reads them, the order an import
+ * writes them in (`byPositionStable`). `report` is told as each body is read.
+ */
+export function buildStreamedDocument(
+  input: LoadedNotebook,
+  now: string,
+  model: DocumentModel | null = null,
+  report?: ((readNotes: number, totalNotes: number) => void) | undefined,
+): StreamedDocument {
+  const notes = byPositionStable(input.notes);
+  const history = input.history;
+  const tables = input.tables ?? [];
+  const dashboards = dashboardsCarried(input.dashboards ?? [], tables);
+  return {
+    documentVersion: NOTEBOOK_DOCUMENT_VERSION,
+    exportedAt: now,
+    notebook: notebookOf(input),
+    folders: foldersOf(input),
+    notes: (async function* () {
+      let read = 0;
+      for await (const note of readAhead(notes, READ_AHEAD, async (each) => {
+        const body = 'content' in each ? each.content : await each.read();
+        read += 1;
+        report?.(read, notes.length);
+        return documentNoteOf(each, body);
+      })) {
+        yield note;
+      }
+    })(),
+    ...(history
+      ? {
+          history: {
+            entries: history.entries,
+            revisions: (async function* () {
+              if (!isLazy(history)) {
+                yield* Object.entries(history.revisions);
+                return;
+              }
+              for await (const [key, body] of readAhead(
+                history.revisionsToRead,
+                READ_AHEAD,
+                async (each) => [each.key, await each.read()] as const,
+              )) {
+                if (body !== null) yield [key, body] as const;
+              }
+            })(),
+          },
+        }
+      : {}),
+    ...(input.files && input.files.length > 0 ? { files: filesOf(input) } : {}),
+    ...(tables.length > 0
+      ? {
+          tables: tables.map((table) => {
+            const { rows, readRows, ...header } = table;
+            return {
+              table: header,
+              rows:
+                rows !== undefined
+                  ? (async function* () {
+                      yield* rows;
+                    })()
+                  : readRows
+                    ? (async function* () {
+                        yield* await readRows();
+                      })()
+                    : null,
+            };
+          }),
+        }
+      : {}),
+    ...(dashboards.length > 0 ? { dashboards } : {}),
+    ...(model ? { model } : {}),
+  };
+}
+
+/**
+ * The same notebook with every body, row and revision read (#728): what a
+ * reader of the whole document needs, as reading a model does. An export
+ * never asks for it.
+ */
+export async function materialized(input: LoadedNotebook): Promise<ExportInput> {
+  const notes: ExportNote[] = [];
+  for await (const note of readAhead(input.notes, READ_AHEAD, async (each) =>
+    'content' in each ? each : { ...metaOf(each), content: await each.read() },
+  )) {
+    notes.push(note);
+  }
+  const tables: DocumentTable[] = [];
+  for (const table of input.tables ?? []) {
+    const { readRows, ...rest } = table;
+    tables.push(readRows && rest.rows === undefined ? { ...rest, rows: await readRows() } : rest);
+  }
+  let history: DocumentHistory | undefined;
+  if (input.history && isLazy(input.history)) {
+    const revisions: Record<string, string> = {};
+    for await (const [key, body] of readAhead(
+      input.history.revisionsToRead,
+      READ_AHEAD,
+      async (each) => [each.key, await each.read()] as const,
+    )) {
+      if (body !== null) revisions[key] = body;
+    }
+    history = { entries: input.history.entries, revisions };
+  } else {
+    history = input.history;
+  }
+  const { history: _history, tables: _tables, notes: _notes, ...rest } = input;
+  return {
+    ...rest,
+    notes,
+    ...(input.tables ? { tables } : {}),
+    ...(history ? { history } : {}),
+  };
+}
+
+function metaOf(note: ExportNoteMeta): ExportNoteMeta {
+  return {
+    noteId: note.noteId,
+    folderId: note.folderId,
+    position: note.position,
+    createdAt: note.createdAt,
+    updatedAt: note.updatedAt,
+    ...(note.archived ? { archived: true as const } : {}),
+  };
+}
+
+/**
+ * The whole document at once, as one object: what reading a model, a test and
+ * a serializer of the whole document read. Every body, row and revision must
+ * have been read (`materialized`): an export writes the document as a stream
+ * instead (`buildStreamedDocument`).
+ */
 export function buildNotebookDocument(
   input: ExportInput,
   now: string,
   /** The model the notebook is declared as, when it is one and the export carries it (#397). */
   model: DocumentModel | null = null,
 ): NotebookDocument {
+  const tables = input.tables ?? [];
   return {
     documentVersion: NOTEBOOK_DOCUMENT_VERSION,
     exportedAt: now,
-    notebook: {
-      name: input.notebookName,
-      description: input.notebookDescription,
-      guidance: input.guidance,
-      ...(input.style ? { style: input.style } : {}),
-      ...(input.tags && input.tags.length > 0 ? { tags: [...input.tags] } : {}),
-      ...(input.agentProfiles && input.agentProfiles.length > 0
-        ? { agentProfiles: input.agentProfiles.map((profile) => ({ ...profile })) }
-        : {}),
-    },
-    folders: input.folders.map((folder) => ({
-      folderId: folder.folderId,
-      parentFolderId: folder.parentFolderId,
-      name: folder.name,
-      description: folder.description,
-      position: folder.position,
-      template: folder.templateContent,
-      ...(folder.lastNumber ? { lastNumber: folder.lastNumber } : {}),
-      // Only where it is not the default, as `lastNumber` is said only where
-      // the folder issued one: a reader that knows nothing of it reads the
-      // document it always read.
-      ...(folder.noteOrder === 'alphabetical' ? { noteOrder: 'alphabetical' as const } : {}),
-    })),
-    notes: input.notes.map((note) => ({
-      noteId: note.noteId,
-      folderId: note.folderId,
-      position: note.position,
-      createdAt: note.createdAt,
-      updatedAt: note.updatedAt,
-      // Byte for byte. Nothing here reads it and nothing here rewrites it.
-      body: note.content,
-    })),
+    notebook: notebookOf(input),
+    folders: foldersOf(input),
+    notes: input.notes.map((note) => documentNoteOf(note, note.content)),
     // Absent unless it was asked for: a document without history is a `1.0`
     // document in every way that matters (RN-PRT-022).
     ...(input.history ? { history: input.history } : {}),
-    // And the files, whenever the notebook keeps any (RN-PRT-025): what each
-    // one is and the entry its bytes are written under, never the bytes
-    // themselves (RN-PRT-092).
-    ...(input.files && input.files.length > 0
-      ? {
-          files: input.files.map((file, index): DocumentFile => ({
-            name: file.name,
-            description: file.description,
-            mimeType: file.mimeType,
-            tags: file.tags,
-            path: file.path,
-            entry: fileEntryOf(index + 1, file.name),
-            size: file.size,
-            sha256: file.sha256,
-          })),
-        }
-      : {}),
+    ...(input.files && input.files.length > 0 ? { files: filesOf(input) } : {}),
     // And the tables, whenever it has any (#366).
-    ...(input.tables && input.tables.length > 0 ? { tables: input.tables } : {}),
+    ...(tables.length > 0 ? { tables } : {}),
     // And the dashboards whose tables travel with them (#368).
     ...(() => {
-      const dashboards = dashboardsCarried(input.dashboards ?? [], input.tables ?? []);
+      const dashboards = dashboardsCarried(input.dashboards ?? [], tables);
       return dashboards.length > 0 ? { dashboards } : {};
     })(),
     // And the model, whenever the notebook is declared as one (#397).

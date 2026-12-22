@@ -15,6 +15,7 @@ import {
 import { signOut as endHostedSession } from '../auth/oauth';
 import { loadedRuntimeConfig } from '../config/runtime-config';
 import { gravatarDisplayName } from '../auth/gravatar';
+import { planLabel } from '../auth/plan';
 import { markSignedOut } from '../../features/auth/LoginPage';
 import { Avatar, type AvatarSource } from './Avatar';
 import { StorageBar } from './StorageBar';
@@ -66,6 +67,9 @@ export function UserMenu() {
   const { t, i18n } = useTranslation();
   /** The session is the one the identity provider minted, and there is no other. */
   const live = useLiveSession((s) => s.session);
+
+  // A person of the free subscription has no notebook to share (#741).
+  const invites = live?.edition === 'open' && !live.inFree;
 
   const user: Identity | null = live ? identityOf(live) : null;
   const theme = usePreferences((s) => s.theme);
@@ -199,12 +203,14 @@ export function UserMenu() {
           <div className="user-menu-chips">
             <span className="chip">{t(`roles.${user.role}`)}</span>
             {user.subscriptionType ? (
-              <span className="chip">{t(`dashboard.plan.${user.subscriptionType}`)}</span>
+              <span className="chip">{planLabel(user.subscriptionType, t)}</span>
             ) : null}
             {user.subscriptionStatus === 'trial' ? (
               <span className="chip">{t('subscriptionStatus.trial')}</span>
             ) : null}
-            {user.subscriptionQuota && (user.usedBytes === null || !user.subscriptionQuotaBytes) ? (
+            {user.subscriptionQuota &&
+            !live?.inFree &&
+            (user.usedBytes === null || !user.subscriptionQuotaBytes) ? (
               <span className="chip">{t(`storageQuota.${user.subscriptionQuota}`)}</span>
             ) : null}
           </div>
@@ -215,7 +221,12 @@ export function UserMenu() {
             much is stored the chip becomes a bar; the plain chip above stays as
             the fallback for a session answering from the token alone.
           */}
-          {user.subscriptionQuota && user.usedBytes !== null && user.subscriptionQuotaBytes ? (
+          {/* The free subscription keeps nothing of the person's, so it
+              shows no room left to them (#705). */}
+          {user.subscriptionQuota &&
+          !live?.inFree &&
+          user.usedBytes !== null &&
+          user.subscriptionQuotaBytes ? (
             <StorageBar usedBytes={user.usedBytes} quotaBytes={user.subscriptionQuotaBytes} />
           ) : null}
         </div>
@@ -276,9 +287,31 @@ export function UserMenu() {
             profile and no password here: its name and its picture are the
             ones the organization gives (RN-ACC-041, RN-ACC-046). */}
         <div className="user-menu-items" role="none">
-          {/* The divider closes the two items, so an account without them
-              is left with the one under the language, not two in a row. */}
-          {live?.federated ? null : (
+          {/* The members of the organization, to a member of its enterprise
+              subscription, whichever way they signed in (#707). */}
+          {live?.inEnterprise ? (
+            <MenuItem
+              onSelect={() => go('/members')}
+              trailing={<ChevronRightIcon width={12} height={12} />}
+            >
+              {t('members.menu')}
+            </MenuItem>
+          ) : null}
+          {/* Whom the person invited by sharing a notebook, on the open edition;
+              a person of the free subscription shares none (#741). */}
+          {invites ? (
+            <MenuItem
+              onSelect={() => go('/invitations')}
+              trailing={<ChevronRightIcon width={12} height={12} />}
+            >
+              {t('invitations.menu')}
+            </MenuItem>
+          ) : null}
+          {/* The profile and the password: not for an account of the
+              organization's provider, nor on the open edition, whose accounts
+              are Google's and Microsoft's, and give their name and picture
+              (#705). */}
+          {live?.federated || live?.edition === 'open' ? null : (
             <>
               <MenuItem
                 onSelect={() => go('/profile')}
@@ -298,11 +331,15 @@ export function UserMenu() {
               >
                 {t('password.menu')}
               </MenuItem>
-              {/* The community and About are in the menu of the product, in
-                  the header, and only there (#418). */}
-              <MenuDivider />
             </>
           )}
+          {/* The divider closes the items above, so an account without them
+              is left with the one under the language, not two in a row. The
+              community and About are in the menu of the product, in the
+              header, and only there (#418). */}
+          {live?.inEnterprise || invites || !(live?.federated || live?.edition === 'open') ? (
+            <MenuDivider />
+          ) : null}
           <MenuItem onSelect={handleSignOut} icon={<SignOutIcon width={14} height={14} />}>
             {t('auth.signOut')}
           </MenuItem>

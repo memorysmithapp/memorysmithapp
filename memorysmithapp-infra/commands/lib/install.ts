@@ -4,6 +4,7 @@
  */
 
 import {
+  DEFAULT_SESSION_DAYS,
   senderIgnored,
   type DefaultHosts,
   type EnvironmentConfig,
@@ -207,12 +208,12 @@ export function humanSteps(environment: EnvironmentConfig, roleArn: string | nul
     // the same installation the check read (#690).
     ...(environment.community ? ['COMMUNITY'] : []),
     ...(environment.delegations.length > 0 ? ['DNS_DELEGATIONS'] : []),
-    ...(provider
-      ? ['IDP_NAME', 'IDP_ISSUER', 'IDP_CLIENT_ID', 'SIGN_IN', 'IDP_FIRST_SIGN_IN']
-      : []),
+    ...(provider ? ['IDP_NAME', 'IDP_ISSUER', 'IDP_CLIENT_ID', 'SIGN_IN'] : []),
     ...(provider && provider.emailClaim !== 'email' ? ['IDP_EMAIL_CLAIM'] : []),
     ...(provider?.trustEmail ? ['IDP_TRUST_EMAIL'] : []),
     ...(provider?.quota ? ['IDP_QUOTA'] : []),
+    ...(provider?.directory ? ['IDP_DIRECTORY'] : []),
+    ...(environment.sessionDays !== DEFAULT_SESSION_DAYS ? ['SESSION_DAYS'] : []),
     ...(environment.relay ? ['MAIL', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SENDER_ADDRESS'] : []),
     ...(environment.relay && environment.relay.subnetIds.length > 0
       ? ['MAIL_SUBNET_IDS', 'MAIL_SECURITY_GROUP_IDS']

@@ -74,10 +74,12 @@ export interface ConformanceCase {
   readonly facets?: Readonly<Record<string, { readonly kind: string; readonly values: string[] }>>;
   /** The `name:` of `markdown` as §5.3 reads it, or `null` for no name. */
   readonly name?: string | null;
-  /** The notebook the targets are resolved against: note bodies and attachment names. */
+  /** The notebook the targets are resolved against: note bodies, attachment and dashboard names. */
   readonly notebook?: {
     readonly notes?: readonly string[];
     readonly attachments?: readonly string[];
+    /** The names of the dashboards it keeps (§5.10). */
+    readonly dashboards?: readonly string[];
     /** The tables it keeps, each with its columns (§5.9). */
     readonly tables?: ReadonlyArray<{
       readonly name: string;
@@ -93,7 +95,7 @@ export interface ConformanceCase {
   /** What each target becomes, and how many edges it produces. */
   readonly resolution?: ReadonlyArray<{
     readonly target: string;
-    readonly kind: 'note' | 'attachment' | 'pending' | 'table';
+    readonly kind: 'note' | 'attachment' | 'pending' | 'table' | 'dashboard';
     readonly edges: number;
   }>;
   /** The tables the input names (§5.9), distinct, compared with case folded. */

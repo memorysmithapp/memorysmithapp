@@ -146,6 +146,92 @@ export const sessionSchema = z.object({
    * so the next sign-in opens the dashboard instead.
    */
   welcomeSeen: z.boolean(),
+  /**
+   * The edition of the installation (#705): `open` signs in only through the
+   * social providers and keeps a free subscription; `enterprise` signs in
+   * through the organization's provider or the accounts of its tools.
+   */
+  edition: z.enum(['open', 'enterprise']),
+  /**
+   * True only on the open edition, for a person holding no link at all whom
+   * the ceiling of seats of the free subscription refused (#705).
+   */
+  freePlacesTaken: z.boolean(),
+  /**
+   * Whether the storage this session acts for is a member's storage of the
+   * enterprise subscription (#707): its link says `enterprise`, and the
+   * interface shows the members of the organization to share with.
+   */
+  inEnterprise: z.boolean(),
+});
+
+/**
+ * A member of the enterprise subscription, as every other member sees them
+ * (#707, RN-ACC-046): who they are and their face, never their notebooks,
+ * activity or usage. The name and the picture are the ones the session of
+ * that member shows.
+ */
+export const enterpriseMemberSchema = z.object({
+  userId: userIdSchema,
+  email: z.string().email(),
+  name: z.string().nullable(),
+});
+
+/**
+ * The face of a member, asked apart from the list (#738): the picture as a
+ * data URL, or null when the member has none of their own.
+ */
+export const enterpriseMemberFaceSchema = z.object({
+  userId: userIdSchema,
+  picture: z.string().nullable(),
+  avatarSource: avatarSourceSchema,
+});
+
+export const enterpriseMemberFaceListSchema = z.object({
+  faces: z.array(enterpriseMemberFaceSchema),
+});
+
+/** A page of the members (#738), and the cursor of the next one, or null at the end. */
+export const enterpriseMemberListSchema = z.object({
+  members: z.array(enterpriseMemberSchema),
+  next: z.string().nullable(),
+});
+
+/** The enterprise subscription, to the platform administrator (#707). */
+export const platformEnterpriseSchema = z.object({
+  subscriptionId: ulidSchema,
+  status: subscriptionStatusSchema,
+  /** The members who signed in at least once and were not taken away. */
+  members: z.number().int().nonnegative(),
+});
+
+/** One member and their storage, to the platform administrator (#707). */
+export const platformEnterpriseMemberSchema = z.object({
+  userId: userIdSchema,
+  email: z.string(),
+  name: z.string().nullable(),
+  storageId: ulidSchema,
+  /** The status of the member's storage, which their own suspension sets. */
+  status: subscriptionStatusSchema,
+  quota: storageQuotaSchema,
+  joinedAt: instantSchema,
+  removedAt: instantSchema.nullable(),
+});
+
+export const platformEnterpriseMemberListSchema = z.object({
+  members: z.array(platformEnterpriseMemberSchema),
+});
+
+export const migrateEnterpriseRequestSchema = z.object({ apply: z.boolean() });
+
+/**
+ * What the migration of an installation's individual subscriptions does, or
+ * would do with `apply: false` (#707): the storages it links, and the
+ * subscriptions of platform administrators it leaves for them to cancel.
+ */
+export const enterpriseMigrationSchema = z.object({
+  linked: z.array(z.object({ storageId: ulidSchema, ownerEmail: z.string() })),
+  platformAdministrators: z.array(z.object({ subscriptionId: ulidSchema, ownerEmail: z.string() })),
 });
 
 /** Bytes and how many, for one kind of what a subscription stores (#197). */
@@ -229,7 +315,8 @@ export const chooseLanguageRequestSchema = z.object({
  */
 export const requestSubscriptionRequestSchema = z.object({
   type: subscriptionTypeSchema.optional(),
-  quota: storageQuotaSchema.optional(),
+  /** The smallest is given by an invitation, and never asked for (#741). */
+  quota: storageQuotaSchema.exclude(['50MB']).optional(),
 });
 
 export const memberSchema = z.object({
@@ -310,12 +397,25 @@ export const changeSubscriptionPlanRequestSchema = z.object({
  */
 const tokenHashSchema = z.string().regex(/^[a-f0-9]{64}$/);
 
+/**
+ * The addresses a connection was allowed at when they matched no assistant
+ * MemorySmith knows (#708, RN-AGT-090), as the consent page showed them: the
+ * host the client is published at and the one its access is sent to, each
+ * with its scheme whenever it is not https.
+ */
+export const unexpectedAddressesSchema = z.object({
+  publishedAt: z.string().min(1).max(300),
+  sentTo: z.string().min(1).max(300),
+});
+
 export const connectorBindingRequestSchema = z.discriminatedUnion('grant', [
   z.object({
     grant: z.literal('authorization_code'),
     accessToken: z.string().min(1),
     connector: agentIdentitySchema,
     refreshTokenHash: tokenHashSchema.nullable(),
+    /** Present when the person allowed the connector at addresses no known assistant has. */
+    unexpectedAddresses: unexpectedAddressesSchema.nullable().optional(),
   }),
   z.object({
     grant: z.literal('refresh_token'),
@@ -343,6 +443,12 @@ export const connectionSchema = z.object({
   connectedAt: z.string(),
   /** The last time it renewed its access, which it does about every hour it is used. */
   lastUsedAt: z.string(),
+  /**
+   * The addresses it was allowed at, when they matched no assistant
+   * MemorySmith knows (#708); null when they did, or when it connected before
+   * the list existed.
+   */
+  unexpectedAddresses: unexpectedAddressesSchema.nullable(),
 });
 
 export const connectionListSchema = z.object({ connections: z.array(connectionSchema) });
@@ -390,7 +496,51 @@ export const shareNotebookRequestSchema = z.object({
    * its owner accepts once, on the first distribution (#355, #357).
    */
   acceptLicence: z.boolean().optional(),
+  /**
+   * In the open edition, invites an e-mail that has no subscription (#741).
+   * Without it such an e-mail is refused with the reason `NO_SUBSCRIPTION`,
+   * which the interface turns into the question.
+   */
+  invite: z.boolean().optional(),
+  /** The language of the message, which is the one of whoever invites. */
+  locale: z.string().optional(),
 });
+
+/** Why sharing or inviting was refused, in `details.reason` (#741). */
+export const INVITATION_REFUSALS = [
+  'NO_SUBSCRIPTION',
+  'NOT_INVITABLE',
+  'DAILY_EMAILS',
+  'SENT_TODAY',
+  'TOO_MANY_OFFERS',
+] as const;
+export type InvitationRefusal = (typeof INVITATION_REFUSALS)[number];
+
+/** An e-mail a notebook is offered to, invited and not in yet (#741). */
+export const notebookInvitationSchema = z.object({
+  /** What names it in the routes: a digest of the address. */
+  invitee: z.string(),
+  email: z.string(),
+  profile: shareProfileSchema,
+  invitedAt: instantSchema,
+  expiresAt: instantSchema,
+  expired: z.boolean(),
+});
+
+/** An invitation a person made, and what became of it (#741, RN-SUB-039). */
+export const memberInvitationSchema = z.object({
+  invitationId: ulidSchema,
+  /** Null once erased, 30 days after an invitation nobody accepted expired. */
+  email: z.string().nullable(),
+  notebookName: z.string(),
+  invitedAt: instantSchema,
+  expiresAt: instantSchema,
+  outcome: z.enum(['waiting', 'joined', 'expired', 'canceled']),
+  joinedAt: instantSchema.nullable(),
+});
+
+/** The public route an address asks for no other invitation on (#741). */
+export const INVITATION_REFUSALS_ROUTE = '/public/invitation-refusals';
 
 /**
  * The owner changes what a share grants. A reduction applies at once; an
@@ -464,6 +614,15 @@ export const notificationListSchema = z.object({
 
 export type SubscriptionLinkDto = z.infer<typeof subscriptionLinkSchema>;
 export type SessionDto = z.infer<typeof sessionSchema>;
+export type EnterpriseMemberDto = z.infer<typeof enterpriseMemberSchema>;
+export type EnterpriseMemberListDto = z.infer<typeof enterpriseMemberListSchema>;
+export type EnterpriseMemberFaceDto = z.infer<typeof enterpriseMemberFaceSchema>;
+export type EnterpriseMemberFaceListDto = z.infer<typeof enterpriseMemberFaceListSchema>;
+export type PlatformEnterpriseDto = z.infer<typeof platformEnterpriseSchema>;
+export type PlatformEnterpriseMemberDto = z.infer<typeof platformEnterpriseMemberSchema>;
+export type PlatformEnterpriseMemberListDto = z.infer<typeof platformEnterpriseMemberListSchema>;
+export type MigrateEnterpriseRequest = z.infer<typeof migrateEnterpriseRequestSchema>;
+export type EnterpriseMigrationDto = z.infer<typeof enterpriseMigrationSchema>;
 export type MemberDto = z.infer<typeof memberSchema>;
 export type PlatformSubscriptionDto = z.infer<typeof platformSubscriptionSchema>;
 export type SwitchSubscriptionRequest = z.infer<typeof switchSubscriptionRequestSchema>;
@@ -487,6 +646,7 @@ export type ConnectorBindingRequest = z.infer<typeof connectorBindingRequestSche
 export type ConnectorDto = z.infer<typeof connectorSchema>;
 export type ConnectionDto = z.infer<typeof connectionSchema>;
 export type ConnectionListDto = z.infer<typeof connectionListSchema>;
+export type UnexpectedAddressesDto = z.infer<typeof unexpectedAddressesSchema>;
 export type UsageShareDto = z.infer<typeof usageShareSchema>;
 export type SubscriptionUsageDto = z.infer<typeof subscriptionUsageSchema>;
 export type ShareProfileDto = z.infer<typeof shareProfileSchema>;
@@ -494,6 +654,8 @@ export type ChangeShareProfileRequest = z.infer<typeof changeShareProfileRequest
 export type ShareStateDto = z.infer<typeof shareStateSchema>;
 export type ShareNotebookRequest = z.input<typeof shareNotebookRequestSchema>;
 export type OutgoingShareDto = z.infer<typeof outgoingShareSchema>;
+export type NotebookInvitationDto = z.infer<typeof notebookInvitationSchema>;
+export type MemberInvitationDto = z.infer<typeof memberInvitationSchema>;
 export type IncomingShareDto = z.infer<typeof incomingShareSchema>;
 export type LeaveShareRequest = z.infer<typeof leaveShareRequestSchema>;
 export type NotificationDto = z.infer<typeof notificationSchema>;

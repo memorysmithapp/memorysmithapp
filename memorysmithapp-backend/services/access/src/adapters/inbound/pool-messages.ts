@@ -272,3 +272,77 @@ export function composePoolMessage(
     html: html(locale, words, request, setting.site),
   };
 }
+
+/** A message of the product itself, outside the pool's (#705), wearing the same brand. */
+export interface BrandedMessage {
+  readonly locale: AccountLocaleName;
+  readonly subject: string;
+  readonly heading: string;
+  readonly paragraphs: readonly string[];
+  /** The one door of the message, when it has one. */
+  readonly action?: { readonly label: string; readonly href: string };
+  /** The site of the environment, where the lockup is served from. */
+  readonly site: string;
+  /**
+   * Text somebody else wrote, quoted as it came, its lines kept, after the
+   * paragraphs (#731): the body of a message the inbox received.
+   */
+  readonly quote?: string;
+  /** Paragraphs after the quote. */
+  readonly closing?: readonly string[];
+  /** A quiet link at the foot, apart from the one door (#741). */
+  readonly aside?: { readonly text: string; readonly label: string; readonly href: string };
+}
+
+export function brandedHtml(message: BrandedMessage): string {
+  const paragraph = (text: string, top = 16): string =>
+    row(
+      escape(text),
+      `padding:${top}px 32px 0;font-family:${TEXT};font-size:15px;line-height:1.6;color:${TINTA};`,
+    );
+  const rows = [
+    row(
+      `<img src="${escape(`${message.site}/email/lockup.png`)}" width="190" height="32" alt="MemorySmith.app" style="display:block;border:0;">`,
+      'padding:32px 32px 8px;',
+    ),
+    row(
+      escape(message.heading),
+      `padding:16px 32px 0;font-family:${DISPLAY};font-size:22px;font-weight:700;color:${TINTA};`,
+    ),
+    ...message.paragraphs.map((text, index) => paragraph(text, index === 0 ? 12 : 16)),
+    ...(message.quote !== undefined
+      ? [
+          row(
+            `<div style="padding:12px 16px;border-left:3px solid ${AZUL_COFRE};background:${PAPEL};white-space:pre-wrap;word-break:break-word;">${escape(message.quote)}</div>`,
+            `padding:16px 32px 0;font-family:${TEXT};font-size:14px;line-height:1.5;color:${TINTA};`,
+          ),
+        ]
+      : []),
+    ...(message.closing ?? []).map((text) => paragraph(text)),
+    ...(message.action
+      ? [
+          row(
+            `<a href="${escape(message.action.href)}" style="display:inline-block;padding:12px 24px;background:${AZUL_COFRE};color:${CARD};font-family:${DISPLAY};font-size:15px;font-weight:500;text-decoration:none;border-radius:8px;">${escape(message.action.label)}</a>`,
+            'padding:24px 32px 32px;',
+          ),
+        ]
+      : [row('', 'padding:0 32px 32px;')]),
+    ...(message.aside
+      ? [
+          row(
+            `${escape(message.aside.text)} <a href="${escape(message.aside.href)}" style="color:${AZUL_COFRE};">${escape(message.aside.label)}</a>`,
+            `padding:0 32px 32px;font-family:${TEXT};font-size:13px;line-height:1.5;color:${TINTA};`,
+          ),
+        ]
+      : []),
+  ];
+  const language = message.locale === 'pt_BR' ? 'pt-BR' : 'en-US';
+  return [
+    `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escape(message.subject)}</title></head>`,
+    `<body style="margin:0;padding:0;background:${PAPEL};">`,
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${PAPEL};"><tr><td align="center" style="padding:32px 16px;">`,
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:${CARD};border-radius:12px;">`,
+    ...rows,
+    '</table></td></tr></table></body></html>',
+  ].join('');
+}

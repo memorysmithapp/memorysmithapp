@@ -759,6 +759,12 @@ test.describe('notebook models', () => {
       language: 'en',
       acceptLicence: true,
     });
+    // The public history starts at the publication: only what changes after
+    // it is told, so one change is made once it is published.
+    await owner.ok('POST', `/knowledge/notebooks/${notebook.notebookId}/folders`, {
+      name: 'After publication',
+      description: 'A change made once the model was published.',
+    });
 
     try {
       // The Community tab of the model says it is published, and links nowhere (#437).
@@ -887,11 +893,13 @@ test.describe('notebook models', () => {
         contentType: 'image/png',
       });
       await app.setViewportSize({ width: 1280, height: 720 });
-      // Its history says when and what, never who, not even the column (#431, #435).
+      // Its history says when and what, never who, not even the column (#431,
+      // #435), and only since it was published: the folder made after it.
       await app.getByRole('tab', { name: words.tabHistory }).click();
       await expect(app.locator('.model-history-table tbody tr').first()).toBeVisible({
         timeout: 90_000,
       });
+      await expect(app.locator('.model-history-table tbody')).toContainText('After publication');
       await expect(app.locator('.model-history-table .model-history-who')).toHaveCount(0);
       await expect(app.locator('.model-history-table thead th')).toHaveCount(3);
 

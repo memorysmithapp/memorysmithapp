@@ -146,6 +146,11 @@ export async function connectThroughBrowser(input: {
  * The connector asks the person before a code travels on (RN-AGT-088): the
  * page names the address the client is published at and the address the
  * access goes to, and the flow allows it only once both are the ones it expects.
+ *
+ * The client of this flow is published on the environment's site and sends
+ * its access to a loopback, which is no assistant MemorySmith knows (#708): the
+ * page shows its alert and keeps Allow off until the word is typed
+ * (RN-AGT-090), so every run proves the deeper consent.
  */
 async function allowOnConsentPage(
   page: Page,
@@ -163,8 +168,17 @@ async function allowOnConsentPage(
   if (shown !== expected.redirectAddress) {
     throw new Error(`The consent page named ${redirectAddress} as where the access goes.`);
   }
+  if (!(await page.locator('[data-consent="unexpected"]').isVisible())) {
+    throw new Error('The consent page did not alert on a client MemorySmith does not know.');
+  }
   // *Allow* is enabled only once the page has been acted on, and a moment after.
   await page.mouse.move(10, 10);
   await page.mouse.move(20, 20);
+  await page.waitForTimeout(1_000);
+  if (!(await allow.isDisabled())) {
+    throw new Error('The consent page let Allow on before the word was typed.');
+  }
+  await page.locator('[data-consent="agreement"]').fill('AGREE');
+  await page.mouse.move(30, 30);
   await allow.click();
 }

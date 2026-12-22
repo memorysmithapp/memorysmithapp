@@ -1,8 +1,8 @@
 /**
  * Every message of an installation that sends through the organization's
  * relay (`MAIL=smtp`, #396): the pool's, as its custom email sender trigger.
- * The product itself sends none since #439, which took away the notice of a
- * withdrawal by the operator.
+ * It also delivers the few messages the open edition sends of its own (#705),
+ * which the other functions hand it already written.
  *
  * The pool hands the code or the temporary password encrypted under a key of
  * the installation, and only this function decrypts it, just before it writes
@@ -15,6 +15,7 @@ import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-sec
 import { observe } from '@memorysmithapp/observability';
 import { SmtpMailer, type OutgoingMail } from '../outbound/smtp/SmtpMailer.js';
 import { composePoolMessage } from './pool-messages.js';
+import { NOTICE_TRIGGER } from '../outbound/mail/MailedPlatformNotices.js';
 
 export interface PoolSenderEvent {
   triggerSource: string;
@@ -75,12 +76,30 @@ export function poolMail(
   return message ? { to, subject: message.subject, html: message.html } : null;
 }
 
+/**
+ * A message of the product itself (#705): composed by whoever invoked this
+ * function, which only this function can deliver, since only it reaches the
+ * relay. Only the functions of the installation may invoke it.
+ */
+export interface ProductNoticeEvent {
+  triggerSource: typeof NOTICE_TRIGGER;
+  notice: OutgoingMail;
+}
+
+function isNotice(event: PoolSenderEvent | ProductNoticeEvent): event is ProductNoticeEvent {
+  return event.triggerSource === NOTICE_TRIGGER;
+}
+
 /** One line per message, named by what asked for it; never its address or its code. */
-export function handler(event: PoolSenderEvent): Promise<void> {
+export function handler(event: PoolSenderEvent | ProductNoticeEvent): Promise<void> {
   return observe({ operation: event.triggerSource }, () => deliver(event));
 }
 
-async function deliver(event: PoolSenderEvent): Promise<void> {
+async function deliver(event: PoolSenderEvent | ProductNoticeEvent): Promise<void> {
+  if (isNotice(event)) {
+    await mailer.send(event.notice);
+    return;
+  }
   if (!event.request.code) return;
   const mail = poolMail(event, await decrypted(event.request.code), setting);
   if (mail) await mailer.send(mail);

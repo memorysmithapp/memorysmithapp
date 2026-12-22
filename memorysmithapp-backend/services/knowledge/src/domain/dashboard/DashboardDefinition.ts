@@ -179,39 +179,144 @@ const OPTION_COLUMNS: Readonly<Record<ComponentType, readonly string[]>> = {
 
 const OPTION_NAMES: Readonly<Record<ComponentType, readonly string[]>> = {
   kpi: ['format', 'currency', 'decimals', 'compareWhere', 'goal'],
-  pie: ['format', 'currency', 'decimals', 'legend', 'labels'],
-  donut: ['format', 'currency', 'decimals', 'legend', 'labels'],
+  pie: ['format', 'currency', 'decimals', 'formats', 'legend', 'labels', 'order'],
+  donut: ['format', 'currency', 'decimals', 'formats', 'legend', 'labels', 'order'],
   bar: [
     'format',
     'currency',
     'decimals',
+    'formats',
     'legend',
     'labels',
     'names',
     'stacked',
     'percent',
     'horizontal',
+    'order',
   ],
-  line: ['format', 'currency', 'decimals', 'legend', 'labels', 'names', 'smooth'],
-  area: ['format', 'currency', 'decimals', 'legend', 'labels', 'names', 'smooth', 'stacked'],
+  line: [
+    'format',
+    'currency',
+    'decimals',
+    'formats',
+    'legend',
+    'labels',
+    'names',
+    'smooth',
+    'order',
+  ],
+  area: [
+    'format',
+    'currency',
+    'decimals',
+    'formats',
+    'legend',
+    'labels',
+    'names',
+    'smooth',
+    'stacked',
+    'order',
+  ],
   table: ['columns', 'names', 'sort', 'pageSize', 'rules'],
   gantt: ['title', 'start', 'end', 'progress', 'group'],
   kanban: ['lane', 'card', 'detail', 'color', 'lanes'],
   text: ['markdown'],
   wbs: ['code', 'title', 'progress', 'weight'],
-  matrix: ['format', 'currency', 'decimals', 'across', 'totals'],
-  combo: ['format', 'currency', 'decimals', 'legend', 'labels', 'names', 'lines', 'smooth'],
-  waterfall: ['format', 'currency', 'decimals', 'labels', 'total'],
-  funnel: ['format', 'currency', 'decimals', 'legend', 'labels'],
-  treemap: ['format', 'currency', 'decimals', 'labels'],
+  matrix: ['format', 'currency', 'decimals', 'across', 'totals', 'rowOrder', 'columnOrder'],
+  combo: [
+    'format',
+    'currency',
+    'decimals',
+    'formats',
+    'legend',
+    'labels',
+    'names',
+    'lines',
+    'smooth',
+    'order',
+  ],
+  waterfall: ['format', 'currency', 'decimals', 'formats', 'labels', 'total', 'order'],
+  funnel: ['format', 'currency', 'decimals', 'formats', 'legend', 'labels', 'order'],
+  treemap: ['format', 'currency', 'decimals', 'formats', 'labels', 'order'],
   scatter: ['x', 'y', 'size', 'color', 'label', 'format', 'currency', 'decimals'],
-  heatmap: ['format', 'currency', 'decimals', 'across'],
-  calendar: ['format', 'currency', 'decimals'],
+  heatmap: ['format', 'currency', 'decimals', 'across', 'labels', 'rowOrder', 'columnOrder'],
+  calendar: ['format', 'currency', 'decimals', 'formats'],
   gauge: ['format', 'currency', 'decimals', 'goal'],
   timeline: ['date', 'title', 'detail', 'group'],
 };
 
 const FORMATS = ['number', 'currency', 'percent'];
+
+/** What a measure of a chart takes in options.formats (#726): its own format, currency and decimals. */
+const MEASURE_FORMAT = ['format', 'currency', 'decimals'];
+const CURRENCY = /^[A-Z]{3}$/;
+
+/**
+ * The format of each measure of a chart (#726), keyed by the measure as
+ * options.names is, each one a measure the chart draws with a format, a
+ * currency and decimals of its own; anything else is refused naming the form.
+ */
+function readFormats(
+  named: string,
+  options: Record<string, unknown>,
+  measures: readonly string[],
+): Result<void, DomainError> {
+  const formats = options['formats'];
+  if (formats === undefined) return ok(undefined);
+  const form = `${named} formats each measure in options.formats, as { "count()": { "format": "number" }, "sum(valor)": { "format": "currency", "currency": "BRL", "decimals": 2 } }, with format ${FORMATS.join(', ')}`;
+  if (!isRecord(formats)) return invalid(`${form}, and not ${JSON.stringify(formats)}`);
+  for (const [measure, format] of Object.entries(formats)) {
+    if (!measures.includes(measure)) {
+      return invalid(
+        `${named} formats "${measure}" in options.formats, which is not a measure it draws: ${measures.join(', ')}`,
+      );
+    }
+    if (
+      !isRecord(format) ||
+      Object.keys(format).some((key) => !MEASURE_FORMAT.includes(key)) ||
+      (format['format'] !== undefined && !FORMATS.includes(String(format['format']))) ||
+      (format['currency'] !== undefined &&
+        (typeof format['currency'] !== 'string' || !CURRENCY.test(format['currency']))) ||
+      (format['decimals'] !== undefined &&
+        (typeof format['decimals'] !== 'number' ||
+          !Number.isInteger(format['decimals']) ||
+          format['decimals'] < 0 ||
+          format['decimals'] > 20))
+    ) {
+      return invalid(`${form}, and not ${JSON.stringify({ [measure]: format })}`);
+    }
+  }
+  return ok(undefined);
+}
+
+/** How a table component formats a number column (#719: `plain` writes it with no digit grouping, as a year). */
+const RULE_KINDS = ['bar', 'scale', 'icons', 'plain'];
+
+/** The most values a component lists in the order of its groups, rows or columns, each of up to 500 characters. */
+const ORDER_VALUES = 500;
+
+/**
+ * An order a component lists of its own (#716, #724): a list of values, the
+ * first drawn first; anything else is refused naming the form it takes.
+ */
+function readOrder(
+  named: string,
+  options: Record<string, unknown>,
+  option: string,
+): Result<void, DomainError> {
+  const order = options[option];
+  if (order === undefined) return ok(undefined);
+  if (
+    !Array.isArray(order) ||
+    order.length > ORDER_VALUES ||
+    !order.every((value) => typeof value === 'string' && value.length <= 500)
+  ) {
+    return invalid(
+      `${named} lists in options.${option} the values in the order they are drawn, as ["high", "medium", "low"], and not ${JSON.stringify(order)}`,
+    );
+  }
+  return ok(undefined);
+}
 
 /**
  * Reads a definition as an agent wrote it, against the tables of the notebook,
@@ -466,6 +571,11 @@ function readComponent(
     if (kind === 'calendar' && !group.endsWith(':day')) {
       return invalid(`${named} is a calendar: it groups by day, as data:day`);
     }
+    // The order of its groups, when the enum of the column does not give the one wanted (#724).
+    const order = readOrder(named, options, 'order');
+    if (!order.ok) return order;
+    const formats = readFormats(named, options, measures);
+    if (!formats.ok) return formats;
     if (options['names'] !== undefined) {
       const names = options['names'];
       if (
@@ -499,6 +609,11 @@ function readComponent(
     }
     const across = readGrouping(table.columns, options['across']);
     if (!across.ok) return invalid(`${named}: ${across.error.message}`);
+    // The order of its rows and of its columns, when the enum of the column does not give the one wanted (#716).
+    for (const option of ['rowOrder', 'columnOrder']) {
+      const order = readOrder(named, options, option);
+      if (!order.ok) return order;
+    }
   } else {
     if (measures.length > 0 || group)
       return invalid(`${named} is a ${kind}, which draws rows and adds nothing up`);
@@ -610,12 +725,36 @@ function readComponent(
       }
       kept = { ...options, names: headings };
     }
+    // A sort in a form the table does not read was kept and ignored, and the rows came in the order they were written (#720).
+    const sort = options['sort'];
+    if (sort !== undefined) {
+      const form = `${named} sorts its rows in options.sort, a list such as [{ "column": "valor", "direction": "desc" }], each direction asc or desc`;
+      if (!Array.isArray(sort)) return invalid(`${form}, and not ${JSON.stringify(sort)}`);
+      if (sort.length > 5) return invalid(`${named} sorts its rows by up to five columns`);
+      for (const order of sort) {
+        if (
+          !isRecord(order) ||
+          typeof order['column'] !== 'string' ||
+          (order['direction'] !== 'asc' && order['direction'] !== 'desc') ||
+          Object.keys(order).some((key) => key !== 'column' && key !== 'direction')
+        ) {
+          return invalid(`${form}, and not ${JSON.stringify(order)}`);
+        }
+        if (!table.columns.some((column) => sameColumnName(column.name, String(order['column'])))) {
+          return invalid(
+            `${named} sorts by "${String(order['column'])}", which "${table.name}" has no column called`,
+          );
+        }
+      }
+    }
     const rules = options['rules'];
     if (rules !== undefined) {
       if (!Array.isArray(rules)) return invalid(`${named} lists its rules of formatting`);
       for (const rule of rules) {
-        if (!isRecord(rule) || !['bar', 'scale', 'icons'].includes(String(rule['kind']))) {
-          return invalid(`${named} formats a column as a bar, a scale or icons`);
+        if (!isRecord(rule) || !RULE_KINDS.includes(String(rule['kind']))) {
+          return invalid(
+            `${named} formats a column as a bar, a scale, icons, or plain for a number written with no digit grouping, as a year`,
+          );
         }
         const column = table.columns.find((each) =>
           sameColumnName(each.name, String(rule['column'])),

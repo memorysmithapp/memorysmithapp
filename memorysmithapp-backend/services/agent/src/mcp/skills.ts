@@ -171,6 +171,9 @@ function inASession(kind: WorkKind, more = ''): string {
     `touches, and pass the session it answers as \`session\` to every write and to ` +
     `the reads it waits on. It releases ${spec.releases.map((tool) => `\`${tool}\``).join(', ')}; ` +
     `anything else is another intent, added with \`add_intent\`.${more ? ` ${more}` : ''} ` +
+    `A session is yours alone: never add an intent to a session you did not open, ` +
+    `since whoever closes it closes every intent in it; when \`begin_work\` is refused ` +
+    `because the person holds three open, tell them which, as its answer names them. ` +
     `Close it with \`finish_work\` when you are done, and tell the person what its ` +
     `answer says was left.`
   );
@@ -250,7 +253,8 @@ writes in it. Write it for that reader, and state each convention once.
 An agent profile is a role an assistant takes in this notebook: the assistant
 is the client the person uses, and the profile is who it is here. An intent of
 a Work session works as one, reads it first, and every write it makes is
-recorded as the person's, through the assistant, as that profile.
+recorded as the person's, through the assistant, as that profile, which the
+write names in \`profile\` when another intent works as another one.
 
 - **Declare one per role the person named**, with \`set_agent_profile\`: a name
   of one word the person calls it by (\`Smith\`, \`Alfred\`), a description of
@@ -868,6 +872,13 @@ A link finds a note by its name **exactly**, case for case after Unicode
 normalisation: \`[[Lei 14.133]]\` finds the note named \`Lei 14.133\`, and
 \`[[lei 14133]]\` is a link waiting for a note of that name.
 
+**A note links to a dashboard of its notebook** with \`[[dashboard:Name]]\`,
+or \`[[dashboard:Name|the text shown]]\`: the prefix in lower case and in
+English, whatever the language of the notebook, and the name compared without
+regard to case. It opens the dashboard, is never an edge of the graph, and a
+name no dashboard carries is pending, as a link to a note not written yet is.
+Write it instead of naming the dashboard in plain text.
+
 **A folder holds one note of each name.** Another folder may hold a note of the
 same name, and the folder is what tells the two apart for whoever reads, never
 the link, which reaches every note of that name. A name the folder already holds
@@ -1046,6 +1057,21 @@ with it. A moved note is the same note, with the same identifier and the same
 history, and a link to it keeps working because a link finds a note by its
 name. The one thing the folder decides is the name: a folder that already holds
 a note of that name refuses the move, naming it.
+
+## Archiving what was set aside
+
+When the person chooses one of three plans, the two others go on being read as
+if they were current. \`archive_note\` sets them aside: the person still opens and
+finds them, marked as archived, and no agent is given their content any more.
+Archive what the person set aside, and say which notes you mean before you do
+unless they named them.
+
+An archived note you meet in \`list_notes\`, or at the end of a link, is a note
+the person decided you should not work from. Work without it: do not guess what
+it says, and do not take its name as evidence. Never call \`unarchive_note\` to
+get around a refusal. When the work seems to need the note, say so, and
+unarchive it when the person asks for it. Moving, reordering and deleting one
+work as for any note; writing in one is the person's.
 
 ## Seeing what you wrote
 
@@ -1390,7 +1416,7 @@ the answer, so the note is always as current as its rows:
 \`\`\`\`markdown
 \`\`\`table
 table: gastos
-columns: data, descricao, valor, status
+columns: data "Data", descricao "Descrição", valor "Valor", status
 where: status:pendente data:2026-10
 sort: data desc
 page: 20
@@ -1398,10 +1424,17 @@ total: valor
 \`\`\`
 \`\`\`\`
 
-Only \`table\` is required. \`where\` is the language of \`query_table\`, \`sort\`
-is columns each with \`asc\` or \`desc\`, \`page\` goes up to 100 rows, and
-\`total\` sums a number column that is drawn, over every row the filter
-returns. The answer of a write says, as \`notices\`, what the block got wrong.
+Only \`table\` is required. \`columns\` names the columns drawn, in order, each
+optionally followed by the label the reader sees, in double quotes — a comma
+inside the quotes included — which the header, the sort button and the row
+opened whole use; a column with no label shows its name. \`where\` is the
+language of \`query_table\`, \`sort\` is columns each with \`asc\` or \`desc\`,
+\`page\` goes up to 100 rows, and \`total\` sums a number column that is
+drawn, over every row the filter returns. \`format\` writes a number column
+that is drawn as its digits, with no separator between thousands —
+\`format: safra plain\` — so a year reads 2023 and not 2,023 or 2.023; \`plain\`
+is the only format. The answer of a write says, as \`notices\`, what the block
+got wrong.
 
 The notes themselves are shown the same way, from \`system-notes\`: a note that
 lists the tasks not done yet, nearest deadline first, is
@@ -1464,7 +1497,12 @@ is accepted when tried again.
     { "id": "semanas", "type": "bar", "slot": "right", "title": "Por semana",
       "source": { "table": "gastos", "group": "data:week", "measures": ["sum(valor)"] } },
     { "id": "contas", "type": "kanban", "slot": "footer", "title": "Contas a pagar",
-      "source": { "table": "contas" }, "options": { "lane": "status", "card": "descricao" } }
+      "source": { "table": "contas" }, "options": { "lane": "status", "card": "descricao" } },
+    { "id": "maiores", "type": "table", "slot": "footer", "title": "Maiores gastos",
+      "source": { "table": "gastos" },
+      "options": { "columns": ["data", "categoria", "valor"], "pageSize": 5,
+        "sort": [{ "column": "valor", "direction": "desc" }],
+        "rules": [{ "column": "valor", "kind": "bar" }] } }
   ]
 }
 \`\`\`
@@ -1488,32 +1526,54 @@ is accepted when tried again.
   against.
 - **pie**, **donut**: one measure by group. **bar**: measures by group,
   \`options.stacked\`, \`percent\`, \`horizontal\`. **line**, **area**: a measure
-  over a period, \`options.smooth\`.
+  over a period, \`options.smooth\`. A chart grouped by a column draws its
+  groups in the order of the column's \`enum\`, a value outside it last and no
+  value after it, and otherwise in time or alphabetical order;
+  \`options.order\` lists the values in an order of your own, as
+  \`["baixa", "média", "alta"]\`, on a bar, pie, donut, line, area, combo,
+  waterfall, funnel or treemap. Write it for a scale whose column has no enum,
+  as a frontmatter key read from \`system-notes\`.
 - **table**: rows; \`options.columns\`, the names of the columns it shows,
-  \`names\`, the heading of each, \`sort\`, \`pageSize\`, and \`rules\` to
-  format a number column as a \`bar\`, a colour \`scale\` or \`icons\`.
+  \`names\`, the heading of each, \`sort\`, always a list,
+  \`[{ "column": "valor", "direction": "desc" }]\` (a text such as
+  \`"valor desc"\` is refused), \`pageSize\`, and \`rules\` to format a number
+  column: \`{ "column": "valor", "kind": "bar" }\`, a bar from zero, a colour
+  \`scale\` or \`icons\`, or \`{ "column": "safra", "kind": "plain" }\`, with no
+  digit grouping, for a year or a code: \`2023\`, not \`2.023\`.
 - **gantt**: \`options.title\`, \`start\`, \`end\`, and \`progress\` (0 to 100) and
   \`group\` when the table has them.
 - **kanban**: \`options.lane\`, the column whose values are the lanes — an
-  \`enum\` gives them their order — and \`card\`, \`detail\` and \`color\`.
+  \`enum\` gives them their order, each of its values a lane even with no card,
+  and a value outside it comes last — and \`card\`, \`detail\` and \`color\`;
+  \`options.lanes\` lists the lanes in an order of your own instead.
 - **text**: \`options.markdown\`, to title, explain or close the panel.
 - **wbs**: a tree from an outline code column, \`options.code\` as \`1\`,
   \`1.2\`, \`1.2.3\`, with \`title\`; \`progress\` (0 to 100) on the rows
   rolls up from child to parent, weighted by \`weight\` when the table has it.
 - **matrix**: a pivot table: its rows in \`source.group\`, one measure, its
   columns in \`options.across\` (a column or a period, \`data:month\`), with
-  the totals of each row and column unless \`options.totals\` is false.
+  the totals of each row and column unless \`options.totals\` is false. Rows
+  and columns follow the \`enum\` of their column, and otherwise come in time
+  or alphabetical order; \`options.rowOrder\` and \`columnOrder\` list the
+  values in an order of your own, as \`["alta", "média", "baixa"]\`. Every
+  value of the enum is a row or a column, empty where no row falls, so a risk
+  matrix keeps its shape; a value the \`where\` of the component filters away
+  on that column, as \`status:aberto\` does \`fechado\`, stays out.
 - **combo**: a group and two measures or more: bars, and lines for the measures
   in \`options.lines\`, the last one when it says none.
 - **waterfall**: one measure by group, each bar starting where the last one
   ended, for what adds up to a result; \`options.total\` closes with the sum.
-- **funnel**: one measure by group, the largest first, for stages that narrow.
+- **funnel**: one measure by group, for stages that narrow: in the order of
+  the column's \`enum\` or of \`options.order\`, and the largest first when
+  neither gives one.
 - **treemap**: one measure by group, as areas, for the parts of a whole with
   too many groups for a pie.
 - **scatter**: a point per row, from the number columns \`options.x\` and
   \`y\`, with \`size\`, \`color\` and \`label\` when the table has them.
 - **heatmap**: a matrix in colour: its rows in \`source.group\`, one measure,
-  its columns in \`options.across\`.
+  its columns in \`options.across\`, ordered and filled with the enum's values
+  as a matrix's, the first row on top; each cell shows its value unless \`options.labels\` is false, and a
+  legend under it says what each shade means.
 - **calendar**: one measure grouped by day, \`data:day\`, as the days of the
   year coloured by value.
 - **gauge**: one measure against \`options.goal\`.
@@ -1536,7 +1596,13 @@ and \`options.names\` heads it in the person's words, \`{ "name": "Tarefa",
 never rename a key in the notes for a heading.
 
 Every value can be formatted: \`options.format\` as \`number\`, \`currency\` with
-\`currency\`, or \`percent\`, and \`decimals\`.
+\`currency\`, or \`percent\`, and \`decimals\`. On a chart whose measures are of
+different kinds, as an amount and a count, \`options.formats\` gives each
+measure its own, keyed as \`options.names\` is:
+\`{ "sum(valor)": { "format": "currency", "currency": "BRL" }, "count()": { "format": "number" } }\`.
+A measure it does not list takes the component's format. A combo's left axis
+takes the format of its bars and its right axis that of its lines, and each
+tooltip and label the format of its own measure.
 
 ## Showing it
 
@@ -1545,7 +1611,8 @@ a computer shows it, and \`get_preview\` answers the PNG. Fix what reads badly
 — a chart squeezed into a narrow column, a Kanban with one lane, a title that
 says nothing — and look again. Pass \`locale\`, \`pt_BR\` for a person who speaks Portuguese, so it is drawn as they
 read it. Then tell the person where it is —
-*Dashboards* in the menu of the notebook — and read it with
+*Dashboards* in the menu of the notebook, and any note that links to it with
+\`[[dashboard:Name]]\`, as the skill \`write-notes\` says — and read it with
 \`read_dashboard\` to say what it shows. A component whose table
 is gone, or whose filter no longer fits a changed schema, says so: fix the
 definition rather than leaving it.

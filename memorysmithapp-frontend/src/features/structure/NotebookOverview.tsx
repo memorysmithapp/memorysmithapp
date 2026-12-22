@@ -16,6 +16,7 @@ import {
   tablesAddress,
 } from '../../shared/api/note-address';
 import { queryKeys } from '../../shared/api/query-keys';
+import { pendingBeyondDashboards } from '../../shared/api/dashboard-link';
 import {
   getModel,
   getNotebookFiles,
@@ -48,6 +49,7 @@ import {
   UnlinkedIcon,
 } from '../../shared/components/icons';
 import { SkeletonBar } from '../../shared/components/Skeleton';
+import { ArchivedMark } from '../../shared/components/ArchivedMark';
 import { lastNoteOf } from '../../shared/store/last-note';
 import type { FolderNode, NoteSummary } from '../../shared/types/api';
 import { formatDay } from '../dashboard/NotebookCard';
@@ -171,7 +173,11 @@ export function NotebookOverview() {
   const templateCount = countTemplates(structure.folders);
   // What every agent reads first: written, or not yet (#427).
   const written = Boolean(structure.guidance?.trim());
-  const pending = health.data?.pendingLinks ?? [];
+  // A link to a dashboard the notebook keeps leads somewhere (§5.10, #721).
+  const pending = useMemo(
+    () => pendingBeyondDashboards(health.data?.pendingLinks ?? [], dashboards.data),
+    [health.data, dashboards.data],
+  );
   const orphans = health.data?.orphans ?? [];
 
   return (
@@ -349,7 +355,10 @@ export function NotebookOverview() {
                   keyOf={({ note }) => note.id}
                   render={({ note, folder }) => (
                     <Link to={noteAddress(notebookId, note.id)} className="overview-row">
-                      <span className="overview-row-name">{note.name ?? t('note.unnamed')}</span>
+                      <span className={`overview-row-name${note.archivedAt ? ' is-archived' : ''}`}>
+                        {note.archivedAt ? <ArchivedMark /> : null}
+                        {note.name ?? t('note.unnamed')}
+                      </span>
                       <span className="overview-row-meta">
                         {folder} · {formatDay(note.updatedAt, locale)} ·{' '}
                         <span className={byAgent(note.updatedBy) ? 'is-agent' : undefined}>

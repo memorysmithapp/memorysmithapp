@@ -23,9 +23,10 @@ import {
   readAggregate,
   readGrouping,
   type AggregateGroup,
+  type Grouping,
   type MeasureValue,
 } from '../table/RowAggregate.js';
-import { compileFilter, pageOf } from '../table/RowQuery.js';
+import { compileFilter, mayKeep, pageOf } from '../table/RowQuery.js';
 import { type Column, presentCell, sameColumnName } from '../table/TableSchema.js';
 import type { DashboardComponent, Definition, TableShape } from './DashboardDefinition.js';
 
@@ -58,12 +59,19 @@ export type ComponentData =
       readonly kind: 'groups';
       readonly measures: string[];
       readonly groups: AggregateGroup[];
+      /**
+       * Whether the groups come in an order the column's `enum` or the
+       * definition's `options.order` gives (#724), which a funnel then keeps
+       * instead of drawing the largest first.
+       */
+      readonly ordered: boolean;
     }
   | {
       readonly id: string;
       readonly status: 'ok';
       readonly kind: 'rows';
-      readonly columns: Array<{ name: string; type: Column['type'] }>;
+      /** Each column shown, with the values its `enum` allows, in their order, when it has one (#714). */
+      readonly columns: ShownColumn[];
       readonly rows: Array<{ rowId: string; values: Record<string, unknown> }>;
       readonly total: number;
     }
@@ -84,6 +92,73 @@ export type ComponentData =
 
 export interface TableWithRows extends TableShape {
   readonly rows: readonly Row[];
+}
+
+/** A column as a component that draws rows is told of it. */
+export interface ShownColumn {
+  readonly name: string;
+  readonly type: Column['type'];
+  readonly enum?: string[];
+}
+
+function shownColumn(column: Column): ShownColumn {
+  return {
+    name: column.name,
+    type: column.type,
+    ...(column.enum ? { enum: [...column.enum] } : {}),
+  };
+}
+
+/**
+ * The keys of a matrix's rows or columns, or of a chart's groups, in the
+ * order they are drawn (#716, #724):
+ * the values the definition lists first, in its order; then, for a column with
+ * an `enum` grouped by its values, the enum's order; then the rest as the
+ * grouping orders them — a period in time, a text alphabetically — with no
+ * value last.
+ */
+export function orderKeys(
+  keys: ReadonlyArray<string | null>,
+  grouping: Grouping,
+  listed: unknown,
+): Array<string | null> {
+  const order = [
+    ...(Array.isArray(listed)
+      ? listed.filter((each): each is string => typeof each === 'string')
+      : []),
+    ...(grouping.period === null && grouping.column.enum ? grouping.column.enum : []),
+  ];
+  const rank = (key: string | null): number => {
+    if (key === null) return Number.POSITIVE_INFINITY;
+    const at = order.indexOf(key);
+    return at === -1 ? order.length : at;
+  };
+  // A stable sort, so what neither the list nor the enum names keeps the grouping's order.
+  return [...keys].sort((a, b) => rank(a) - rank(b));
+}
+
+/**
+ * The groups of a chart in the order they are drawn (#724): the values
+ * `options.order` lists, then the column's `enum`, then the rest as the
+ * grouping orders them, with no value last; and whether an order of the
+ * column or of the definition gave it.
+ */
+export function orderGroups(
+  groups: readonly AggregateGroup[],
+  grouping: Grouping,
+  listed: unknown,
+): { groups: AggregateGroup[]; ordered: boolean } {
+  const byKey = new Map(groups.map((group) => [group.key, group]));
+  const keys = orderKeys([...byKey.keys()], grouping, listed);
+  return {
+    groups: keys.flatMap((key) => {
+      const group = byKey.get(key);
+      return group ? [group] : [];
+    }),
+    ordered:
+      (Array.isArray(listed) && listed.length > 0) ||
+      (grouping.period === null && grouping.column.enum !== null),
+  };
 }
 
 function rowValues(columns: readonly Column[], row: Row): Record<string, unknown> {
@@ -127,6 +202,20 @@ function crossedBy(
   return (row) => groupKeysOf(row, grouping.value).includes(cross.key);
 }
 
+/**
+ * The values of a column's \`enum\` a matrix draws as rows or as columns,
+ * a row or a column even with no row of the table in it (#725), as a Kanban
+ * draws every lane: all of them, but those the component's own \`where\`
+ * refuses on that column, so a matrix filtered to \`status:aberto\` is not
+ * filled with the rows it filtered away. A period has no enum.
+ */
+function enumKeys(grouping: Grouping, table: TableShape, where: string | null): string[] {
+  if (grouping.period !== null || !grouping.column.enum) return [];
+  return grouping.column.enum.filter((value) =>
+    mayKeep(table.columns, where, grouping.column, value),
+  );
+}
+
 /** A matrix (#369): a group of rows by a group of columns, with what each adds up to. */
 function matrixOf(
   component: DashboardComponent,
@@ -155,11 +244,18 @@ function matrixOf(
       else buckets.set(key, [row]);
     }
   }
+  for (const key of enumKeys(across.value, table, source.where)) {
+    if (!buckets.has(key)) buckets.set(key, []);
+  }
   if (buckets.size > MATRIX_COLUMNS) {
     return refused(`A matrix draws up to ${MATRIX_COLUMNS} columns: group them by a period`);
   }
-  const columns = [...buckets.keys()].sort((a, b) =>
-    a === null ? 1 : b === null ? -1 : a.localeCompare(b, undefined, { numeric: true }),
+  const columns = orderKeys(
+    [...buckets.keys()].sort((a, b) =>
+      a === null ? 1 : b === null ? -1 : a.localeCompare(b, undefined, { numeric: true }),
+    ),
+    across.value,
+    component.options['columnOrder'],
   );
   const totalsOf = aggregate(kept, byRow.value);
   if (!totalsOf.ok) return refused(totalsOf.error.message);
@@ -178,16 +274,31 @@ function matrixOf(
     }
   }
   const grand = aggregate(kept, whole.value);
+  // What a row or a column with no row of the table adds up to: no count, no sum.
+  const none = aggregate([], whole.value);
+  const empty = none.ok ? (none.value[0]?.values[0] ?? null) : null;
+  const byKey = new Map(totalsOf.value.map((group) => [group.key, group]));
+  const byRowGroup = byRow.value.group;
+  const rowKeys = byRowGroup
+    ? orderKeys(
+        [
+          ...byKey.keys(),
+          ...enumKeys(byRowGroup, table, source.where).filter((key) => !byKey.has(key)),
+        ],
+        byRowGroup,
+        component.options['rowOrder'],
+      )
+    : [...byKey.keys()];
   return {
     id: component.id,
     status: 'ok',
     kind: 'matrix',
     measure: source.measures[0] ?? '',
     columns,
-    rows: totalsOf.value.map((group) => ({
-      key: group.key,
-      cells: columns.map((column) => cells.get(group.key)?.get(column) ?? null),
-      total: group.values[0] ?? null,
+    rows: rowKeys.map((key) => ({
+      key,
+      cells: columns.map((column) => cells.get(key)?.get(column) ?? null),
+      total: byKey.has(key) ? (byKey.get(key)?.values[0] ?? null) : empty,
     })),
     totals,
     grand: grand.ok ? (grand.value[0]?.values[0] ?? null) : null,
@@ -255,12 +366,16 @@ export function componentData(
       const counted = aggregate(kept, asked.value);
       if (!counted.ok)
         return { id: component.id, status: 'refused', message: counted.error.message };
+      const drawn = asked.value.group
+        ? orderGroups(counted.value, asked.value.group, options['order'])
+        : { groups: counted.value, ordered: false };
       return {
         id: component.id,
         status: 'ok',
         kind: 'groups',
         measures: asked.value.measures.map((measure) => measure.label),
-        groups: counted.value,
+        groups: drawn.groups,
+        ordered: drawn.ordered,
       };
     }
 
@@ -286,7 +401,7 @@ export function componentData(
         id: component.id,
         status: 'ok',
         kind: 'rows',
-        columns: shown.map((column) => ({ name: column.name, type: column.type })),
+        columns: shown.map(shownColumn),
         rows: page.rows.map((row) => ({ rowId: row.rowId, values: rowValues(shown, row) })),
         total: page.total,
       };
@@ -297,7 +412,7 @@ export function componentData(
       id: component.id,
       status: 'ok',
       kind: 'rows',
-      columns: shown.map((column) => ({ name: column.name, type: column.type })),
+      columns: shown.map(shownColumn),
       rows: kept
         .slice(0, ITEMS_DRAWN)
         .map((row) => ({ rowId: row.rowId, values: rowValues(shown, row) })),

@@ -63,8 +63,22 @@ async function challengeFor(verifier: string): Promise<string> {
   return base64Url(new Uint8Array(digest));
 }
 
-/** Sends the browser to the hosted UI, remembering the PKCE verifier. */
-export async function beginSignIn(config: AuthConfig): Promise<void> {
+/**
+ * Sends the browser to the hosted UI, remembering the PKCE verifier.
+ *
+ * `chooseAccount` asks the provider the person picks to let them choose the
+ * account, `prompt=select_account`, which the pool forwards to Google and
+ * Microsoft (#705). It is sent when the person signed out or asked to sign in
+ * again, never on a first arrival: a provider that remembers an account
+ * otherwise signs the same one straight back in, and nothing on the way lets
+ * the person take another.
+ */
+export async function beginSignIn(
+  config: AuthConfig,
+  options: { readonly chooseAccount?: boolean } = {},
+): Promise<void> {
+  // A sign-in started while the page leaves for the logout would replace it.
+  if (leaving) return;
   const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
   sessionStorage.setItem(VERIFIER_KEY, verifier);
 
@@ -77,6 +91,7 @@ export async function beginSignIn(config: AuthConfig): Promise<void> {
   url.searchParams.set('code_challenge_method', 'S256');
   url.searchParams.set('lang', config.lang);
   if (config.identityProvider) url.searchParams.set('identity_provider', config.identityProvider);
+  if (options.chooseAccount) url.searchParams.set('prompt', 'select_account');
   window.location.assign(url.toString());
 }
 
@@ -91,10 +106,65 @@ export function readableFailure(raw: string): string {
   return wrapped?.[1] ? `${wrapped[1]}.` : raw;
 }
 
+/**
+ * Why a sign-in did not complete. The failures the product knows are named,
+ * so the page says them in the person's language (#730); any other keeps the
+ * provider's own text.
+ */
+export type SignInFailure =
+  | { readonly kind: 'declined' }
+  | { readonly kind: 'notStarted' }
+  | { readonly kind: 'codeRefused' }
+  | { readonly kind: 'unavailable' }
+  | { readonly kind: 'provider'; readonly message: string };
+
+/** A failure of the exchange of the code, carrying which one it was. */
+export class SignInFailed extends Error {
+  constructor(readonly failure: SignInFailure) {
+    super(failure.kind === 'provider' ? failure.message : failure.kind);
+    this.name = 'SignInFailed';
+  }
+}
+
+/**
+ * The errors of OAuth that say the provider could not finish the sign-in,
+ * rather than that anybody refused anything: a new attempt may well pass, and
+ * the page says so in the person's language (#733).
+ */
+const UNAVAILABLE = ['server_error', 'temporarily_unavailable'];
+
+/**
+ * The failure the provider sent back to the callback. A person who declines
+ * the provider's consent screen comes back as `access_denied`: bare from a
+ * provider that sends no description, and from Microsoft through Cognito as
+ * `<description>; error=access_denied` (#730). A provider that failed comes
+ * back the same two ways as `server_error` or `temporarily_unavailable`, which
+ * Cognito forwards as `Error response from Identity Provider; error=server_error`
+ * (#733).
+ */
+export function callbackFailure(
+  error: string | null,
+  description: string | null,
+): SignInFailure | null {
+  if (description !== null && description.trim() !== '') {
+    const text = description.trim();
+    const forwarded = /(?:^|[;\s])error=([a-z_]+)$/.exec(text)?.[1];
+    const named = forwarded ?? text;
+    if (named === 'access_denied') return { kind: 'declined' };
+    if (UNAVAILABLE.includes(named)) return { kind: 'unavailable' };
+    return { kind: 'provider', message: readableFailure(text) };
+  }
+  if (error === null || error.trim() === '') return null;
+  const named = error.trim();
+  if (named === 'access_denied') return { kind: 'declined' };
+  if (UNAVAILABLE.includes(named)) return { kind: 'unavailable' };
+  return { kind: 'provider', message: error };
+}
+
 /** Exchanges the code for tokens. Called once, on the callback route. */
 export async function completeSignIn(config: AuthConfig, code: string): Promise<Tokens> {
   const verifier = sessionStorage.getItem(VERIFIER_KEY);
-  if (!verifier) throw new Error('The sign-in flow was not started in this browser');
+  if (!verifier) throw new SignInFailed({ kind: 'notStarted' });
 
   const response = await fetch(`${config.domain}/oauth2/token`, {
     method: 'POST',
@@ -108,7 +178,7 @@ export async function completeSignIn(config: AuthConfig, code: string): Promise<
     }),
   });
   sessionStorage.removeItem(VERIFIER_KEY);
-  if (!response.ok) throw new Error('The identity provider refused the authorization code');
+  if (!response.ok) throw new SignInFailed({ kind: 'codeRefused' });
 
   return store(await response.json());
 }
@@ -254,7 +324,25 @@ export function claimsOf(token: string): TokenClaims | null {
   }
 }
 
+/**
+ * Whether this page is on its way to the logout of the pool.
+ *
+ * Between `signOut()` and the page going away, the screens are still alive:
+ * a poll or a query leaves, finds no token, and the session that "expired"
+ * sent the browser to the sign-in, replacing the navigation to `/logout`.
+ * The pool's session was never ended, so the sign-in that followed took the
+ * same account straight back, and signing out took two tries. Nothing may
+ * navigate once this is raised; it is never lowered, because the page is
+ * leaving.
+ */
+let leaving = false;
+
+export function signingOut(): boolean {
+  return leaving;
+}
+
 export function signOut(config: AuthConfig): void {
+  leaving = true;
   clearTokens();
   const url = new URL(`${config.domain}/logout`);
   url.searchParams.set('client_id', config.clientId);

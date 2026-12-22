@@ -13,6 +13,14 @@
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  WORK_KIND_SPECS,
+  WORK_NOTEBOOKLESS,
+  WORK_NOTE_WRITES,
+  WORK_SESSION_IDLE_MS,
+  WORK_SESSION_INTENT_LIMIT,
+} from '@memorysmithapp/contracts';
+import {
+  AgentIdentity,
   FolderId,
   Instant,
   NoteId,
@@ -29,11 +37,13 @@ import { DynamoFolderNumbers } from '../../src/adapters/outbound/dynamodb/Dynamo
 import { S3ContentPurger } from '../../src/adapters/outbound/s3/S3ContentPurger.js';
 import { DynamoNotebookRepository } from '../../src/adapters/outbound/dynamodb/DynamoNotebookRepository.js';
 import { DynamoNoteRepository } from '../../src/adapters/outbound/dynamodb/DynamoNoteRepository.js';
+import { DynamoWorkSessionRepository } from '../../src/adapters/outbound/dynamodb/DynamoWorkSessionRepository.js';
 import { S3ContentStore } from '../../src/adapters/outbound/s3/S3ContentStore.js';
 import { Notebook } from '../../src/domain/notebook/Notebook.js';
 import { Guidance } from '../../src/domain/content-slot/Guidance.js';
 import { Template } from '../../src/domain/content-slot/Template.js';
 import { Note } from '../../src/domain/note/Note.js';
+import { WorkSession, type WorkRules } from '../../src/domain/work/WorkSession.js';
 import { NotePlacement, type NoteOrder } from '../../src/domain/services/NotePlacement.js';
 import { RemovalPolicy, ShortText, NotebookName } from '../../src/domain/values.js';
 import {
@@ -1221,4 +1231,59 @@ describe('DynamoFolderNumbers: a folder issues each number once (RN-KNW-043)', (
     );
     expect(counter.Item).toBeUndefined();
   });
+});
+
+describe('DynamoWorkSessionRepository: what an agent does at once all lands (#712)', () => {
+  const RULES: WorkRules = {
+    kinds: WORK_KIND_SPECS,
+    noteWrites: WORK_NOTE_WRITES,
+    notebookless: WORK_NOTEBOOKLESS,
+    idleMs: WORK_SESSION_IDLE_MS,
+    intentLimit: WORK_SESSION_INTENT_LIMIT,
+  };
+
+  async function opened(context: SubscriptionContext) {
+    const work = new DynamoWorkSessionRepository(context, db, TABLE_NAME);
+    const notebookId = NotebookId.generate().value;
+    const session = unwrap(
+      WorkSession.begin({
+        rules: RULES,
+        userId: context.userId,
+        agent: unwrap(AgentIdentity.create('https://claude.ai/connector', 'Claude')),
+        intent: { kind: 'write-notes', description: 'The notes', notebooks: [notebookId] },
+      }),
+    );
+    unwrap(await work.save(session));
+    return { work, notebookId, sessionId: session.sessionId };
+  }
+
+  it('records twenty reads made at once, each once, and a whole write loaded before them is refused', async () => {
+    const context = contextFor();
+    const { work, notebookId, sessionId } = await opened(context);
+    const stale = (await work.find(sessionId)) as WorkSession;
+    const reads = Array.from({ length: 20 }, (_, at) => `template:${notebookId}/F${at}`);
+    await Promise.all(
+      [...reads, reads[0] as string].map(async (read) =>
+        work.addRead((await work.find(sessionId)) as WorkSession, read, Instant.now()),
+      ),
+    );
+    const after = (await work.find(sessionId)) as WorkSession;
+    expect([...after.reads].sort()).toEqual([...reads].sort());
+    // A whole write over the version it loaded would write the reads away.
+    const saved = await work.save(stale);
+    expect(saved.ok).toBe(false);
+  }, 60_000);
+
+  it('records the steps of writes made at once, each once per intent', async () => {
+    const context = contextFor();
+    const { work, sessionId } = await opened(context);
+    const session = (await work.find(sessionId)) as WorkSession;
+    const tools = ['create_note', 'update_note', 'move_note', 'create_note', 'reorder_note'];
+    await Promise.all(tools.map((tool) => work.addRan(session, [0], tool)));
+    await work.touch(session, Instant.now());
+    const after = (await work.find(sessionId)) as WorkSession;
+    expect([...(after.intents[0]?.ran ?? [])].sort()).toEqual(
+      ['create_note', 'move_note', 'reorder_note', 'update_note'].sort(),
+    );
+  }, 60_000);
 });

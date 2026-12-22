@@ -65,7 +65,11 @@ function notebookOf(each: ConformanceCase) {
     name: noteName(body),
     aliases: extractFrontmatterAliases(body),
   }));
-  return notebookNames(notes, [...(each.notebook?.attachments ?? [])]);
+  return notebookNames(
+    notes,
+    [...(each.notebook?.attachments ?? [])],
+    [...(each.notebook?.dashboards ?? [])],
+  );
 }
 
 /** The extractor output reduced to what a case states, and nothing else. */

@@ -14,6 +14,7 @@ import {
 import { AgentIdentity, Instant, UserId, ulid } from '@memorysmithapp/kernel';
 import {
   contextRead,
+  profileRead,
   skillRead,
   templateRead,
   WorkSession,
@@ -262,5 +263,143 @@ describe('closing a Work session (RN-KNW-102)', () => {
     expect(refusal(session.read(RULES, contextRead(NOTEBOOK), at(501))).details).toMatchObject({
       reason: 'closed',
     });
+  });
+});
+
+describe('a session as one notebook shows it (RN-KNW-103)', () => {
+  const OTHER = ulid();
+
+  function across(): WorkSession {
+    const session = begun('write-notes', [NOTEBOOK, OTHER]);
+    need(
+      session.addIntent(RULES, {
+        kind: 'write-notes',
+        description: 'Elsewhere',
+        notebooks: [OTHER],
+        profile: { notebook: OTHER, name: 'Sommelier' },
+      }),
+    );
+    for (const read of [
+      skillRead('write-notes'),
+      contextRead(NOTEBOOK),
+      contextRead(OTHER),
+      templateRead(OTHER, FOLDER),
+      profileRead(OTHER, 'Sommelier'),
+    ]) {
+      need(session.read(RULES, read));
+    }
+    session.finish(RULES, { result: 'done', summary: 'Wrote in both' });
+    return session;
+  }
+
+  it('keeps the intents, reads and profile of that notebook alone, and no summary of a wider session', () => {
+    const shown = across().narrowedTo(NOTEBOOK);
+    expect(shown.intents.map((intent) => [intent.description, intent.notebooks])).toEqual([
+      ['What the person asked', [NOTEBOOK]],
+    ]);
+    expect(shown.reads).toEqual([skillRead('write-notes'), contextRead(NOTEBOOK)]);
+    expect(shown.summary).toBeNull();
+    expect(shown.result).toBe('partial');
+
+    const there = across().narrowedTo(OTHER);
+    expect(there.intents.map((intent) => intent.profile)).toEqual([
+      null,
+      { notebook: OTHER, name: 'Sommelier' },
+    ]);
+    expect(there.summary).toBeNull();
+  });
+
+  it('keeps the summary when every intent worked in that notebook alone', () => {
+    const session = begun('write-notes');
+    session.finish(RULES, { result: 'given-up', summary: 'Nothing to write' });
+    expect(session.narrowedTo(NOTEBOOK).summary).toBe('Nothing to write');
+  });
+});
+
+describe('intents that work as different agent profiles (#710, RN-KNW-107)', () => {
+  /** A session of two intents writing notes in one notebook, as Enologo and as Sommelier, every read made. */
+  function cellar(): WorkSession {
+    const session = need(
+      WorkSession.begin({
+        rules: RULES,
+        userId: USER,
+        agent: AGENT,
+        intent: {
+          kind: 'write-notes',
+          description: 'The tasting notes',
+          notebooks: [NOTEBOOK],
+          profile: { notebook: NOTEBOOK, name: 'Enologo' },
+        },
+        now: T0,
+      }),
+    );
+    need(
+      session.addIntent(RULES, {
+        kind: 'write-notes',
+        description: 'The pairings',
+        notebooks: [NOTEBOOK],
+        profile: { notebook: NOTEBOOK, name: 'Sommelier' },
+      }),
+    );
+    for (const read of [
+      skillRead('write-notes'),
+      contextRead(NOTEBOOK),
+      profileRead(NOTEBOOK, 'Enologo'),
+      profileRead(NOTEBOOK, 'Sommelier'),
+    ]) {
+      need(session.read(RULES, read));
+    }
+    return session;
+  }
+  const write = { tool: 'create_note', notebook: NOTEBOOK };
+
+  it('lets a write through by the intent of the profile it names, whatever its case', () => {
+    const session = cellar();
+    expect(need(session.check(RULES, { ...write, profile: 'SOMMELIER' }))).toBe(1);
+    expect(need(session.check(RULES, { ...write, profile: 'Enologo' }))).toBe(0);
+  });
+
+  it('refuses a write that names no profile, listing those its intents work as', () => {
+    const unnamed = cellar().check(RULES, write);
+    expect(refusal(unnamed)).toMatchObject({
+      code: 'PRECONDITION_FAILED',
+      details: {
+        reason: 'profile-required',
+        tool: 'create_note',
+        profiles: ['Enologo', 'Sommelier'],
+      },
+    });
+    expect(unnamed.ok ? '' : unnamed.error.message).toContain('intent 2 as Sommelier');
+  });
+
+  it('refuses a write made as a profile no intent that releases it works as', () => {
+    const stranger = cellar().check(RULES, { ...write, profile: 'Blue' });
+    expect(refusal(stranger).details).toMatchObject({ reason: 'outside-plan', profile: 'Blue' });
+  });
+
+  it('credits the step to the intent the write was let through by, and closes done once each ran', () => {
+    const session = cellar();
+    session.done(RULES, { ...write, intent: 1 });
+    expect(session.intents.map((intent) => intent.ran)).toEqual([[], ['create_note']]);
+    expect(session.pending(RULES).map((each) => each.intent)).toEqual([0]);
+    session.done(RULES, { ...write, profile: 'Enologo' });
+    expect(session.intents.map((intent) => intent.ran)).toEqual([['create_note'], ['create_note']]);
+    session.finish(RULES, { result: 'done', summary: 'Both wrote' });
+    expect(session.result).toBe('done');
+  });
+
+  it('credits a note to every intent that releases it as the same profile, as keeping a file and writing notes', () => {
+    const session = begun('keep-files');
+    need(
+      session.addIntent(RULES, {
+        kind: 'write-notes',
+        description: 'The notes',
+        notebooks: [NOTEBOOK],
+      }),
+    );
+    for (const read of [skillRead('keep-files'), skillRead('write-notes'), contextRead(NOTEBOOK)]) {
+      need(session.read(RULES, read));
+    }
+    expect(session.credited(RULES, { ...write, intent: 0 })).toEqual({ by: 0, intents: [0, 1] });
   });
 });

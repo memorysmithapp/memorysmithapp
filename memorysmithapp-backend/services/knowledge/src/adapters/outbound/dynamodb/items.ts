@@ -146,6 +146,7 @@ export function parseNotebook(items: Item[], subscriptionId: SubscriptionId): No
 
   const folders: Folder[] = [];
   const noteCounts = new Map<string, number>();
+  const archivedCounts = new Map<string, number>();
   const limits = new Map<string, NotebookRoleLimit>();
   const templatedFolderIds = new Set<string>();
   let notebookNoteCount = 0;
@@ -164,6 +165,7 @@ export function parseNotebook(items: Item[], subscriptionId: SubscriptionId): No
       contentChangedAt = at?.ok ? at.value : null;
     } else if (sk.startsWith('FSTAT#')) {
       noteCounts.set(sk.slice('FSTAT#'.length), Number(item['noteCount'] ?? 0));
+      archivedCounts.set(sk.slice('FSTAT#'.length), Number(item['archivedCount'] ?? 0));
     } else if (sk.startsWith('FTPL#')) {
       // The Template items of the notebook. They are aggregates of their own
       // and are NOT loaded here: what the tree takes from them is which
@@ -184,6 +186,7 @@ export function parseNotebook(items: Item[], subscriptionId: SubscriptionId): No
     folders,
     limits,
     noteCounts,
+    archivedCounts,
     notebookNoteCount,
     templatedFolderIds,
     hasGuidance,
@@ -298,6 +301,9 @@ export function noteItem(
     item['contextRead'] = { ...note.context.read };
     item['contextStale'] = [...note.context.stale];
   }
+  // Absent when it is not archived, so a note written before #740 is a note
+  // nobody archived. Only the authorship is kept: its instant is since when.
+  if (note.archivedBy) item['archivedBy'] = serializeAuthorship(note.archivedBy);
   if (note.isDeleted) {
     item['deletedAt'] = note.deletedAt?.toISOString();
     item['deletedBy'] = serializeAuthorship(note.updatedBy);
@@ -345,6 +351,7 @@ export function parseNote(item: Item, subscriptionId: SubscriptionId): Note {
     updatedBy: parseAuthorship(item['updatedBy']),
     deletedAt: deletedAt ? unwrapOrThrow(Instant.fromISO(String(deletedAt))) : null,
     context: parseNoteContext(item),
+    archivedBy: item['archivedBy'] ? parseAuthorship(item['archivedBy']) : null,
     version: Number(item['version'] ?? 0),
   });
 }

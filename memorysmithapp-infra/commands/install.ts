@@ -74,7 +74,7 @@ import { graphPermissionLines, rolesOf } from './lib/graph-permissions.js';
 import { servedVersion, type ServingEnvironment } from './lib/release.js';
 import { git, readText, REPOSITORY_ROOT } from './lib/repository.js';
 import { readUpgrades, servedVersionOf } from './lib/served.js';
-import { coreOf, crossing, crossingLines } from './lib/upgrades.js';
+import { coreOf, crossing, crossingLines, leftOutLine } from './lib/upgrades.js';
 
 const { values } = parseArgs({
   options: {
@@ -335,8 +335,13 @@ if (environment.identityProvider && tenant) {
     upgrades: readUpgrades(),
     from: served,
     to: target,
-    installation: true,
+    declaration: {
+      project: false,
+      edition: environment.socialProviders ? 'open' : 'enterprise',
+      value: (name) => process.env[name]?.trim() ?? '',
+    },
   });
+  const leftOut = leftOutLine(crossed.leftOut);
   if (served === null) {
     say(`  nothing is delivered yet, so a delivery of ${target} crosses no version.`);
   } else if (crossed.floor) {
@@ -345,16 +350,22 @@ if (environment.identityProvider && tenant) {
     );
   } else if (crossed.before.length + crossed.after.length === 0) {
     say(`  it serves ${served}, and a delivery of ${target} needs no step.`);
+    if (leftOut) say(`  ${leftOut}`);
   } else {
     say(`  it serves ${served}, and a delivery of ${target} needs these steps:`);
     if (crossed.before.length > 0) {
-      say(`    before the deploy, then deliver with --acknowledge ${target}:`);
+      say(
+        crossed.before.some((step) => !step.met)
+          ? `    before the deploy, then deliver with --acknowledge ${target}:`
+          : '    before the deploy, each already met or optional, so no acknowledgement is asked:',
+      );
       crossingLines(crossed.before, environment.name).forEach((line) => say(`  ${line}`));
     }
     if (crossed.after.length > 0) {
       say('    after the deploy:');
       crossingLines(crossed.after, environment.name).forEach((line) => say(`  ${line}`));
     }
+    if (leftOut) say(`  ${leftOut}`);
   }
 }
 

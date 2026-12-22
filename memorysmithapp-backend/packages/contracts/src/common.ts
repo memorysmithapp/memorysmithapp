@@ -38,14 +38,42 @@ export const subscriptionStatusSchema = z.enum([
 
 /**
  * The commercial shape of a subscription: what it is, and how much it may
- * store (RN-SUB-019). One type exists for now, and the
- * list is an enum rather than free text so a new one is a deliberate change on
- * both ends of the contract.
+ * store (RN-SUB-019). The list is an enum rather than free text so a new one
+ * is a deliberate change on both ends of the contract. `free` is the one
+ * subscription of the open edition that every person without one of their own
+ * reads (#705): nobody asks for it and nobody is moved into it by a plan.
+ * `enterprise` is the one subscription of an organization's installation, and
+ * the type of every member's storage linked to it (#707): nobody asks for it
+ * either, and no plan moves a subscription into or out of it.
  */
-export const subscriptionTypeSchema = z.enum(['individual']);
+export const subscriptionTypeSchema = z.enum(['individual', 'free', 'enterprise']);
+
+/**
+ * The free subscription of an open installation (#705): one per installation,
+ * at a fixed identifier, so that no table, variable or lookup has to say where
+ * it is. It is a ULID like every other, and perpetual like every other (INV-11).
+ */
+export const FREE_SUBSCRIPTION_ID = '0000000000000000000000FREE';
+
+/**
+ * Who holds the free subscription: the platform, and no person. No account of
+ * the pool is ever named so, and every write the platform makes in it carries
+ * this identifier as its author (INV-07).
+ */
+export const PLATFORM_USER_ID = 'platform';
+
+/**
+ * The enterprise subscription of an organization's installation (#707): one
+ * per installation, at a fixed identifier, held by the platform. Each member
+ * writes in a storage of their own, a subscription linked to it.
+ */
+export const ENTERPRISE_SUBSCRIPTION_ID = '00000000000000000000000ENT';
+
+/** The code of a request refused by the daily limit of the free subscription (#705). */
+export const FREE_DAILY_LIMIT = 'FREE_DAILY_LIMIT';
 
 /** Declared, not enforced yet: no write is refused for exceeding it. */
-export const storageQuotaSchema = z.enum(['500MB', '1GB', '2GB']);
+export const storageQuotaSchema = z.enum(['50MB', '500MB', '1GB', '2GB']);
 
 /** The pointer that links DynamoDB to S3 (INV-04). */
 export const contentRefSchema = z.object({

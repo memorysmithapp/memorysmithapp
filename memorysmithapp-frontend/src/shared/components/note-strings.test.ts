@@ -55,3 +55,23 @@ describe('the words of a printed table', () => {
     ).toBe('Ver Anexo 1 — Tabela “gastos”');
   });
 });
+
+describe('a row of a table block shown whole (§7.15)', () => {
+  it('names each column by the label the block gives it, its value as the block draws it', async () => {
+    const { tableRowFields } = await import('./NoteContent');
+    expect(
+      tableRowFields({
+        table: 'vinhos',
+        columns: [
+          { name: 'nome', kind: 'text', label: 'Vinho', format: null },
+          { name: 'safra', kind: 'number', label: 'safra', format: 'plain' },
+        ],
+        row: { nome: 'Merlot', safra: '2023' },
+        values: ['Merlot', '2023'],
+      }),
+    ).toEqual([
+      { name: 'Vinho', value: 'Merlot' },
+      { name: 'safra', value: '2023' },
+    ]);
+  });
+});

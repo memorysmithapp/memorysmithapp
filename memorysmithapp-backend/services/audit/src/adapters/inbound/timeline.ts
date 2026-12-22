@@ -34,7 +34,7 @@ export interface TimelineSource {
 }
 
 /** What of a payload a line says: names and identifiers, never an address or a content. */
-const SAID = [
+export const SAID = [
   'name',
   'slug',
   'path',
@@ -54,6 +54,8 @@ const SAID = [
   'role',
   'version',
   'rows',
+  // Why the operator of the installation withdrew a model, which its owner reads (RN-PRT-100).
+  'reason',
 ] as const;
 
 /** An entry of the trail as a line of the timeline. */

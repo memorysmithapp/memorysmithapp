@@ -9,8 +9,12 @@
  *
  * Two kinds of entry (RN-PRT-092):
  *
- *  - **The document**, `notebook.json`, built in memory and deflated: it is
- *    text, and since `1.6` it carries no bytes of any file.
+ *  - **The document**, `notebook.json`, deflated: it is text, and since `1.6`
+ *    it carries no bytes of any file. Since #728 it is written as a stream of
+ *    its pieces and deflated as they arrive, so no string of the whole
+ *    document exists: its CRC-32 and its sizes are known only at its end, and
+ *    follow its data in a descriptor (bit 3), as a file's do. A document under
+ *    4 GiB, which is every document, is a classic entry, with no ZIP64 field.
  *  - **Each kept file**, an entry of its own, STORED (a photo, a PDF, a video
  *    are compressed already) and streamed: its bytes go from the store into
  *    the archive as they arrive, never held whole. Its CRC-32 is known only
@@ -26,7 +30,15 @@
  * archive under 4 GiB.
  */
 
-import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib';
+import { constants } from 'node:buffer';
+import { Readable, type Transform } from 'node:stream';
+import {
+  createDeflateRaw,
+  createInflateRaw,
+  crc32,
+  deflateRawSync,
+  inflateRawSync,
+} from 'node:zlib';
 
 const LOCAL = 0x04034b50;
 const CENTRAL = 0x02014b50;
@@ -61,7 +73,70 @@ export interface ZipStreamEntry {
   readonly open: () => Promise<AsyncIterable<Uint8Array>>;
 }
 
-export type ZipEntry = ZipTextEntry | ZipStreamEntry;
+/**
+ * An entry written from a stream of text, deflated as it arrives: the
+ * document, a piece at a time (#728). `text` is called once, when the entry
+ * is written.
+ */
+export interface ZipTextStreamEntry {
+  readonly path: string;
+  readonly text: () => AsyncIterable<string>;
+}
+
+export type ZipEntry = ZipTextEntry | ZipTextStreamEntry | ZipStreamEntry;
+
+/**
+ * How much text is gathered before it is handed to the deflate: the pieces of
+ * a document are small, a note at a time, and one call of the deflate for each
+ * would cost more than the bytes it compresses.
+ */
+const TEXT_BATCH_BYTES = 64 * 1024;
+
+/**
+ * The bytes of a stream of text, in batches, each counted into `seen` before
+ * it goes: the CRC-32 and the size of what was written, which the descriptor
+ * of the entry says once it ends.
+ */
+async function* utf8Of(
+  text: AsyncIterable<string>,
+  seen: { crc: number; size: number },
+): AsyncGenerator<Buffer> {
+  let batch: string[] = [];
+  let batchLength = 0;
+  const flush = (): Buffer => {
+    const bytes = Buffer.from(batch.join(''), 'utf8');
+    batch = [];
+    batchLength = 0;
+    seen.crc = crc32(bytes, seen.crc);
+    seen.size += bytes.length;
+    return bytes;
+  };
+  for await (const piece of text) {
+    batch.push(piece);
+    batchLength += piece.length;
+    if (batchLength >= TEXT_BATCH_BYTES) yield flush();
+  }
+  if (batchLength > 0) yield flush();
+}
+
+/**
+ * The chunks of `input` passed through a zlib transform, read as they come.
+ * An error on either side ends both, and so does a reader that stops early.
+ */
+async function* through(
+  input: AsyncIterable<Uint8Array>,
+  transform: Transform,
+): AsyncGenerator<Buffer> {
+  const source = Readable.from(input, { objectMode: false });
+  source.on('error', (error) => transform.destroy(error));
+  source.pipe(transform);
+  try {
+    for await (const chunk of transform as AsyncIterable<Buffer>) yield chunk;
+  } finally {
+    source.destroy();
+    transform.destroy();
+  }
+}
 
 interface Written {
   readonly name: Buffer;
@@ -163,6 +238,49 @@ export async function* zipStream(entries: readonly ZipEntry[], now: Date): Async
 
   for (const entry of entries) {
     const name = Buffer.from(entry.path, 'utf8');
+    if ('text' in entry) {
+      const record: Written = {
+        name,
+        method: DEFLATED,
+        flags: UTF8_NAMES | SIZES_AFTER,
+        zip64: false,
+        offset,
+        crc: 0,
+        compressed: 0,
+        uncompressed: 0,
+      };
+      const header = localHeader(record, stamp, 0);
+      yield header;
+      offset += header.length;
+
+      const seen = { crc: 0, size: 0 };
+      let compressed = 0;
+      for await (const chunk of through(utf8Of(entry.text(), seen), createDeflateRaw())) {
+        compressed += chunk.length;
+        yield chunk;
+      }
+      record.crc = seen.crc;
+      record.compressed = compressed;
+      record.uncompressed = seen.size;
+
+      // The sizes in 32 bits where they fit, which is every document; in 64
+      // past them, which the central directory then says in its ZIP64 field.
+      const wide = compressed >= MAX32 || seen.size >= MAX32;
+      const descriptor = Buffer.alloc(wide ? 24 : 16);
+      descriptor.writeUInt32LE(DESCRIPTOR, 0);
+      descriptor.writeUInt32LE(seen.crc, 4);
+      if (wide) {
+        writeUInt64(descriptor, compressed, 8);
+        writeUInt64(descriptor, seen.size, 16);
+      } else {
+        descriptor.writeUInt32LE(compressed, 8);
+        descriptor.writeUInt32LE(seen.size, 12);
+      }
+      yield descriptor;
+      offset += compressed + descriptor.length;
+      written.push(record);
+      continue;
+    }
     if ('content' in entry) {
       const data = Buffer.from(entry.content, 'utf8');
       const compressed = deflateRawSync(data);
@@ -236,7 +354,9 @@ export async function* zipStream(entries: readonly ZipEntry[], now: Date): Async
   const centralSize = offset - centralStart;
 
   const zip64 =
-    written.some((record) => record.zip64) ||
+    written.some(
+      (record) => record.zip64 || record.compressed >= MAX32 || record.uncompressed >= MAX32,
+    ) ||
     written.length >= MAX16 ||
     centralStart >= MAX32 ||
     centralSize >= MAX32;
@@ -379,70 +499,172 @@ function end64Of(record: Buffer): Directory {
   };
 }
 
-function entriesOf(central: Buffer, count: number): ZipDirectoryEntry[] {
-  const entries: ZipDirectoryEntry[] = [];
-  let at = 0;
-  for (let index = 0; index < count; index++) {
-    if (at + 46 > central.length || central.readUInt32LE(at) !== CENTRAL) {
-      throw new Error('corrupt central directory');
-    }
-    const nameLength = central.readUInt16LE(at + 28);
-    const extraLength = central.readUInt16LE(at + 30);
-    const commentLength = central.readUInt16LE(at + 32);
-    let compressedSize = central.readUInt32LE(at + 20);
-    let uncompressedSize = central.readUInt32LE(at + 24);
-    let localOffset = central.readUInt32LE(at + 42);
-    const name = central.subarray(at + 46, at + 46 + nameLength).toString('utf8');
+/** One record of the central directory, whole, as an entry. */
+function entryOf(record: Buffer): ZipDirectoryEntry {
+  const nameLength = record.readUInt16LE(28);
+  const extraLength = record.readUInt16LE(30);
+  let compressedSize = record.readUInt32LE(20);
+  let uncompressedSize = record.readUInt32LE(24);
+  let localOffset = record.readUInt32LE(42);
+  const name = record.subarray(46, 46 + nameLength).toString('utf8');
 
-    // The ZIP64 field holds, in this order, each of the three whose own field
-    // says it could not.
-    let extraAt = at + 46 + nameLength;
-    const extraEnd = extraAt + extraLength;
-    while (extraAt + 4 <= extraEnd) {
-      const id = central.readUInt16LE(extraAt);
-      const length = central.readUInt16LE(extraAt + 2);
-      if (id === ZIP64_EXTRA) {
-        let field = extraAt + 4;
-        if (uncompressedSize === MAX32) {
-          uncompressedSize = readUInt64(central, field);
-          field += 8;
-        }
-        if (compressedSize === MAX32) {
-          compressedSize = readUInt64(central, field);
-          field += 8;
-        }
-        if (localOffset === MAX32) localOffset = readUInt64(central, field);
+  // The ZIP64 field holds, in this order, each of the three whose own field
+  // says it could not.
+  let extraAt = 46 + nameLength;
+  const extraEnd = extraAt + extraLength;
+  while (extraAt + 4 <= extraEnd) {
+    const id = record.readUInt16LE(extraAt);
+    const length = record.readUInt16LE(extraAt + 2);
+    if (id === ZIP64_EXTRA) {
+      let field = extraAt + 4;
+      if (uncompressedSize === MAX32) {
+        uncompressedSize = readUInt64(record, field);
+        field += 8;
       }
-      extraAt += 4 + length;
+      if (compressedSize === MAX32) {
+        compressedSize = readUInt64(record, field);
+        field += 8;
+      }
+      if (localOffset === MAX32) localOffset = readUInt64(record, field);
     }
-
-    entries.push({
-      name,
-      method: central.readUInt16LE(at + 10),
-      crc: central.readUInt32LE(at + 16),
-      compressedSize,
-      uncompressedSize,
-      localOffset,
-    });
-    at += 46 + nameLength + extraLength + commentLength;
+    extraAt += 4 + length;
   }
-  return entries;
+
+  return {
+    name,
+    method: record.readUInt16LE(10),
+    crc: record.readUInt32LE(16),
+    compressedSize,
+    uncompressedSize,
+    localOffset,
+  };
 }
 
-/**
- * The entries of an archive, out of its central directory, which is the
- * authoritative index of a zip: a local header may declare a size of zero and
- * defer it to a descriptor. It reads the tail, the ZIP64 end record when
- * there is one, and the directory, and nothing else.
- */
-export async function readDirectory(source: RangeSource): Promise<ZipDirectoryEntry[]> {
+/** Where the central directory is, as the end records say, checked against the archive. */
+async function directoryOf(source: RangeSource): Promise<Directory> {
   if (source.size < 22) throw new Error('not a zip archive');
   const tailStart = Math.max(0, source.size - TAIL);
   const found = endOf(await source.read(tailStart, source.size - tailStart));
   const directory =
     found.end64At === null ? found.directory : end64Of(await source.read(found.end64At, 56));
   if (directory.start + directory.size > source.size) throw new Error('corrupt central directory');
-  return entriesOf(await source.read(directory.start, directory.size), directory.count);
+  return directory;
+}
+
+/**
+ * How much of the central directory is read at once. A record is at most
+ * 46 bytes and three fields of 64 KiB, so what is held is this and one
+ * record, whatever the size of the directory.
+ */
+export const DIRECTORY_CHUNK_BYTES = 1024 * 1024;
+
+/**
+ * The entries of an archive, out of its central directory, one at a time as
+ * it is read in chunks of `DIRECTORY_CHUNK_BYTES`: what is held never grows
+ * with the directory, however many entries it lists. The central directory
+ * is the authoritative index of a zip: a local header may declare a size of
+ * zero and defer it to a descriptor. It reads the tail, the ZIP64 end record
+ * when there is one, and the directory, and nothing else; stopping early
+ * reads no more of it.
+ */
+export async function* directoryEntries(
+  source: RangeSource,
+  chunk: number = DIRECTORY_CHUNK_BYTES,
+  /** Where the directory is, and its first chunk, when they were read already. */
+  read?: { readonly directory: Directory; readonly head: Buffer },
+): AsyncGenerator<ZipDirectoryEntry> {
+  const directory = read?.directory ?? (await directoryOf(source));
+  const end = directory.start + directory.size;
+  let offset = directory.start + (read?.head.length ?? 0);
+  let held = read?.head ?? Buffer.alloc(0);
+  const fill = async (bytes: number): Promise<void> => {
+    while (held.length < bytes) {
+      if (offset >= end) throw new Error('corrupt central directory');
+      const length = Math.min(chunk, end - offset);
+      held = Buffer.concat([held, await source.read(offset, length)]);
+      offset += length;
+    }
+  };
+  for (let index = 0; index < directory.count; index++) {
+    await fill(46);
+    if (held.readUInt32LE(0) !== CENTRAL) throw new Error('corrupt central directory');
+    const length = 46 + held.readUInt16LE(28) + held.readUInt16LE(30) + held.readUInt16LE(32);
+    await fill(length);
+    yield entryOf(held.subarray(0, length));
+    held = held.subarray(length);
+  }
+}
+
+/**
+ * Every entry of an archive at once, for what reads an archive it wrote or
+ * was handed whole: an import reads them one at a time, through
+ * `DirectoryLookup`.
+ */
+export async function readDirectory(source: RangeSource): Promise<ZipDirectoryEntry[]> {
+  const entries: ZipDirectoryEntry[] = [];
+  for await (const entry of directoryEntries(source)) entries.push(entry);
+  return entries;
+}
+
+/**
+ * The entries of an archive an import reads, looked up by name in its
+ * central directory as each is asked for, the directory read a chunk at a
+ * time and stopped at the entry: only the entries asked for are kept, never
+ * the whole directory.
+ */
+export class DirectoryLookup {
+  private readonly known = new Map<string, ZipDirectoryEntry>();
+
+  private constructor(
+    private readonly source: RangeSource,
+    /** Where the directory is, and its first chunk, kept: most directories are no more. */
+    private readonly read: { readonly directory: Directory; readonly head: Buffer },
+  ) {}
+
+  /** The directory of `source`, refused if its end records are not those of a zip. */
+  static async of(source: RangeSource): Promise<DirectoryLookup> {
+    const directory = await directoryOf(source);
+    const head = await source.read(
+      directory.start,
+      Math.min(DIRECTORY_CHUNK_BYTES, directory.size),
+    );
+    return new DirectoryLookup(source, { directory, head });
+  }
+
+  private entries(): AsyncGenerator<ZipDirectoryEntry> {
+    return directoryEntries(this.source, DIRECTORY_CHUNK_BYTES, this.read);
+  }
+
+  /** The names of the entries, in the order of the directory, read as they are asked for. */
+  async *names(): AsyncGenerator<string> {
+    for await (const entry of this.entries()) yield entry.name;
+  }
+
+  /** The entry of that name, or nothing; the first of the directory when it lists two. */
+  async entry(name: string): Promise<ZipDirectoryEntry | null> {
+    const known = this.known.get(name);
+    if (known) return known;
+    for await (const entry of this.entries()) {
+      if (entry.name !== name) continue;
+      this.known.set(name, entry);
+      return entry;
+    }
+    return null;
+  }
+
+  /** Which of `names` the directory lists, by one reading of it; each found is then known. */
+  async holds(names: ReadonlySet<string>): Promise<ReadonlySet<string>> {
+    const found = new Set<string>();
+    for (const name of names) if (this.known.has(name)) found.add(name);
+    if (found.size === names.size) return found;
+    for await (const entry of this.entries()) {
+      if (!names.has(entry.name) || found.has(entry.name)) continue;
+      this.known.set(entry.name, entry);
+      found.add(entry.name);
+      if (found.size === names.size) break;
+    }
+    return found;
+  }
 }
 
 function localDataStart(header: Buffer, entry: ZipDirectoryEntry, size: number): number {
@@ -459,16 +681,109 @@ export async function dataStartOf(source: RangeSource, entry: ZipDirectoryEntry)
   return localDataStart(await source.read(entry.localOffset, 30), entry, source.size);
 }
 
-function decoded(data: Buffer, method: number): string {
-  if (method === STORED) return data.toString('utf8');
-  if (method === DEFLATED) return inflateRawSync(data).toString('utf8');
-  throw new Error(`unsupported compression method ${method}`);
+/**
+ * The most an entry read whole as text, the document, may hold, as it lies in
+ * the archive and once inflated: the longest string Node holds. An export
+ * builds its document as one such string, so no document it wrote is longer,
+ * and an entry that declares more is refused before a byte of it is read.
+ */
+export const MAX_TEXT_ENTRY_BYTES = constants.MAX_STRING_LENGTH;
+
+/**
+ * The bytes of a deflated entry, inflated up to the size its central directory
+ * declares and never past it: the directory is the authoritative index of the
+ * archive, and an entry that inflates to more than it says is not read on to
+ * find out how much more.
+ */
+export function inflateEntry(data: Buffer, declared: number): Buffer {
+  let inflated: Buffer;
+  try {
+    inflated = inflateRawSync(data, { maxOutputLength: Math.max(1, declared) });
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'ERR_BUFFER_TOO_LARGE') {
+      throw new Error('an entry inflates past the size it declares', { cause: error });
+    }
+    throw error;
+  }
+  if (inflated.length > declared) throw new Error('an entry inflates past the size it declares');
+  return inflated;
+}
+
+/** Whether an entry may be read whole as text, asked before any of it is read. */
+function readableAsText(entry: ZipDirectoryEntry): void {
+  if (
+    entry.compressedSize > MAX_TEXT_ENTRY_BYTES ||
+    entry.uncompressedSize > MAX_TEXT_ENTRY_BYTES
+  ) {
+    throw new Error('an entry larger than a text is read whole');
+  }
+}
+
+function decoded(data: Buffer, entry: ZipDirectoryEntry): string {
+  if (entry.method === STORED) return data.toString('utf8');
+  if (entry.method === DEFLATED) return inflateEntry(data, entry.uncompressedSize).toString('utf8');
+  throw new Error(`unsupported compression method ${entry.method}`);
+}
+
+/**
+ * The bytes of one entry as a stream (#728): its data, as `compressed` gives
+ * it from where it starts, inflated as it arrives when it is deflated, and
+ * never past the size its central directory declares. It is how the document
+ * is read since it stopped being read whole.
+ */
+export async function* entryBytes(
+  compressed: AsyncIterable<Uint8Array>,
+  entry: ZipDirectoryEntry,
+): AsyncGenerator<Uint8Array> {
+  if (entry.method !== STORED && entry.method !== DEFLATED) {
+    throw new Error(`unsupported compression method ${entry.method}`);
+  }
+  const chunks = entry.method === STORED ? compressed : through(compressed, createInflateRaw());
+  let total = 0;
+  for await (const chunk of chunks) {
+    total += chunk.byteLength;
+    if (total > entry.uncompressedSize) {
+      throw new Error('an entry inflates past the size it declares');
+    }
+    yield chunk;
+  }
+}
+
+/** The data of an entry, read off a source a slice at a time. */
+export async function* rangeChunks(
+  source: RangeSource,
+  start: number,
+  length: number,
+  slice: number = 1024 * 1024,
+): AsyncGenerator<Uint8Array> {
+  for (let at = 0; at < length; at += slice) {
+    yield await source.read(start + at, Math.min(slice, length - at));
+  }
 }
 
 /** One entry whole, as text: the document, which is the one entry read so. */
 export async function readText(source: RangeSource, entry: ZipDirectoryEntry): Promise<string> {
+  readableAsText(entry);
   const start = await dataStartOf(source, entry);
-  return decoded(await source.read(start, entry.compressedSize), entry.method);
+  return decoded(await source.read(start, entry.compressedSize), entry);
+}
+
+/** The records of a central directory held whole, one entry at a time. */
+function* entriesOf(central: Buffer, count: number): Generator<ZipDirectoryEntry> {
+  let at = 0;
+  for (let index = 0; index < count; index++) {
+    if (at + 46 > central.length || central.readUInt32LE(at) !== CENTRAL) {
+      throw new Error('corrupt central directory');
+    }
+    const length =
+      46 +
+      central.readUInt16LE(at + 28) +
+      central.readUInt16LE(at + 30) +
+      central.readUInt16LE(at + 32);
+    if (at + length > central.length) throw new Error('corrupt central directory');
+    yield entryOf(central.subarray(at, at + length));
+    at += length;
+  }
 }
 
 /**
@@ -491,15 +806,13 @@ export function readZip(archive: Buffer): Record<string, string> {
     archive.subarray(directory.start, directory.start + directory.size),
     directory.count,
   )) {
+    readableAsText(entry);
     const start = localDataStart(
       archive.subarray(entry.localOffset, entry.localOffset + 30),
       entry,
       archive.length,
     );
-    entries[entry.name] = decoded(
-      archive.subarray(start, start + entry.compressedSize),
-      entry.method,
-    );
+    entries[entry.name] = decoded(archive.subarray(start, start + entry.compressedSize), entry);
   }
   return entries;
 }

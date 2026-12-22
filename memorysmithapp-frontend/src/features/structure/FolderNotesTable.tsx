@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { intlLocale } from '../../i18n/intl-locale';
 import { ListPager } from '../../shared/components/ListPager';
 import { useLiveInterval } from '../../shared/api/live';
+import { ArchivedMark } from '../../shared/components/ArchivedMark';
 import { noteAddress } from '../../shared/api/note-address';
 import { queryKeys } from '../../shared/api/query-keys';
 import { getFacetsById, getNoteFacets } from '../../shared/api/source';
@@ -164,7 +165,11 @@ export function FolderNotesTable({
             {shown.map((note) => (
               <tr key={note.id}>
                 <td className="folder-notes-name">
-                  <Link to={noteAddress(notebookId, note.id)} className="note-row">
+                  <Link
+                    to={noteAddress(notebookId, note.id)}
+                    className={`note-row${note.archivedAt ? ' is-archived' : ''}`}
+                  >
+                    {note.archivedAt ? <ArchivedMark /> : null}
                     {note.name ?? t('note.unnamed')}
                     {staleChip(note)}
                   </Link>

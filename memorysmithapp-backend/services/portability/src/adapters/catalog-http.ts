@@ -11,13 +11,20 @@
  */
 
 import { Hono, type Context } from 'hono';
-import { readTagFilter, tagsMatchAll } from '@memorysmithapp/contracts';
-import { DomainError, httpStatusFor } from '@memorysmithapp/kernel';
+import {
+  operatorWithdrawalRequestSchema,
+  readTagFilter,
+  tagsMatchAll,
+  WITHDRAWAL_REASON_MAX,
+} from '@memorysmithapp/contracts';
+import { Authorship, DomainError, httpStatusFor, type UserId } from '@memorysmithapp/kernel';
 import type {
+  CatalogOperator,
   ReadCatalogContents,
   ReadCatalogHistory,
   ReadCatalogModel,
   SearchCatalog,
+  WithdrawByOperator,
 } from '../application/Catalog.js';
 import { documentToDto } from './http.js';
 
@@ -115,6 +122,50 @@ export function createPublicCatalogRoutes(useCases: PublicCatalogUseCases): Hono
   app.get('/:p/history', async (c) => {
     const read = await useCases.readHistory().execute(c.req.param('p'));
     return read.ok ? cached(c, read.value) : fail(c, read.error);
+  });
+
+  return app;
+}
+
+/** Who calls a route of the platform: a person, and whether they are its administrator. */
+export interface PlatformCaller extends CatalogOperator {
+  readonly userId: UserId;
+}
+
+export interface PlatformCatalogUseCases {
+  readonly withdraw: (operator: CatalogOperator) => WithdrawByOperator;
+}
+
+/**
+ * The route of the platform over the community catalog (RN-PRT-100): its
+ * administrator withdraws a published model by the public identifier the
+ * catalog shows, saying why. Its session carries no subscription (INV-12): the
+ * entry names the one the withdrawal writes in, and no note is read. Anybody
+ * else meets a 404, as on every route of the platform.
+ */
+export function createPlatformCatalogRoutes(
+  useCases: PlatformCatalogUseCases,
+): Hono<{ Variables: { platformCaller: PlatformCaller } }> {
+  const app = new Hono<{ Variables: { platformCaller: PlatformCaller } }>();
+
+  app.post('/:p/withdraw', async (c) => {
+    const caller = c.get('platformCaller');
+    if (!caller.isPlatformAdmin) return fail(c, DomainError.forbidden('Not found'));
+    const body = operatorWithdrawalRequestSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) {
+      return fail(
+        c,
+        DomainError.validation(
+          `A withdrawal says why, in 1 to ${WITHDRAWAL_REASON_MAX} characters: the owner reads it`,
+        ),
+      );
+    }
+    const withdrawn = await useCases.withdraw(caller).execute({
+      publicId: c.req.param('p'),
+      reason: body.data.reason,
+      by: Authorship.byHuman(caller.userId),
+    });
+    return withdrawn.ok ? c.body(null, 204) : fail(c, withdrawn.error);
   });
 
   return app;

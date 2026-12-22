@@ -37,6 +37,27 @@ export function declaredEnvironment(name: string): DeclaredEnvironment | undefin
 }
 
 /**
+ * The environment each declared account holds, by account id (#704): every
+ * environment of `cdk.json`, or for an installation of somebody else the one
+ * named, whose account its variables declare. The report of costs names a
+ * member account of the organization by it.
+ */
+export function declaredAccounts(name: string): Map<string, string> {
+  const named = declaredEnvironment(name);
+  if (process.env['INSTALLATION']?.trim()) {
+    return new Map(named?.account ? [[named.account, name]] : []);
+  }
+  const parsed = JSON.parse(readText('memorysmithapp-infra/cdk.json')) as {
+    context: { environments: Record<string, DeclaredEnvironment | undefined> };
+  };
+  return new Map(
+    Object.entries(parsed.context.environments).flatMap(([environment, declared]) =>
+      declared?.account ? [[declared.account, environment] as [string, string]] : [],
+    ),
+  );
+}
+
+/**
  * The id of a stack of an environment, the name its outputs are read under. It
  * is the convention of `memorysmithapp-infra/config/environments.ts`, and a
  * test of each side pins it to the same ids.
@@ -59,4 +80,17 @@ export function stackIdOf(environment: string, name: string): string {
 export function physicalNameOf(environment: string, base: string): string {
   const installation = process.env['INSTALLATION']?.trim();
   return installation ? `${base}-${installation}-${environment}` : `${base}-${environment}`;
+}
+
+/**
+ * The edition an environment runs (#705, #707): what its sign-in admits and
+ * how a person is invited. The project's own environments are the open
+ * edition; an installation of somebody else is enterprise unless its
+ * `memorysmithapp-infra/.env.<name>` declares `EDITION=open`, as the delivery
+ * reads it.
+ */
+export function editionOf(name: string): 'open' | 'enterprise' {
+  declaredEnvironment(name);
+  if (!process.env['INSTALLATION']?.trim()) return 'open';
+  return process.env['EDITION']?.trim() === 'open' ? 'open' : 'enterprise';
 }

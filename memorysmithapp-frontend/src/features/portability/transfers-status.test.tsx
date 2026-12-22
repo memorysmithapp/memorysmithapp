@@ -82,6 +82,15 @@ describe('the transfers on the bell (#450)', () => {
     expect(html).not.toContain('Abrir o caderno');
   });
 
+  it('says a transfer whose worker stopped failed, and why, never running forever (#728)', () => {
+    const html = draw(
+      transfer({ kind: 'export', status: 'failed', failure: 'INTERRUPTED', notebookId: null }),
+    );
+    expect(html).toContain('A exportação de <strong>Obras</strong> falhou.');
+    expect(html).toContain('A transferência parou antes de terminar, e nada dela foi guardado.');
+    expect(html).not.toContain('transfer-bar');
+  });
+
   it('shows one under way with its bar', () => {
     const html = draw(transfer({ status: 'running', finishedAt: null, done: 3, total: 10 }));
     expect(html).toContain('transfer-bar');

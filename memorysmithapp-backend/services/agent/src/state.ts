@@ -44,6 +44,11 @@ export interface SealedCode {
   /** The CIMD client_id validated at /authorize, the only client that may redeem it. */
   clientId: string;
   clientName?: string;
+  /**
+   * Where the person allowed the client, when those addresses matched no
+   * assistant MemorySmith knows (#708, RN-AGT-090): the connection says so.
+   */
+  unexpectedAddresses?: { publishedAt: string; sentTo: string };
   /** Unix epoch milliseconds when this code was sealed. */
   issuedAt: number;
 }
@@ -155,10 +160,16 @@ export function unsealCode(
   if (typeof code['issuedAt'] !== 'number') return null;
   if (now - code['issuedAt'] > CODE_TTL_MS) return null;
   const clientName = optionalText(code['clientName']);
+  const unexpected = code['unexpectedAddresses'] as Record<string, unknown> | undefined;
+  const publishedAt = optionalText(unexpected?.['publishedAt']);
+  const sentTo = optionalText(unexpected?.['sentTo']);
   return {
     code: code['code'],
     clientId: code['clientId'],
     ...(clientName === undefined ? {} : { clientName }),
+    ...(publishedAt !== undefined && sentTo !== undefined
+      ? { unexpectedAddresses: { publishedAt, sentTo } }
+      : {}),
     issuedAt: code['issuedAt'],
   };
 }

@@ -5,15 +5,21 @@
  * describing the client. Before any redirect, the proxy fetches and validates
  * that document (ADR-009):
  *   - the client_id must be an HTTPS URL;
- *   - the URL must not resolve to a private or otherwise non-public address (anti-SSRF);
+ *   - the URL must not resolve to a private or otherwise non-public address
+ *     (anti-SSRF), checked inside the one resolution the connection uses, so
+ *     the address checked is the address connected to;
  *   - the document is capped in size and fetch time;
  *   - the client_id inside the document must be byte-identical to the URL;
  *   - the requested redirect_uri must be listed in the document, where loopback
- *     redirect URIs (RFC 8252) match with the port ignored.
+ *     redirect URIs (RFC 8252) match with the port ignored;
+ *   - a redirect_uri over plain http is accepted only on a loopback address
+ *     (OAuth 2.1); https and the private-use schemes of native apps stay.
  */
 
 import { lookup as dnsLookup } from 'node:dns/promises';
+import type { LookupAddress, LookupOptions } from 'node:dns';
 import { isIP } from 'node:net';
+import { Agent, fetch as undiciFetch } from 'undici';
 
 export const MAX_DOCUMENT_BYTES = 64 * 1024;
 export const FETCH_TIMEOUT_MS = 5_000;
@@ -84,8 +90,12 @@ export function isPrivateIp(address: string): boolean {
   return true; // not an IP literal at all: caller resolves via DNS first
 }
 
-/** Resolves the host and rejects anything that lands on a non-public address. */
-async function assertPublicHost(url: URL): Promise<CimdError | null> {
+/**
+ * Rejects a host that names a non-public place by itself: a local name or a
+ * non-public IP literal. A name is resolved only once, by the connection, in
+ * `pinnedLookup`.
+ */
+function assertPublicHost(url: URL): CimdError | null {
   const host = url.hostname.replace(/^\[|\]$/g, '');
   if (
     host === 'localhost' ||
@@ -95,40 +105,116 @@ async function assertPublicHost(url: URL): Promise<CimdError | null> {
   ) {
     return { code: 'PRIVATE_ADDRESS', detail: `Host ${host} is not public` };
   }
-  if (isIP(host)) {
-    return isPrivateIp(host)
-      ? { code: 'PRIVATE_ADDRESS', detail: `IP ${host} is not public` }
-      : null;
-  }
-  try {
-    const results = await dnsLookup(host, { all: true });
-    for (const { address } of results) {
-      if (isPrivateIp(address)) {
-        return {
-          code: 'PRIVATE_ADDRESS',
-          detail: `Host ${host} resolves to non-public address ${address}`,
-        };
-      }
-    }
-  } catch (error) {
-    return { code: 'FETCH_FAILED', detail: `DNS resolution failed for ${host}: ${String(error)}` };
+  if (isIP(host) && isPrivateIp(host)) {
+    return { code: 'PRIVATE_ADDRESS', detail: `IP ${host} is not public` };
   }
   return null;
 }
 
-/** RFC 8252: loopback redirect URIs match regardless of port. Everything else matches exactly. */
-export function redirectUriMatches(requested: string, registered: string): boolean {
-  if (requested === registered) return true;
-  let requestedUrl: URL;
-  let registeredUrl: URL;
+/** Resolves a host name to every address it has. */
+export type HostResolver = (hostname: string) => Promise<readonly LookupAddress[]>;
+
+const resolveHost: HostResolver = (hostname) => dnsLookup(hostname, { all: true });
+
+/** The code of the error the lookup fails with when a name lands on a non-public address. */
+const PRIVATE_ADDRESS_CODE = 'ERR_CIMD_PRIVATE_ADDRESS';
+
+type LookupCallback = (
+  error: NodeJS.ErrnoException | null,
+  address: string | LookupAddress[],
+  family?: number,
+) => void;
+
+/**
+ * The `lookup` of the socket that fetches a document: it resolves the name once,
+ * refuses it when any of its addresses is not public, and hands the socket the
+ * very addresses it checked, so nothing resolves the name again between the
+ * check and the connection. TLS still verifies the certificate against the
+ * name, which stays the SNI and the Host.
+ */
+export function pinnedLookup(
+  resolve: HostResolver = resolveHost,
+  isRefused: (address: string) => boolean = isPrivateIp,
+) {
+  return (hostname: string, options: LookupOptions, callback: LookupCallback): void => {
+    resolve(hostname).then(
+      (resolved) => {
+        const wanted = resolved.filter(
+          (entry) => !options.family || options.family === entry.family,
+        );
+        const refused = resolved.find((entry) => isRefused(entry.address));
+        if (refused) {
+          const error: NodeJS.ErrnoException = new Error(
+            `Host ${hostname} resolves to non-public address ${refused.address}`,
+          );
+          error.code = PRIVATE_ADDRESS_CODE;
+          callback(error, '');
+          return;
+        }
+        const [first] = wanted;
+        if (!first) {
+          const error: NodeJS.ErrnoException = new Error(`Host ${hostname} has no address`);
+          error.code = 'ENOTFOUND';
+          callback(error, '');
+          return;
+        }
+        if (options.all)
+          callback(
+            null,
+            wanted.map((entry) => ({ ...entry })),
+          );
+        else callback(null, first.address, first.family);
+      },
+      (error: unknown) => {
+        callback(error instanceof Error ? error : new Error(String(error)), '');
+      },
+    );
+  };
+}
+
+/** The refusal of `pinnedLookup`, wherever fetch wrapped it in the error it threw. */
+function privateAddressIn(error: unknown): string | null {
+  for (let current = error, depth = 0; current && depth < 5; depth++) {
+    if (typeof current !== 'object') return null;
+    const { code, message, cause } = current as {
+      code?: unknown;
+      message?: unknown;
+      cause?: unknown;
+    };
+    if (code === PRIVATE_ADDRESS_CODE) return String(message);
+    current = cause;
+  }
+  return null;
+}
+
+const isLoopbackHost = (h: string): boolean =>
+  h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '::1';
+
+/**
+ * OAuth 2.1, and the MCP authorization that follows it: a redirect URI is an
+ * absolute URI, and one over plain http only on a loopback address. https and
+ * the private-use schemes of native apps (RFC 8252) are accepted as they are.
+ */
+export function isAcceptableRedirectUri(uri: string): boolean {
+  let url: URL;
   try {
-    requestedUrl = new URL(requested);
-    registeredUrl = new URL(registered);
+    url = new URL(uri);
   } catch {
     return false;
   }
-  const isLoopbackHost = (h: string): boolean =>
-    h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '::1';
+  if (url.protocol === 'http:') return isLoopbackHost(url.hostname);
+  return true;
+}
+
+/**
+ * RFC 8252: loopback redirect URIs match regardless of port. Everything else
+ * matches exactly. A URI over plain http outside loopback matches nothing.
+ */
+export function redirectUriMatches(requested: string, registered: string): boolean {
+  if (!isAcceptableRedirectUri(requested) || !isAcceptableRedirectUri(registered)) return false;
+  if (requested === registered) return true;
+  const requestedUrl = new URL(requested);
+  const registeredUrl = new URL(registered);
   if (!isLoopbackHost(requestedUrl.hostname) || !isLoopbackHost(registeredUrl.hostname)) {
     return false;
   }
@@ -197,8 +283,13 @@ export interface FetchClientMetadataOptions {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   maxBytes?: number;
-  /** Skip DNS resolution (used by unit tests that stub fetch). */
+  /** Skip the check of the host's name and IP literal (used by unit tests that stub fetch). */
   skipDnsCheck?: boolean;
+  /**
+   * How the host's name resolves when the document is fetched for real, with
+   * no `fetchImpl` (tests point a name at an address of their own).
+   */
+  resolve?: HostResolver;
   /**
    * Documents this host publishes itself, by their client_id (#665): one of
    * them is validated as it is, without fetching it back through the network.
@@ -227,6 +318,34 @@ function withRegisteredRedirect(
 }
 
 /**
+ * The body as text, read chunk by chunk and given up as soon as it passes
+ * `maxBytes`, whatever Content-Length said or did not say: null when it is too
+ * large, the error when the stream fails.
+ */
+async function readCapped(response: Response, maxBytes: number): Promise<string | null | Error> {
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    return error instanceof Error ? error : new Error(String(error));
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/**
  * Fetches and validates the client metadata document for a CIMD client_id,
  * then checks that the requested redirect_uri is registered in it.
  */
@@ -235,11 +354,16 @@ export async function resolveClientMetadata(
   requestedRedirectUri: string,
   options: FetchClientMetadataOptions = {},
 ): Promise<CimdResult> {
-  const {
-    fetchImpl = fetch,
-    timeoutMs = FETCH_TIMEOUT_MS,
-    maxBytes = MAX_DOCUMENT_BYTES,
-  } = options;
+  // Refused before anything is fetched: no document could make it acceptable.
+  if (!isAcceptableRedirectUri(requestedRedirectUri)) {
+    return {
+      ok: false,
+      error: {
+        code: 'REDIRECT_URI_NOT_REGISTERED',
+        detail: 'redirect_uri must be https, or http on a loopback address',
+      },
+    };
+  }
 
   const hosted = options.hosted?.get(clientId);
   if (hosted) return withRegisteredRedirect(hosted, requestedRedirectUri);
@@ -252,10 +376,34 @@ export async function resolveClientMetadata(
     };
   }
   if (!options.skipDnsCheck) {
-    const addressError = await assertPublicHost(url);
+    const addressError = assertPublicHost(url);
     if (addressError) return { ok: false, error: addressError };
   }
 
+  if (options.fetchImpl) return fetchDocument(url, clientId, requestedRedirectUri, options);
+  // One connection, whose socket resolves the name through the check.
+  const dispatcher = new Agent({ connect: { lookup: pinnedLookup(options.resolve) } });
+  const fetchImpl = ((input: URL, init: RequestInit) =>
+    undiciFetch(input, { ...(init as object), dispatcher })) as unknown as typeof fetch;
+  try {
+    return await fetchDocument(url, clientId, requestedRedirectUri, { ...options, fetchImpl });
+  } finally {
+    await dispatcher.destroy().catch(() => undefined);
+  }
+}
+
+/** Fetches the document at `url` and validates it, with the redirect_uri requested. */
+async function fetchDocument(
+  url: URL,
+  clientId: string,
+  requestedRedirectUri: string,
+  options: FetchClientMetadataOptions,
+): Promise<CimdResult> {
+  const {
+    fetchImpl = fetch,
+    timeoutMs = FETCH_TIMEOUT_MS,
+    maxBytes = MAX_DOCUMENT_BYTES,
+  } = options;
   let response: Response;
   try {
     response = await fetchImpl(url, {
@@ -264,6 +412,9 @@ export async function resolveClientMetadata(
       headers: { accept: 'application/json' },
     });
   } catch (error) {
+    const privateAddress = privateAddressIn(error);
+    if (privateAddress)
+      return { ok: false, error: { code: 'PRIVATE_ADDRESS', detail: privateAddress } };
     return {
       ok: false,
       error: { code: 'FETCH_FAILED', detail: `Failed to fetch client metadata: ${String(error)}` },
@@ -286,11 +437,17 @@ export async function resolveClientMetadata(
       error: { code: 'DOCUMENT_TOO_LARGE', detail: `Document exceeds ${maxBytes} bytes` },
     };
   }
-  const raw = await response.text();
-  if (Buffer.byteLength(raw, 'utf8') > maxBytes) {
+  const raw = await readCapped(response, maxBytes);
+  if (raw === null) {
     return {
       ok: false,
       error: { code: 'DOCUMENT_TOO_LARGE', detail: `Document exceeds ${maxBytes} bytes` },
+    };
+  }
+  if (raw instanceof Error) {
+    return {
+      ok: false,
+      error: { code: 'FETCH_FAILED', detail: `Failed to read client metadata: ${String(raw)}` },
     };
   }
 

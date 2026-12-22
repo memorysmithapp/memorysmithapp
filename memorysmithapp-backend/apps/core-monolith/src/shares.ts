@@ -18,6 +18,7 @@ import {
 } from '@memorysmithapp/kernel';
 import type {
   AccountLookup,
+  MemberInvitationStore,
   SharedNotebooks,
   SharedNotebookView,
   ShareRepository,
@@ -41,6 +42,15 @@ import {
   ShareNotebook,
   type ShareDependencies,
 } from '@memorysmithapp/svc-access/application/shares';
+import {
+  CancelInvitation,
+  ListNotebookInvitations,
+  ListOwnInvitations,
+  ListPlatformMemberInvitations,
+  ResendInvitation,
+  SetDailyEmails,
+  type MemberInvitations,
+} from '@memorysmithapp/svc-access/application/member-invitations';
 import type { AccessRequest, AccessUseCases } from '@memorysmithapp/svc-access/adapters/http';
 import type { ModelSource, ModelSources } from '@memorysmithapp/svc-portability/application/models';
 import type { ModelStore } from '@memorysmithapp/svc-portability/domain/model';
@@ -250,6 +260,8 @@ export function shareUseCasesOf(deps: {
   readonly accounts: AccountLookup;
   /** The subscription of the session, for the owner's acts. */
   readonly subscriptionsOf: (request: AccessRequest) => SubscriptionRepository | null;
+  /** The invitations of an open installation (#741). */
+  readonly invitations?: MemberInvitations | null;
 }): Pick<
   AccessUseCases,
   | 'shareNotebook'
@@ -270,6 +282,7 @@ export function shareUseCasesOf(deps: {
     notebooks: deps.notebooks,
     accounts: deps.accounts,
     subscriptions: deps.subscriptionsOf(request),
+    invitations: deps.invitations ?? null,
   });
   return {
     shareNotebook: (request) => new ShareNotebook(of(request)),
@@ -284,6 +297,27 @@ export function shareUseCasesOf(deps: {
     leaveShare: (request) => new LeaveShare(of(request)),
     dismissRevokedShare: (request) => new DismissRevokedShare(of(request)),
     listNotifications: (request) => new ListNotifications(of(request)),
+  };
+}
+
+/** The routes of the invitations of a person, over one store and one sender (#741). */
+export function memberInvitationUseCasesOf(deps: {
+  readonly store: MemberInvitationStore;
+  readonly invitations: MemberInvitations;
+  readonly notebooks: SharedNotebooks;
+}): NonNullable<AccessUseCases['memberInvitations']> {
+  return {
+    ofNotebook: () => new ListNotebookInvitations(deps.store),
+    resend: () =>
+      new ResendInvitation(
+        deps.store,
+        deps.invitations,
+        async (owner, notebookId) => (await deps.notebooks.own(owner, notebookId))?.name ?? null,
+      ),
+    cancel: () => new CancelInvitation(deps.store),
+    own: () => new ListOwnInvitations(deps.store),
+    platform: () => new ListPlatformMemberInvitations(deps.store),
+    setDailyEmails: () => new SetDailyEmails(deps.store),
   };
 }
 

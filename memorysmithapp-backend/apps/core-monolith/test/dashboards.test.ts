@@ -497,4 +497,298 @@ describe('a dashboard of a notebook', () => {
       ).toContain('options.names');
     });
   });
+
+  describe('what the examples of the staging cycle found (#714, #716, #719, #720)', () => {
+    const refused = async (component: Record<string, unknown>) => {
+      const answer = await call(dashboards(), {
+        method: 'POST',
+        body: { name: 'Errado', definition: { components: [component] } },
+      });
+      expect(answer.status).toBe(400);
+      return ((await answer.json()) as { message: string }).message;
+    };
+
+    it('tells a component that draws rows the enum of each column, in its order (#714)', async () => {
+      await call(dashboards(), { method: 'POST', body: { name: 'Mês', definition: DEFINITION } });
+      const kanban = (await data('Mês')).components[2] as Record<string, unknown>;
+      const columns = kanban['columns'] as Array<{ name: string; enum?: string[] }>;
+      expect(columns.find((column) => column.name === 'status')?.enum).toEqual([
+        'pendente',
+        'pago',
+      ]);
+      expect(columns.find((column) => column.name === 'categoria')).not.toHaveProperty('enum');
+    });
+
+    it("orders a heatmap's rows by the enum of their column, and by the order the definition lists (#716)", async () => {
+      const heatmap = (options: Record<string, unknown>) => ({
+        id: 'calor',
+        type: 'heatmap',
+        source: { table: 'gastos', group: 'status', measures: ['sum(valor)'] },
+        options: { across: 'categoria', ...options },
+      });
+      const created = await call(dashboards(), {
+        method: 'POST',
+        body: {
+          name: 'Calor',
+          definition: {
+            components: [
+              heatmap({}),
+              { ...heatmap({ rowOrder: ['pago'], columnOrder: ['saúde'] }), id: 'listado' },
+            ],
+          },
+        },
+      });
+      expect(created.status).toBe(201);
+      const read = await data('Calor');
+      const [byEnum, listed] = read.components as Array<Record<string, unknown>>;
+      const keys = (matrix: Record<string, unknown> | undefined) =>
+        (matrix?.['rows'] as Array<{ key: string }>).map((row) => row.key);
+      // The enum says pendente, pago, where the alphabet says pago, pendente.
+      expect(keys(byEnum)).toEqual(['pendente', 'pago']);
+      expect(byEnum?.['columns']).toEqual(['casa', 'mercado', 'saúde']);
+      const pendente = (byEnum?.['rows'] as Array<{ key: string; cells: unknown[] }>)[0];
+      expect(pendente).toMatchObject({ key: 'pendente', cells: [null, 79.5, 30], total: 109.5 });
+      // What the definition lists comes first; the rest keeps its order.
+      expect(keys(listed)).toEqual(['pago', 'pendente']);
+      expect(listed?.['columns']).toEqual(['saúde', 'casa', 'mercado']);
+
+      expect(await refused(heatmap({ rowOrder: 'pago, pendente' }))).toContain('options.rowOrder');
+      expect(await refused(heatmap({ columnOrder: [1, 2] }))).toContain('options.columnOrder');
+    });
+
+    it('formats a number column plain, with no digit grouping (#719)', async () => {
+      const created = await call(dashboards(), {
+        method: 'POST',
+        body: {
+          name: 'Safras',
+          definition: {
+            components: [
+              {
+                type: 'table',
+                source: { table: 'gastos' },
+                options: { rules: [{ column: 'valor', kind: 'plain' }] },
+              },
+            ],
+          },
+        },
+      });
+      expect(created.status).toBe(201);
+      expect(
+        await refused({
+          type: 'table',
+          source: { table: 'gastos' },
+          options: { rules: [{ column: 'valor', kind: 'year' }] },
+        }),
+      ).toContain('plain');
+      expect(
+        await refused({
+          type: 'table',
+          source: { table: 'gastos' },
+          options: { rules: [{ column: 'categoria', kind: 'plain' }] },
+        }),
+      ).toContain('not a number column');
+    });
+
+    it('refuses a sort in a form the table does not read, naming the form it reads (#720)', async () => {
+      const table = (sort: unknown) => ({
+        type: 'table',
+        source: { table: 'gastos' },
+        options: { sort },
+      });
+      const text = await refused(table('valor desc'));
+      expect(text).toContain('[{ "column": "valor", "direction": "desc" }]');
+      expect(text).toContain('"valor desc"');
+      expect(await refused(table({ column: 'valor', direction: 'desc' }))).toContain(
+        'options.sort, a list',
+      );
+      expect(await refused(table([{ column: 'valor', direction: 'down' }]))).toContain(
+        'asc or desc',
+      );
+      expect(await refused(table([{ column: 'valor' }]))).toContain('asc or desc');
+      expect(await refused(table([{ column: 'loja', direction: 'asc' }]))).toContain('"loja"');
+
+      const created = await call(dashboards(), {
+        method: 'POST',
+        body: {
+          name: 'Ordenada',
+          definition: { components: [table([{ column: 'valor', direction: 'desc' }])] },
+        },
+      });
+      expect(created.status).toBe(201);
+      const sorted = (await data('Ordenada', { periodo: null })).components[0];
+      const rows = (sorted?.['rows'] as Array<{ values: { valor: number } }>).map(
+        (row) => row.values.valor,
+      );
+      expect(rows).toEqual([2000, 120.5, 79.5, 30]);
+    });
+  });
+
+  describe('the order of the groups and the format of each measure (#724, #725, #726)', () => {
+    const refused = async (component: Record<string, unknown>) => {
+      const answer = await call(dashboards(), {
+        method: 'POST',
+        body: { name: 'Errado', definition: { components: [component] } },
+      });
+      expect(answer.status).toBe(400);
+      return ((await answer.json()) as { message: string }).message;
+    };
+    const keys = (component: Record<string, unknown> | undefined) =>
+      (component?.['groups'] as Array<{ key: string | null }>).map((group) => group.key);
+
+    it("draws a chart's groups in the order of the column's enum, or of options.order, no value last (#724)", async () => {
+      await call(`/knowledge/notebooks/${notebookId}/tables/gastos/rows`, {
+        method: 'POST',
+        body: { rows: [{ data: '2026-10-25', valor: 10, status: 'pago' }] },
+      });
+      const chart = (id: string, type: string, group: string, options = {}) => ({
+        id,
+        type,
+        source: { table: 'gastos', group, measures: ['sum(valor)'] },
+        options,
+      });
+      const created = await call(dashboards(), {
+        method: 'POST',
+        body: {
+          name: 'Ordem',
+          definition: {
+            components: [
+              chart('situacao', 'bar', 'status'),
+              chart('funil', 'funnel', 'status'),
+              chart('categorias', 'pie', 'categoria'),
+              chart('listadas', 'bar', 'categoria', { order: ['saúde', 'mercado'] }),
+            ],
+          },
+        },
+      });
+      expect(created.status).toBe(201);
+      const [situacao, funil, categorias, listadas] = (await data('Ordem')).components;
+      // The enum says pendente, pago, where the alphabet says pago, pendente.
+      expect(keys(situacao)).toEqual(['pendente', 'pago']);
+      expect(situacao?.['ordered']).toBe(true);
+      expect(funil?.['ordered']).toBe(true);
+      // With no enum and no order, the alphabet, and no value last.
+      expect(keys(categorias)).toEqual(['casa', 'mercado', 'saúde', null]);
+      expect(categorias?.['ordered']).toBe(false);
+      // What the definition lists comes first; the rest keeps its order, no value last.
+      expect(keys(listadas)).toEqual(['saúde', 'mercado', 'casa', null]);
+      expect(listadas?.['ordered']).toBe(true);
+
+      const text = await refused(chart('errado', 'donut', 'categoria', { order: 'saúde, casa' }));
+      expect(text).toContain('options.order');
+      expect(text).toContain('["high", "medium", "low"]');
+      expect(await refused(chart('errado', 'bar', 'categoria', { order: [1, 2] }))).toContain(
+        'options.order',
+      );
+      expect(
+        await refused(chart('errado', 'calendar', 'data:day', { order: ['2026-10-01'] })),
+      ).toContain('not "order"');
+    });
+
+    it("draws a row and a column of a matrix for every value of the column's enum, but those its where refuses (#725)", async () => {
+      await call(`/knowledge/notebooks/${notebookId}/tables`, {
+        method: 'POST',
+        body: {
+          name: 'riscos',
+          schema: {
+            type: 'object',
+            properties: {
+              probabilidade: { type: 'string', enum: ['baixa', 'media', 'alta'] },
+              impacto: { type: 'string', enum: ['baixo', 'medio', 'alto'] },
+              status: { type: 'string', enum: ['aberto', 'mitigado', 'fechado'] },
+            },
+          },
+        },
+      });
+      await call(`/knowledge/notebooks/${notebookId}/tables/riscos/rows`, {
+        method: 'POST',
+        body: {
+          rows: [
+            { probabilidade: 'baixa', impacto: 'alto', status: 'aberto' },
+            { probabilidade: 'media', impacto: 'baixo', status: 'fechado' },
+            { probabilidade: 'media', impacto: 'alto', status: 'aberto' },
+          ],
+        },
+      });
+      const matrix = (id: string, type: string, group: string, where?: string) => ({
+        id,
+        type,
+        source: { table: 'riscos', group, measures: ['count()'], ...(where ? { where } : {}) },
+        options: { across: 'impacto' },
+      });
+      const created = await call(dashboards(), {
+        method: 'POST',
+        body: {
+          name: 'Riscos',
+          definition: {
+            components: [
+              matrix('matriz', 'matrix', 'probabilidade'),
+              matrix('calor', 'heatmap', 'probabilidade'),
+              matrix('abertos', 'matrix', 'status', '-status:fechado'),
+              matrix('so-abertos', 'heatmap', 'status', 'status:aberto impacto:alto'),
+            ],
+          },
+        },
+      });
+      expect(created.status).toBe(201);
+      const [matriz, calor, abertos, soAbertos] = (await data('Riscos')).components as Array<
+        Record<string, unknown>
+      >;
+      type Line = { key: string | null; cells: unknown[]; total: unknown };
+      const rows = (component: Record<string, unknown> | undefined) =>
+        component?.['rows'] as Line[];
+      // No risk is likely, alta, and none has a medium impact: both are drawn, empty.
+      expect(rows(matriz).map((row) => row.key)).toEqual(['baixa', 'media', 'alta']);
+      expect(matriz?.['columns']).toEqual(['baixo', 'medio', 'alto']);
+      expect(rows(matriz)[1]).toEqual({ key: 'media', cells: [1, null, 1], total: 2 });
+      expect(rows(matriz)[2]).toEqual({ key: 'alta', cells: [null, null, null], total: 0 });
+      expect(matriz?.['totals']).toEqual([1, 0, 2]);
+      expect(matriz?.['grand']).toBe(3);
+      expect(rows(calor).map((row) => row.key)).toEqual(['baixa', 'media', 'alta']);
+      expect(calor?.['columns']).toEqual(['baixo', 'medio', 'alto']);
+      // What its where filters away on that column stays out; what it does not, comes in empty.
+      expect(rows(abertos).map((row) => row.key)).toEqual(['aberto', 'mitigado']);
+      expect(rows(soAbertos).map((row) => row.key)).toEqual(['aberto']);
+      expect(soAbertos?.['columns']).toEqual(['alto']);
+    });
+
+    it('formats each measure of a chart on its own, and refuses a format in another form (#726)', async () => {
+      const combo = (formats: unknown) => ({
+        id: 'pedidos',
+        type: 'combo',
+        source: { table: 'gastos', group: 'categoria', measures: ['sum(valor)', 'count()'] },
+        options: { format: 'currency', currency: 'BRL', formats },
+      });
+      const formats = {
+        'count()': { format: 'number' },
+        'sum(valor)': { format: 'currency', currency: 'USD', decimals: 0 },
+      };
+      const created = await call(dashboards(), {
+        method: 'POST',
+        body: { name: 'Pedidos', definition: { components: [combo(formats)] } },
+      });
+      expect(created.status).toBe(201);
+      const kept = notebookDashboardSchema.parse(await created.json());
+      const [component] = kept.definition['components'] as Array<{
+        options: Record<string, unknown>;
+      }>;
+      expect(component?.options['formats']).toEqual(formats);
+
+      const malformed = await refused(combo({ 'count()': 'number' }));
+      expect(malformed).toContain('options.formats');
+      expect(malformed).toContain('{ "count()": { "format": "number" }');
+      expect(malformed).toContain('{"count()":"number"}');
+      expect(await refused(combo('number'))).toContain('options.formats');
+      expect(await refused(combo({ 'count()': { format: 'money' } }))).toContain(
+        'number, currency, percent',
+      );
+      expect(await refused(combo({ 'count()': { decimals: 'two' } }))).toContain('options.formats');
+      expect(await refused(combo({ 'count()': { currency: 'reais' } }))).toContain(
+        'options.formats',
+      );
+      expect(await refused(combo({ 'count()': { color: 'red' } }))).toContain('options.formats');
+      expect(await refused(combo({ 'avg(valor)': { format: 'number' } }))).toContain(
+        'not a measure it draws: sum(valor), count()',
+      );
+    });
+  });
 });

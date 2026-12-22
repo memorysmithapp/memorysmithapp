@@ -26,7 +26,12 @@ import {
   SwitchActiveSubscription,
 } from '../src/application/onboarding.js';
 import { ListPlatformQueue, ReviewSubscription } from '../src/application/platform.js';
-import { ChangeMemberRole, RemoveMember, TransferOwnership } from '../src/application/members.js';
+import {
+  ChangeMemberRole,
+  ListMembers,
+  RemoveMember,
+  TransferOwnership,
+} from '../src/application/members.js';
 import { ResolveRequestContext } from '../src/application/ResolveRequestContext.js';
 
 function unwrap<T>(result: Result<T, { message: string }>): T {
@@ -434,6 +439,20 @@ describe('Members', () => {
       joinedAt: Instant.now().toISOString(),
     });
   }
+
+  it('lists the members, with their addresses, to the owner alone', async () => {
+    const { context, subscriptions, links } = await activeSubscription();
+    await withMember(subscriptions, links, context);
+
+    const listed = unwrap(await new ListMembers(subscriptions).execute({ context }));
+    expect(listed.map((member) => member.email.value)).toContain('invitee@example.com');
+
+    const asMember = contextOf(context.subscriptionId, invitee);
+    const refused = await new ListMembers(
+      new InMemorySubscriptionRepository(asMember, db, events),
+    ).execute({ context: asMember });
+    expect(expectErr(refused).code).toBe('FORBIDDEN');
+  });
 
   it('lets only the owner change a role', async () => {
     const { context, subscriptions, links } = await activeSubscription();

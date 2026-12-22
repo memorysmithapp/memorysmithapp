@@ -69,6 +69,8 @@ export interface WorkKindSpec {
 }
 
 const NOTE_TOOLS = ['create_note', 'update_note', 'move_note'] as const;
+/** What sets a note aside and brings it back (#740). */
+const ARCHIVE_TOOLS = ['archive_note', 'unarchive_note'] as const;
 
 /** The table of kinds (#577). */
 export const WORK_KIND_SPECS: Readonly<Record<WorkKind, WorkKindSpec>> = {
@@ -107,19 +109,19 @@ export const WORK_KIND_SPECS: Readonly<Record<WorkKind, WorkKindSpec>> = {
   },
   'write-notes': {
     kind: 'write-notes',
-    summary: 'Write, change, move, order or delete notes.',
+    summary: 'Write, change, move, order, archive or delete notes.',
     // The notation a note is written in is the skill's, and a note written
     // without it is where unnamed notes and malformed blocks come from (#659).
     skill: 'write-notes',
     createsNotebook: false,
-    releases: [...NOTE_TOOLS, 'reorder_note', 'delete_note', 'next_number'],
+    releases: [...NOTE_TOOLS, 'reorder_note', ...ARCHIVE_TOOLS, 'delete_note', 'next_number'],
     steps: [
       { id: 'read-skill', does: 'Read the skill write-notes', read: 'skill' },
       { id: 'read-context', does: 'Read the context of each notebook', read: 'context' },
       {
         id: 'write',
         does: 'Write the notes',
-        tools: [...NOTE_TOOLS, 'reorder_note', 'delete_note'],
+        tools: [...NOTE_TOOLS, 'reorder_note', ...ARCHIVE_TOOLS, 'delete_note'],
       },
     ],
   },
@@ -291,8 +293,19 @@ export const workCallRequestSchema = z.object({
   note: z.string().min(1).max(64).optional(),
   /** The skill a `get_skill` read. */
   skill: z.string().min(1).max(64).optional(),
-  /** The agent profile a `get_agent_profile` read (#586). */
+  /**
+   * The agent profile a `get_agent_profile` read (#586), or the one a write
+   * is made as, which picks its intent when the intents that release it work
+   * as different ones (#710, RN-KNW-107).
+   */
   profile: z.string().min(1).max(40).optional(),
+  /** The intent the gate let a write through by, which the step after it is credited to (#710). */
+  intent: z
+    .number()
+    .int()
+    .min(0)
+    .max(WORK_SESSION_INTENT_LIMIT - 1)
+    .optional(),
   /** The notebook a write created, which joins the intent that created it. */
   createdNotebook: z.string().min(1).max(64).optional(),
 });

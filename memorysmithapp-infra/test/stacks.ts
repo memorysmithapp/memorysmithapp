@@ -24,6 +24,12 @@ import { NetworkStack } from '../stacks/network.stack.js';
 import { ObservabilityStack } from '../stacks/observability.stack.js';
 import { ProjectionsStack } from '../stacks/projections.stack.js';
 
+/** The clients of Google and Microsoft memorysmith.app names in cdk.json (#705). */
+export const SOCIAL_CLIENTS = {
+  google: '1234-test.apps.googleusercontent.com',
+  microsoft: '00000000-0000-4000-8000-000000000001',
+};
+
 export const ENVIRONMENTS = {
   production: {
     account: '111111111111',
@@ -31,6 +37,7 @@ export const ENVIRONMENTS = {
     hostedZoneName: 'memorysmith.app',
     hostedZoneId: 'ZPRODUCTION',
     delegations: [],
+    socialProviders: SOCIAL_CLIENTS,
   },
   staging: {
     account: '111111111111',
@@ -38,6 +45,7 @@ export const ENVIRONMENTS = {
     hostedZoneName: 'stg.memorysmith.app',
     hostedZoneId: 'ZSTAGING',
     delegations: [],
+    socialProviders: SOCIAL_CLIENTS,
   },
 };
 
@@ -115,10 +123,12 @@ export function stacksOf(app: App, overrides: Partial<EnvironmentConfig> = {}) {
     connectorClientId: identity.proxyClient.userPoolClientId,
     webClientId: identity.webClient.userPoolClientId,
     frontendOrigin: `https://${network.siteDomainName}`,
+    notices: identity.notices,
   });
   const projections = new ProjectionsStack(app, id('Projections'), { env, environment, data });
   const agent = new AgentStack(app, id('Agent'), {
     env,
+    environment,
     hostedZone: network.hostedZone,
     certificate: network.mcpCertificate,
     mcpDomainName: network.mcpDomainName,
@@ -140,6 +150,7 @@ export function stacksOf(app: App, overrides: Partial<EnvironmentConfig> = {}) {
   guardAlarms(app, environment);
   return {
     network,
+    identity,
     api,
     agent,
     projections,

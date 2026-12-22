@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { OutgoingShareDto, ShareProfileDto } from '@memorysmithapp/contracts';
-import { messageKeyOf } from '../../shared/api/error-mapper';
 import { queryKeys } from '../../shared/api/query-keys';
 import { communityOn } from '../../shared/config/runtime-config';
 import {
@@ -14,19 +13,32 @@ import {
 } from '../../shared/api/source';
 import { Modal } from '../../shared/components/Modal';
 import { Segmented } from '../../shared/components/Segmented';
-import { profileKey, profilesFor, sharesChanged } from './shares';
+import {
+  invitationMessageKey,
+  invitationRefusalOf,
+  profileKey,
+  profilesFor,
+  sharesChanged,
+} from './shares';
+import { InvitationLines, InvitationQuestion, useNotebookInvitations } from './ShareInvitations';
 import { RowsSkeleton } from '../../shared/components/skeletons';
 import { Button } from '../../shared/components/Button';
 import { SelectMenu } from '../../shared/components/SelectMenu';
+import { useLiveSession } from '../../shared/auth/session';
+import { PersonField } from './PersonField';
 
 /**
  * Sharing a notebook with a person who holds another subscription (#256,
- * RN-ACC-031): the e-mail of their account and the profile of the share, and
- * below them who it is already shared with, where each one stands, what each
- * one may do, and the way to change it or take it back (RN-ACC-033).
+ * RN-ACC-031), or with another member of the organization (#707): the e-mail
+ * of their account, picked from the members where there are any, and the
+ * profile of the share, and below them who it is already shared with, where
+ * each one stands, what each one may do, and the way to change it or take it
+ * back (RN-ACC-033).
  *
  * After sharing the dialog says the same thing whatever the e-mail was,
- * because the product does (RN-ACC-025).
+ * because the product does (RN-ACC-025). In the open edition an e-mail with
+ * no subscription is said to have none, and the person asked whether to invite
+ * it (#741, RN-SUB-037).
  */
 export function ShareDialog({
   notebook,
@@ -37,13 +49,21 @@ export function ShareDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const [email, setEmail] = useState('');
   const [profile, setProfile] = useState<ShareProfileDto>('reader');
   const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState<string | null>(null);
+  const [sent, setSent] = useState<{ email: string; invited: boolean } | null>(null);
+  /** The e-mail the dialog asks whether to invite, which has no subscription (#741). */
+  const [asking, setAsking] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  // A member of the enterprise subscription picks whom to share with from the
+  // members of the organization, or types an e-mail as anybody does (#707).
+  const session = useLiveSession((s) => s.session);
+  const inEnterprise = session?.inEnterprise ?? false;
+  const invites = session?.edition === 'open';
+  const invitations = useNotebookInvitations(notebook.id, open && invites);
   const shares = useQuery({
     queryKey: queryKeys.notebookShares(notebook.id),
     queryFn: () => listNotebookShares(notebook.id),
@@ -66,22 +86,34 @@ export function ShareDialog({
     if (isModel) await client.invalidateQueries({ queryKey: queryKeys.model(notebook.id) });
   }
 
-  async function submit(event: FormEvent): Promise<void> {
-    event.preventDefault();
-    const address = email.trim();
-    if (!address) return;
+  async function send(address: string, invite: boolean): Promise<void> {
     setBusy(true);
     setFailure(null);
     try {
-      await shareNotebook(notebook.id, address, profile, licenceAccepted);
-      setSent(address);
+      await shareNotebook(
+        notebook.id,
+        address,
+        profile,
+        licenceAccepted,
+        ...(invite ? [i18n.language] : []),
+      );
+      setSent({ email: address, invited: invite });
+      setAsking(null);
       setEmail('');
       await changed();
     } catch (error) {
-      setFailure(t(messageKeyOf(error)));
+      const asks = !invite && invitationRefusalOf(error) === 'NO_SUBSCRIPTION';
+      setAsking(asks ? address : null);
+      if (!asks) setFailure(t(invitationMessageKey(error)));
     } finally {
       setBusy(false);
     }
+  }
+
+  async function submit(event: FormEvent): Promise<void> {
+    event.preventDefault();
+    const address = email.trim();
+    if (address) await send(address, false);
   }
 
   async function change(share: OutgoingShareDto, to: ShareProfileDto): Promise<void> {
@@ -90,7 +122,7 @@ export function ShareDialog({
       await changeShareProfile(notebook.id, share.granteeUserId, to, licenceAccepted);
       await changed();
     } catch (error) {
-      setFailure(t(messageKeyOf(error)));
+      setFailure(t(invitationMessageKey(error)));
     }
   }
 
@@ -100,11 +132,12 @@ export function ShareDialog({
       await revokeShare(notebook.id, share.granteeUserId);
       await sharesChanged(client);
     } catch (error) {
-      setFailure(t(messageKeyOf(error)));
+      setFailure(t(invitationMessageKey(error)));
     }
   }
 
   const listed = shares.data ?? [];
+  const invited = invitations.data ?? [];
 
   return (
     <Modal
@@ -115,19 +148,16 @@ export function ShareDialog({
       className="share-dialog"
     >
       <form className="share-form" onSubmit={(event) => void submit(event)}>
-        <label className="field">
-          <span className="field-label">{t('sharing.dialog.email')}</span>
-          <input
-            type="email"
-            value={email}
-            autoComplete="off"
-            placeholder={t('sharing.dialog.emailPlaceholder')}
-            onChange={(event) => {
-              setEmail(event.target.value);
-              setSent(null);
-            }}
-          />
-        </label>
+        <PersonField
+          value={email}
+          onChange={(next) => {
+            setEmail(next);
+            setSent(null);
+            setAsking(null);
+          }}
+          searchMembers={open && inEnterprise}
+          self={session?.userId}
+        />
         <div className="field">
           <span className="field-label">{t('sharing.dialog.access')}</span>
           <Segmented
@@ -162,14 +192,30 @@ export function ShareDialog({
             ) : null}
           </div>
         ) : null}
-        <div className="share-form-actions">
-          <Button type="submit" variant="primary" disabled={busy || !email.trim() || blocked}>
-            {busy ? t('sharing.dialog.sharing') : t('sharing.dialog.share')}
-          </Button>
-        </div>
+        {asking ? (
+          <InvitationQuestion
+            email={asking}
+            busy={busy}
+            onInvite={() => void send(asking, true)}
+            onDecline={() => setAsking(null)}
+          />
+        ) : (
+          <div className="share-form-actions">
+            <Button type="submit" variant="primary" disabled={busy || !email.trim() || blocked}>
+              {busy ? t('sharing.dialog.sharing') : t('sharing.dialog.share')}
+            </Button>
+          </div>
+        )}
         {sent ? (
           <p className="share-sent" role="status">
-            {t('sharing.dialog.sent', { email: sent })}
+            {t(
+              sent.invited
+                ? 'sharing.invite.sent'
+                : invites
+                  ? 'sharing.invite.shared'
+                  : 'sharing.dialog.sent',
+              { email: sent.email },
+            )}
           </p>
         ) : null}
         {failure ? (
@@ -184,7 +230,7 @@ export function ShareDialog({
         <p className="hint">{t('sharing.dialog.changeExplained')}</p>
         {shares.isPending ? (
           <RowsSkeleton rows={2} />
-        ) : listed.length === 0 ? (
+        ) : listed.length + invited.length === 0 ? (
           <p className="hint">{t('sharing.dialog.nobody')}</p>
         ) : (
           <ul>
@@ -220,6 +266,11 @@ export function ShareDialog({
                 </Button>
               </li>
             ))}
+            <InvitationLines
+              notebookId={notebook.id}
+              invitations={invited}
+              onFailure={setFailure}
+            />
           </ul>
         )}
       </section>

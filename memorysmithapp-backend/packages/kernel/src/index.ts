@@ -30,6 +30,7 @@ export {
 } from './frontmatter.js';
 export { noteName, NAME_KEY } from './note-name.js';
 export { codeRanges } from './markdown-code.js';
+export { isLineTerminatorCode, isSpaceCode, stopFinder } from './text-scan.js';
 export { tableNameKey, tableReferences } from './table-references.js';
 export {
   COMPARISONS,
@@ -74,3 +75,5 @@ export {
 } from './subscription-status.js';
 export { SubscriptionContext, type TokenClaims } from './subscription-context.js';
 export { dispositionNamed } from './content-disposition.js';
+export { FREE_SUBSCRIPTION_ID, PLATFORM_USER_ID } from './free.js';
+export { ENTERPRISE_SUBSCRIPTION_ID } from './enterprise.js';

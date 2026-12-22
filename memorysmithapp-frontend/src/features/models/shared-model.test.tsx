@@ -164,9 +164,9 @@ describe("the page of one's own model (#435)", () => {
     folders: [],
   } as unknown as NotebookStructure;
 
-  const render = (address: string) => {
+  const render = (address: string, model: Partial<NotebookModelDto> = {}) => {
     const client = new QueryClient();
-    client.setQueryData(queryKeys.model(NOTEBOOK), { ...MODEL, sharedBy: null });
+    client.setQueryData(queryKeys.model(NOTEBOOK), { ...MODEL, sharedBy: null, ...model });
     client.setQueryData(queryKeys.modelHistory(NOTEBOOK), HISTORY);
     client.setQueryData(queryKeys.modelContents(NOTEBOOK), CONTENTS);
     return renderToStaticMarkup(
@@ -215,6 +215,21 @@ describe("the page of one's own model (#435)", () => {
       const html = render(`/notebooks/${NOTEBOOK.toLowerCase()}/model?tab=community`);
       expect(html).toMatch(/id="model-tab-community"[^>]*aria-selected="true"/);
       expect(html).toContain('model-publication-heading');
+      expect(html).toContain('Publish to the community');
+    });
+
+    it('says the operator withdrew it, and why, and offers to publish it again (RN-PRT-100)', async () => {
+      await loadTestConfig(true);
+      const html = render(`/notebooks/${NOTEBOOK.toLowerCase()}/model?tab=community`, {
+        publication: null,
+        withdrawal: {
+          by: 'operator',
+          reason: 'Exposes the personal data of a third party',
+          at: '2026-12-20T10:00:00.000Z',
+        },
+      });
+      expect(html).toContain('Withdrawn by the operator of this installation');
+      expect(html).toContain('Reason: Exposes the personal data of a third party');
       expect(html).toContain('Publish to the community');
     });
 

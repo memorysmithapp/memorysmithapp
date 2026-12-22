@@ -3,6 +3,7 @@
  *
  *   pnpm -C memorysmithapp-infra deliver [--environment staging] [--skip-build]
  *                                        [--alarms] [--dashboards] [--tracing]
+ *                                        [--waf]
  *                                        [--without-community]
  *                                        [--acknowledge X.Y.Z]
  *
@@ -22,6 +23,10 @@
  * dashboards and the X-Ray tracing are each turned on by a flag, or by `ALARMS`,
  * `DASHBOARDS` and `TRACING` set to `true`, as a manual run of a workflow does,
  * and a delivery that asks for none removes what an earlier one turned on.
+ * AWS WAF in front of the site, the core's API and the connector is chosen the
+ * same way, by `--waf` or `WAF=true`, with `WAF_RATE_LIMIT` and `WAF_PLAN`
+ * (#709, ADR-040): before the synthesis it writes, once, the edge secret the
+ * stacks read by name.
  *
  * It refuses any account but the one cdk.json names for the environment, and a
  * delivery of production, which always holds the budget of its account, or one
@@ -48,6 +53,7 @@
 
 import { CloudFormationClient, DescribeStacksCommand } from '@aws-sdk/client-cloudformation';
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { SSMClient } from '@aws-sdk/client-ssm';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -55,15 +61,19 @@ import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
+  edgeSecretName,
   identityProviderSecretName,
   installationEnvironmentOf,
   relaySecretName,
+  SOCIAL_PROVIDER_NAMES,
+  socialProviderSecretName,
+  type SocialProviderName,
   loadInstallationFile,
   senderIgnored,
   type DefaultHosts,
   type EnvironmentConfig,
 } from '../installation/index.js';
-import { ensureSecret } from './lib/delivery-secrets.js';
+import { ensureEdgeSecret, ensureSecret } from './lib/delivery-secrets.js';
 import { deliverOptionsOf } from './lib/deliver-options.js';
 import { readDeployed, removalsOf } from './lib/deployed.js';
 import { readUpgrades, servedVersionOf } from './lib/served.js';
@@ -72,6 +82,7 @@ import {
   crossing,
   crossingLines,
   crossingRefusal,
+  leftOutLine,
   type CrossedStep,
 } from './lib/upgrades.js';
 import { hostsFromOutputs } from './lib/install.js';
@@ -89,6 +100,8 @@ const { values: flags } = parseArgs({
     alarms: { type: 'boolean' },
     dashboards: { type: 'boolean' },
     tracing: { type: 'boolean' },
+    // AWS WAF in front of the site, the API and the connector (#709).
+    waf: { type: 'boolean' },
     // Staging of the project with no community, as an installation keeps none.
     'without-community': { type: 'boolean' },
     // The version whose steps due before the deploy were done (#668).
@@ -137,9 +150,16 @@ const destination = (): {
   zone: string | null;
   relayed: boolean;
   installed: EnvironmentConfig | null;
+  social: SocialProviderName[];
 } => {
   if (process.env['INSTALLATION']?.trim()) {
-    const context: Record<string, unknown> = { alarms: values.alarms, alarmEmail };
+    const context: Record<string, unknown> = {
+      alarms: values.alarms,
+      alarmEmail,
+      waf: values.waf,
+      wafRateLimit: values.wafRateLimit,
+      wafPlan: values.wafPlan,
+    };
     const named = installationEnvironmentOf(
       environment,
       { tryGetContext: (key) => context[key] },
@@ -156,6 +176,7 @@ const destination = (): {
       zone: named.hostedZoneName,
       relayed: named.relay !== undefined,
       installed: named,
+      social: SOCIAL_PROVIDER_NAMES.filter((provider) => named.socialProviders?.[provider]),
     };
   }
   const declared = (
@@ -163,7 +184,13 @@ const destination = (): {
       context: {
         environments: Record<
           string,
-          { account?: string; region?: string; hostedZoneName?: string } | undefined
+          | {
+              account?: string;
+              region?: string;
+              hostedZoneName?: string;
+              socialProviders?: Record<string, string>;
+            }
+          | undefined
         >;
       };
     }
@@ -174,11 +201,12 @@ const destination = (): {
     zone: declared?.hostedZoneName ?? refuse(`cdk.json names no zone for ${environment}.`),
     relayed: false,
     installed: null,
+    social: SOCIAL_PROVIDER_NAMES.filter((provider) => declared?.socialProviders?.[provider]),
   };
 };
 
 const installation = process.env['INSTALLATION']?.trim() || null;
-const { account, region, zone, relayed, installed } = (() => {
+const { account, region, zone, relayed, installed, social } = (() => {
   try {
     return destination();
   } catch (error) {
@@ -217,6 +245,41 @@ if (installation && process.env['IDP_NAME']?.trim()) {
     );
   }
   secretContext.push('-c', `idpSecretVersion=${version}`);
+}
+// The client secret of each social provider of the open edition (#705), from
+// GOOGLE_CLIENT_SECRET and MICROSOFT_CLIENT_SECRET.
+for (const provider of social) {
+  const variable = `${provider.toUpperCase()}_CLIENT_SECRET`;
+  const version = await ensureSecret(
+    new SecretsManagerClient({ region }),
+    socialProviderSecretName({ name: environment, installation }, provider),
+    process.env[variable],
+    {
+      'app:project': 'memorysmith',
+      ...(installation ? { 'app:installation': installation } : {}),
+      'app:environment': environment,
+    },
+  );
+  if (!version) {
+    refuse(
+      `${provider} is declared, and ${variable} is not set and was never written by an earlier delivery. Nothing was deployed.`,
+    );
+  }
+  secretContext.push('-c', `${provider}SecretVersion=${version}`);
+}
+// What CloudFront adds to every request to an HTTP API behind the WAF, which
+// the stacks read by name (#709): written once, and kept when the WAF is off.
+if (values.waf) {
+  const written = await ensureEdgeSecret(
+    new SSMClient({ region }),
+    edgeSecretName({ name: environment, installation }),
+    {
+      'app:project': 'memorysmith',
+      ...(installation ? { 'app:installation': installation } : {}),
+      'app:environment': environment,
+    },
+  );
+  if (written === 'written') say('The edge secret of the WAF was written.');
 }
 // The function reads the password of the relay when it sends, so no version
 // is pinned: a new one reaches the next message (#396).
@@ -264,6 +327,11 @@ say(
   `Delivering ${version} to ${installation ? `${installation} ` : ''}${environment}, account ${account}, ${region}.`,
 );
 say(`  with ${choices.length > 0 ? choices.join(', ') : 'no alarms, dashboards or tracing'}.`);
+if (values.waf) {
+  say(
+    `  with AWS WAF in front of the site, the API and the connector${values.wafPlan === 'free' ? ", on CloudFront's Free plan" : ''}.`,
+  );
+}
 if (withoutCommunity) say('  without its community.');
 if (git('status', '--porcelain').length > 0) {
   say(`  the working tree has changes that ${sha.slice(0, 7)} does not hold.`);
@@ -304,10 +372,20 @@ const crossed = crossing({
   upgrades,
   from: served,
   to: version,
-  installation: installation !== null,
+  declaration: {
+    // memorysmith.app is of the open edition (#705); an installation, of the
+    // one its EDITION declares. --waf stands for WAF=true, as the other flags
+    // for their variables.
+    project: installation === null,
+    edition: installation === null || installed?.socialProviders ? 'open' : 'enterprise',
+    value: (name) =>
+      name === 'WAF' ? (values.waf ? 'true' : '') : (process.env[name]?.trim() ?? ''),
+  },
 });
 say(served ? `  over ${served}.` : '  as its first delivery.');
 list(`Due before the deploy of ${coreOf(version)}:`, crossed.before);
+const leftOut = leftOutLine(crossed.leftOut);
+if (leftOut) say(leftOut);
 const stop = crossingRefusal({
   crossing: crossed,
   from: served,
@@ -315,7 +393,9 @@ const stop = crossingRefusal({
   acknowledged: values.acknowledge ?? null,
 });
 if (stop) refuse(`\n${stop}`);
-if (crossed.before.length > 0) say(`  acknowledged as done for ${coreOf(version)}.`);
+if (crossed.before.some((step) => !step.met)) {
+  say(`  acknowledged as done for ${coreOf(version)}.`);
+}
 
 // What the installation has that its variables alone decide, and whether this
 // delivery takes it away without saying so: a provider, a relay, a catalog.
@@ -424,6 +504,14 @@ const synthesise = (hosts: DefaultHosts | null): void =>
     ...(alarmEmail === '' ? [] : ['-c', `alarmEmail=${alarmEmail}`]),
     ...(hosts ? ['-c', `defaultHosts=${JSON.stringify(hosts)}`] : []),
     ...choices.flatMap((choice) => ['-c', `${choice}=true`]),
+    ...(values.waf
+      ? [
+          '-c',
+          'waf=true',
+          ...(values.wafRateLimit ? ['-c', `wafRateLimit=${values.wafRateLimit}`] : []),
+          ...(values.wafPlan ? ['-c', `wafPlan=${values.wafPlan}`] : []),
+        ]
+      : []),
     ...(withoutCommunity ? ['-c', 'community=false'] : []),
     ...secretContext,
   ]);

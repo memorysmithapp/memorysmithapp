@@ -11,7 +11,13 @@
 
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { UserId } from '@memorysmithapp/kernel';
+import { Authorship, NotebookId, SubscriptionContext, UserId } from '@memorysmithapp/kernel';
+import {
+  InMemoryShareRepository,
+  InMemorySubscriptionRepository,
+} from '@memorysmithapp/svc-access/adapters/memory';
+import { AnswerShare, RevokeShare } from '@memorysmithapp/svc-access/application/shares';
+import type { SharedNotebooks, ShareRepository } from '@memorysmithapp/svc-access/domain/ports';
 import { Email } from '@memorysmithapp/svc-access/domain/values';
 import { outboxItemFor } from '@memorysmithapp/svc-access/adapters/items';
 import { envelopeOf } from '@memorysmithapp/svc-knowledge/adapters/relay';
@@ -348,6 +354,34 @@ describe('sharing a notebook with a person of another subscription', () => {
     expect((await call(GRANTEE.token, `/knowledge/notebooks/${notebookId}`)).status).toBe(404);
   });
 
+  it('shows the grantee the activity of the notebook without the addresses of the shares', async () => {
+    const THIRD = { token: 'token-third', sub: 'user-third', email: 'third@example.com' };
+    await onboard(THIRD);
+    await share();
+    await accept();
+    await share(THIRD.email);
+    await harness.auditConsumer.consume(
+      harness.events.published.map((event) => ({
+        eventId: event.eventId,
+        type: event.type,
+        occurredAt: event.occurredAt.toISOString(),
+        subscriptionId: event.subscriptionId.value,
+        subject: event.subject,
+        subjectId: event.subjectId,
+        authorship: event.authorship.toJSON(),
+        contentRef: event.contentRef ? event.contentRef.toJSON() : null,
+        payload: event.payload,
+      })),
+    );
+
+    const answered = await call(GRANTEE.token, `/audit/notebooks/${notebookId}/activity`);
+    expect(answered.status).toBe(200);
+    const activity = await json<{ entries: Array<{ type: string; payload: object }> }>(answered);
+    expect(activity.entries.filter((entry) => entry.type === 'NotebookShared')).toHaveLength(2);
+    expect(JSON.stringify(activity)).not.toContain(THIRD.email);
+    expect(JSON.stringify(activity)).not.toContain(GRANTEE.email);
+  });
+
   it('takes every share of a notebook with it when the notebook is deleted', async () => {
     await share();
     await accept();
@@ -444,6 +478,125 @@ describe('sharing a notebook with a person of another subscription', () => {
         parseEvent(envelopeOf(outboxItemFor(event, `S#${event.subscriptionId.value}`))),
       ).not.toThrow();
     }
+  });
+});
+
+describe('a share changed between reading it and saving it', () => {
+  const notebook = (): NotebookId => {
+    const parsed = NotebookId.create(notebookId);
+    if (!parsed.ok) throw new Error('notebook id');
+    return parsed.value;
+  };
+  const user = (raw: string): UserId => {
+    const parsed = UserId.create(raw);
+    if (!parsed.ok) throw new Error('user id');
+    return parsed.value;
+  };
+  const byPerson = (raw: string): Authorship => Authorship.byHuman(user(raw));
+  // The owner's subscription grants access: what this case holds is the share alone.
+  const granting = { ownerGrantsAccess: async () => true } as unknown as SharedNotebooks;
+
+  /**
+   * The shares as the use case sees them, where `meanwhile` runs once, right
+   * after its first read of a share and before it saves: the interleaving of
+   * two requests that both read the share before either wrote.
+   */
+  function interleaved(meanwhile: () => Promise<void>): ShareRepository {
+    const shares = new InMemoryShareRepository(harness.accessDb, harness.events);
+    let pending: (() => Promise<void>) | null = meanwhile;
+    const once = async (): Promise<void> => {
+      const run = pending;
+      pending = null;
+      if (run) await run();
+    };
+    return Object.assign(Object.create(shares) as ShareRepository, {
+      findIncoming: async (...args: Parameters<ShareRepository['findIncoming']>) => {
+        const found = await shares.findIncoming(...args);
+        await once();
+        return found;
+      },
+      findOutgoing: async (...args: Parameters<ShareRepository['findOutgoing']>) => {
+        const found = await shares.findOutgoing(...args);
+        await once();
+        return found;
+      },
+    });
+  }
+
+  it('refuses an acceptance read before a revocation, and the share stays revoked', async () => {
+    expect((await share()).status).toBe(204);
+    const revoke = async (): Promise<void> => {
+      const revoked = await call(
+        OWNER.token,
+        `/access/notebooks/${notebookId}/shares/${GRANTEE.sub}`,
+        { method: 'DELETE' },
+      );
+      expect(revoked.status).toBe(204);
+    };
+    const answer = new AnswerShare({
+      shares: interleaved(revoke),
+      notebooks: granting,
+      accounts: harness.accounts,
+      subscriptions: null,
+    });
+
+    const accepted = await answer.execute({
+      user: user(GRANTEE.sub),
+      notebookId: notebook(),
+      accept: true,
+      by: byPerson(GRANTEE.sub),
+    });
+
+    expect(accepted.ok).toBe(false);
+    if (!accepted.ok) expect(accepted.error.code).toBe('NOT_FOUND');
+    expect((await call(GRANTEE.token, `/knowledge/notebooks/${notebookId}`)).status).toBe(404);
+    expect(await json<unknown[]>(await call(GRANTEE.token, '/access/shared'))).toEqual([]);
+    const notices = await json<{ notifications: Array<{ kind: string }> }>(
+      await call(GRANTEE.token, '/access/notifications'),
+    );
+    expect(notices.notifications.map((notice) => notice.kind)).toEqual(['revoked']);
+    expect(
+      await json<unknown[]>(await call(OWNER.token, `/access/notebooks/${notebookId}/shares`)),
+    ).toEqual([]);
+    expect(
+      harness.events.published
+        .filter((event) => event.type.startsWith('NotebookShare'))
+        .map((event) => event.type),
+    ).not.toContain('NotebookShareAccepted');
+  });
+
+  it('still revokes when the grantee accepted after the revocation read the share', async () => {
+    expect((await share()).status).toBe(204);
+    const context = SubscriptionContext.fromClaims({
+      sub: OWNER.sub,
+      subscription_id: ownerSubscription,
+      subscription_status: 'active',
+    });
+    if (!context.ok) throw new Error('owner context');
+    const revokeShare = new RevokeShare({
+      shares: interleaved(accept),
+      notebooks: granting,
+      accounts: harness.accounts,
+      subscriptions: new InMemorySubscriptionRepository(
+        context.value,
+        harness.accessDb,
+        harness.events,
+      ),
+    });
+
+    const revoked = await revokeShare.execute({
+      context: context.value,
+      notebookId: notebook(),
+      grantee: user(GRANTEE.sub),
+      by: byPerson(OWNER.sub),
+    });
+
+    expect(revoked.ok).toBe(true);
+    expect((await call(GRANTEE.token, `/knowledge/notebooks/${notebookId}`)).status).toBe(404);
+    const notices = await json<{ notifications: Array<{ kind: string }> }>(
+      await call(GRANTEE.token, '/access/notifications'),
+    );
+    expect(notices.notifications.map((notice) => notice.kind)).toEqual(['revoked']);
   });
 });
 

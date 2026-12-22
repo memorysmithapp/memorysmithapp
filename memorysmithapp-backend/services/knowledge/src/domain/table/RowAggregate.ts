@@ -215,7 +215,10 @@ function finish(measure: Measure, held: Accumulator, rows: number): MeasureValue
     case 'count':
       return measure.column ? held.count : rows;
     case 'sum':
-      return present(held.sum);
+      // A group whose rows carry no value of the column sums to nothing, not
+      // to zero, so a line leaves the gap of a month never read (#717); a
+      // filter that keeps no row at all still sums to zero.
+      return measure.column && rows > 0 && held.count === 0 ? null : present(held.sum);
     case 'avg':
       return held.count === 0 ? null : Number(held.sum) / held.count;
     case 'min':

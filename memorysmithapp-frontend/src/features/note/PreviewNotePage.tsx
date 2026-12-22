@@ -8,7 +8,7 @@ import {
   getNotebookStructure,
 } from '../../shared/api/source';
 import { noteNameOf, splitFrontmatter, toUnixNewlines } from '../../shared/api/markdown';
-import { blockOf, isBlockAnchor, sectionOf } from '../../shared/api/transclusion';
+import { blockOf, isBlockAnchor, sectionOf, withFootnotesOf } from '../../shared/api/transclusion';
 import { queryKeys } from '../../shared/api/query-keys';
 import { usePreferences } from '../../shared/store/preferences';
 import { NotebookIdProvider } from '../../shared/components/notebook-id';
@@ -79,7 +79,7 @@ export type PreviewDrawing =
  * A whole note is drawn as its page draws it: its name, its properties and its
  * body. A part is drawn as a transclusion of it is, alone, cut out of the body
  * by the same rule — a heading and what is under it, or the block carrying the
- * identifier.
+ * identifier — with the footnotes it cites.
  */
 export function previewOf(raw: string, part: string | null, name: string | null): PreviewDrawing {
   const { frontmatter, lists, body } = splitFrontmatter(raw);
@@ -100,8 +100,12 @@ export function previewOf(raw: string, part: string | null, name: string | null)
   // nothing: it is still written in that note, and an embed in it of the
   // note's own name or alias reaches what it reaches on the note page, never
   // the note itself (RN-DSC-067), which the renderer reads from it.
+  // The footnotes it cites come with it, wherever the note defines them (#723).
   const unix = toUnixNewlines(raw);
-  return { kind: 'part', raw: `${unix.slice(0, unix.length - body.length)}${cut}` };
+  return {
+    kind: 'part',
+    raw: `${unix.slice(0, unix.length - body.length)}${withFootnotesOf(cut, body)}`,
+  };
 }
 
 /** The note or the part as the reading surface of the note page draws it. */

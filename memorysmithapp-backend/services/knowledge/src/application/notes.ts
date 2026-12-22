@@ -100,6 +100,21 @@ async function liveNote(
   return ok(note);
 }
 
+/**
+ * What an agent is answered instead of the content of an archived note
+ * (RN-KNW-121): the person set it aside, so it is no source to work from.
+ */
+export function archivedRefusal(note: Note): DomainError {
+  const by = note.archivedBy;
+  const since = by?.at.toISOString() ?? '';
+  const who = by?.agent ? `${by.agent.clientName}, for ${by.user.value}` : by?.user.value;
+  return DomainError.preconditionFailed(
+    `This note is archived since ${since}, by ${who}: the person set it aside, and its content ` +
+      'is not given to an agent. Work without it. Unarchive it only when the person asks for it.',
+    { code: 'ARCHIVED', noteId: note.id.value, archivedAt: since },
+  );
+}
+
 /** Whether a refusal is a taken name, which no retry changes (RN-KNW-042). */
 function isNameTaken(error: DomainError): boolean {
   return (error.details as { code?: string } | undefined)?.code === 'ALREADY_EXISTS';
@@ -256,12 +271,15 @@ export class ReadNote {
     ctx: RequestContext;
     notebookId: NotebookId;
     noteId: NoteId;
+    /** Whether an agent asks, which reads no archived note (RN-KNW-121). */
+    forAgent?: boolean;
   }): Promise<Result<{ note: Note; content: string; folderTrail: string[] }, DomainError>> {
     const notebook = await loadAuthorized(this.deps, input.ctx, input.notebookId, 'read');
     if (!notebook.ok) return notebook;
 
     const note = await liveNote(this.deps, notebook.value, input.notebookId, input.noteId);
     if (!note.ok) return note;
+    if (input.forAgent && note.value.isArchived) return err(archivedRefusal(note.value));
 
     return ok({
       note: note.value,
@@ -386,6 +404,10 @@ export class UpdateNote {
       const found = await liveNote(this.deps, notebook.value, input.notebookId, input.noteId);
       if (!found.ok) return found;
       const note = found.value;
+
+      // Before the conflict, whose answer carries the content (RN-KNW-121). The
+      // person edits an archived note, and saving leaves it archived.
+      if (input.by.agent && note.isArchived) return err(archivedRefusal(note));
 
       if (note.revision !== input.baseRevision) {
         // The current content travels with the conflict, so the caller can
@@ -589,6 +611,50 @@ export class MoveNote {
         note.name,
       ),
     );
+  }
+}
+
+/**
+ * Archiving a note, and bringing it back (RN-KNW-120): one write on the item
+ * of the note, zero bytes in S3. A note already in the state asked for is
+ * answered as it is, with nothing written, so a call may be repeated.
+ */
+abstract class ChangeArchiving {
+  constructor(private readonly deps: NoteDependencies) {}
+
+  protected abstract change(note: Note, by: Authorship): Result<boolean, DomainError>;
+
+  async execute(input: {
+    ctx: RequestContext;
+    notebookId: NotebookId;
+    noteId: NoteId;
+    by: Authorship;
+  }): Promise<Result<Note, DomainError>> {
+    const notebook = await loadAuthorized(this.deps, input.ctx, input.notebookId, 'write-content');
+    if (!notebook.ok) return notebook;
+
+    return withRetry(async () => {
+      const found = await liveNote(this.deps, notebook.value, input.notebookId, input.noteId);
+      if (!found.ok) return found;
+      const note = found.value;
+      const changed = this.change(note, input.by);
+      if (!changed.ok) return changed;
+      if (!changed.value) return ok(note);
+      const saved = await this.deps.notes.save(note);
+      return saved.ok ? ok(note) : err(saved.error);
+    });
+  }
+}
+
+export class ArchiveNote extends ChangeArchiving {
+  protected change(note: Note, by: Authorship): Result<boolean, DomainError> {
+    return note.archive(by);
+  }
+}
+
+export class UnarchiveNote extends ChangeArchiving {
+  protected change(note: Note, by: Authorship): Result<boolean, DomainError> {
+    return note.unarchive(by);
   }
 }
 

@@ -69,13 +69,30 @@ export interface WorkCallInput {
   readonly folder?: string | undefined;
   readonly note?: string | undefined;
   readonly skill?: string | undefined;
-  /** The agent profile a `get_agent_profile` read (#586). */
+  /**
+   * The agent profile a `get_agent_profile` read (#586), or the one a write
+   * is made as (#710).
+   */
   readonly profile?: string | undefined;
+  /** The intent the gate let a write through by, which its step is credited to (#710). */
+  readonly intent?: number | undefined;
   readonly createdNotebook?: string | undefined;
 }
 
 const NOT_FOUND = 'Work session not found';
-const ATTEMPTS = 3;
+/**
+ * How many times a whole write of a session is done again when another call
+ * changed the session in between. The calls an agent makes many of at once
+ * are updates that never conflict (#712); what is left here is opening an
+ * intent, closing and a notebook created, against those.
+ */
+const ATTEMPTS = 6;
+
+/** A short wait, longer at each attempt and never the same twice, so writes that met part. */
+function backoff(attempt: number): Promise<void> {
+  const ms = Math.round(attempt * 15 * (0.5 + Math.random()));
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 /** The session, when it is this person's. */
 async function owned(
@@ -109,6 +126,7 @@ async function changed<T>(
     const saved = await deps.work.save(session.value);
     if (saved.ok) return ok({ session: session.value, value: value.value });
     if (!(saved.error instanceof ConcurrencyError) || attempt >= ATTEMPTS) return saved;
+    await backoff(attempt);
   }
 }
 
@@ -208,11 +226,31 @@ export class BeginWorkSession {
     const intent = await resolveProfile(this.deps, input.ctx, input.intent);
     if (!intent.ok) return intent;
     if (open.length >= rules.openLimit) {
+      // Named one by one, so the person can tell which to close (#711): a
+      // session is one assistant's work, and never takes another's intents.
+      const named = open
+        .sort((a, b) => a.sessionId.localeCompare(b.sessionId))
+        .map((each) => ({
+          sessionId: each.sessionId,
+          agent: each.agent.clientName,
+          startedAt: each.startedAt.toISOString(),
+          endsBy: each.expiresAt(rules).toISOString(),
+          intents: each.intents.map((intent) => `${intent.kind}: ${intent.description}`),
+        }));
       return err(
         DomainError.limitExceeded(
-          `This person already holds ${open.length} open Work sessions, the most at once. ` +
-            'Finish one with finish_work before beginning another, or add an intent to one of them with add_intent.',
-          { open: open.map((each) => each.sessionId) },
+          [
+            `This person already holds ${open.length} open Work sessions, the most at once:`,
+            ...named.map(
+              (each) =>
+                `- ${each.sessionId}, opened by ${each.agent} at ${each.startedAt}, ending by itself at ${each.endsBy} if nothing calls it: ${each.intents.join('; ')}`,
+            ),
+            'A Work session is one assistant’s work: never add an intent to a session you did not open. ' +
+              'Close one you opened and no longer need with finish_work, naming it, then begin again. ' +
+              'A session another assistant opened is its work: tell the person which sessions are open, ' +
+              'and close one only when they say so.',
+          ].join('\n'),
+          { open: named },
         ),
       );
     }
@@ -273,10 +311,13 @@ export class RecordWorkCall {
     if (call.phase === 'read') {
       const key = readOf(call, notebook);
       if (!key.ok) return key;
-      const done = await changed(this.deps, input.ctx, input.sessionId, (session) =>
-        session.read(rules, key.value, now),
-      );
-      return done.ok ? ok({ session: done.value.session, intent: null }) : done;
+      const session = await owned(this.deps, input.ctx, input.sessionId);
+      if (!session.ok) return session;
+      const read = session.value.read(rules, key.value, now);
+      if (!read.ok) return read;
+      // Added to the session as it stands: reads made at once all land (#712).
+      await this.deps.work.addRead(session.value, key.value, now);
+      return ok({ session: session.value, intent: null });
     }
 
     const work: WorkCall = {
@@ -286,19 +327,37 @@ export class RecordWorkCall {
         notebook && rules.noteWrites.includes(call.tool)
           ? await folderOf(this.deps, notebook, call)
           : null,
+      profile: call.profile ?? null,
     };
     if (call.phase === 'check') {
-      const done = await changed(this.deps, input.ctx, input.sessionId, (session) =>
-        session.check(rules, work, now),
-      );
-      return done.ok ? ok({ session: done.value.session, intent: done.value.value }) : done;
+      const session = await owned(this.deps, input.ctx, input.sessionId);
+      if (!session.ok) return session;
+      const checked = session.value.check(rules, work, now);
+      if (!checked.ok) return checked;
+      await this.deps.work.touch(session.value, now);
+      return ok({ session: session.value, intent: checked.value });
     }
     const createdNotebook = call.createdNotebook ? call.createdNotebook.trim().toUpperCase() : null;
-    const done = await changed(this.deps, input.ctx, input.sessionId, (session) => {
-      session.done(rules, { ...work, createdNotebook }, now);
-      return ok(undefined);
-    });
-    return done.ok ? ok({ session: done.value.session, intent: null }) : done;
+    const done = { ...work, createdNotebook, intent: call.intent ?? null };
+    if (createdNotebook) {
+      // A notebook created joins its intent, and the session's pointers: a whole write.
+      const changedSession = await changed(this.deps, input.ctx, input.sessionId, (session) => {
+        session.done(rules, done, now);
+        return ok(undefined);
+      });
+      return changedSession.ok
+        ? ok({ session: changedSession.value.session, intent: null })
+        : changedSession;
+    }
+    const session = await owned(this.deps, input.ctx, input.sessionId);
+    if (!session.ok) return session;
+    const credited = session.value.credited(rules, done);
+    if (credited) {
+      session.value.done(rules, done, now);
+      // Added to the intents as they stand: steps recorded at once all land (#712).
+      await this.deps.work.addRan(session.value, credited.intents, call.tool);
+    }
+    return ok({ session: session.value, intent: null });
   }
 }
 
@@ -362,6 +421,8 @@ export class CheckWorkWrite {
     /** The session the write names, or null when it names none. */
     sessionId: string | null;
     write: WorkWrite;
+    /** The agent profile the write is made as, as the connector names it beside the session (#710). */
+    profile?: string | null;
     now?: Instant;
   }): Promise<Result<{ intent: number; tool: string }, DomainError>> {
     const now = input.now ?? Instant.now();
@@ -393,10 +454,12 @@ export class CheckWorkWrite {
     }
     const session = await owned(this.deps, input.ctx, input.sessionId);
     if (!session.ok) return session;
-    // The reads still missing say more than an operation outside the plan,
-    // when one of the operations of the route is in it.
-    const missing = (error: DomainError): boolean =>
-      (error.details as { reason?: unknown } | undefined)?.reason === 'reads-missing';
+    // The reads still missing, or the profile to name, say more than an
+    // operation outside the plan, when one of the operations of the route is in it.
+    const missing = (error: DomainError): boolean => {
+      const reason = (error.details as { reason?: unknown } | undefined)?.reason;
+      return reason === 'reads-missing' || reason === 'profile-required';
+    };
     let refusal: DomainError | null = null;
     for (const tool of tools) {
       const call: WorkCall = {
@@ -406,6 +469,7 @@ export class CheckWorkWrite {
           notebook && rules.noteWrites.includes(tool)
             ? await folderOf(this.deps, notebook, input.write)
             : null,
+        profile: input.profile ?? null,
       };
       const checked = session.value.check(rules, call, now);
       if (checked.ok) return ok({ intent: checked.value, tool });
@@ -460,7 +524,11 @@ export class GetWorkSession {
   }
 }
 
-/** The sessions that touched a notebook, for whoever reads it, as its history is (RN-KNW-103). */
+/**
+ * The sessions that touched a notebook, for whoever reads it, as its history
+ * is (RN-KNW-103), each narrowed to what concerns that notebook: a session
+ * may have worked in other notebooks, which the reader may not reach.
+ */
 export class ListNotebookWorkSessions {
   constructor(private readonly deps: WorkDependencies) {}
 
@@ -470,6 +538,7 @@ export class ListNotebookWorkSessions {
   }): Promise<Result<WorkSession[], DomainError>> {
     const notebook = await loadAuthorized(this.deps, input.ctx, input.notebookId, 'read');
     if (!notebook.ok) return notebook;
-    return ok(await this.deps.work.ofNotebook(input.notebookId.value, 50));
+    const id = input.notebookId.value;
+    return ok((await this.deps.work.ofNotebook(id, 50)).map((session) => session.narrowedTo(id)));
   }
 }

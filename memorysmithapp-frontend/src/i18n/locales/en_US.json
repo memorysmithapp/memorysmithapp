@@ -31,6 +31,10 @@
     "hostedHint": "You will be taken to the sign-in page and brought back here.",
     "completing": "Finishing the sign-in...",
     "tryAgain": "Try again",
+    "declined": "The sign-in was not authorized at the provider. If it asked whether MemorySmith may read your profile and e-mail, try again and accept: that is all MemorySmith reads.",
+    "notStarted": "This sign-in was not started in this browser. Try again from here.",
+    "codeRefused": "The sign-in provider did not accept the return to MemorySmith. Try again.",
+    "unavailable": "The sign-in provider could not finish the sign-in. Try again in a moment.",
     "handingOver": "Taking you to the sign-in page...",
     "handoverFailed": "The sign-in did not complete. Try again.",
     "sessionExpired": "Your session expired and was ended here. Signing in again picks up exactly where you left off: nothing was lost.",
@@ -46,9 +50,11 @@
     "NONE": "No access"
   },
   "subscriptionType": {
-    "individual": "Individual"
+    "individual": "Individual",
+    "free": "Free"
   },
   "storageQuota": {
+    "50MB": "50 MB",
     "500MB": "500 MB",
     "1GB": "1 GB",
     "2GB": "2 GB"
@@ -259,6 +265,9 @@
     "nameTaken": "You already have a notebook named “{{name}}”. Nothing was changed."
   },
   "note": {
+    "archived": "Archived",
+    "archivedOn": "Archived on {{day}}. To bring it back, ask your assistant.",
+    "embedArchived": "This note is archived, and its content is not given to an assistant.",
     "propertyTrue": "Yes",
     "propertyFalse": "No",
     "properties": "Properties",
@@ -268,6 +277,7 @@
     "footnotes": "Notes",
     "footnoteBack": "Back to reference {{number}}",
     "pendingLink": "Pending link: the target note does not exist yet.",
+    "pendingDashboard": "Pending link: the notebook keeps no dashboard of this name yet.",
     "remoteImages_one": "Opening this note fetched an image from {{hosts}}, so that site was told your address and the moment you read this.",
     "remoteImages_other": "Opening this note fetched images from {{count}} other sites — {{hosts}} — so each of them was told your address and the moment you read this.",
     "refusedLink": "This address is not one the reading surface follows, so the text stays and the link does not.",
@@ -446,7 +456,9 @@
     "space": "Subscription space",
     "planChip": "{{plan}} · {{quota}}",
     "plan": {
-      "individual": "Individual plan"
+      "individual": "Individual plan",
+      "free": "Free subscription",
+      "enterprise": "Enterprise subscription"
     },
     "of": "of {{quota}}",
     "free": "{{free}} free",
@@ -543,6 +555,7 @@
       "VALIDATION": "That document was refused.",
       "NOT_FOUND": "The upload was not found. Choose the file again.",
       "INTERNAL": "Something went wrong on our side. Try again.",
+      "INTERRUPTED": "The transfer stopped before it finished, and nothing of it was kept. Try again.",
       "KEPT_UNREADABLE": "That export could not be read. Try again, or download it and import the file.",
       "HASH_MISMATCH": "The bytes that arrived do not match the hash that was declared, so nothing was kept. Ask the agent to send the file again.",
       "TYPE_MISMATCH": "The bytes that arrived are not of the declared type, so nothing was kept."
@@ -1164,6 +1177,7 @@
         "clientId": "Client ID",
         "prompt": "I want to connect MemorySmith to Muse through MCP.\n\nThe MCP server is remote, at {{endpoint}}"
       },
+      "known": "MemorySmith knows {{name}}. When you allow it, the connector's page confirms it in green if it is published at <b>{{publishedAt}}</b> and sends its access to <b>{{sentTo}}</b>. Any other address gets an orange alert, and Allow waits for you to type a word.",
       "sameAccount": "Whichever tool you use, sign in with the same account you are reading this with: the assistant reaches exactly the notebooks you reach, with exactly your permissions, and every change it makes is recorded under your name."
     },
     "agent": {
@@ -1303,6 +1317,8 @@
       "NoteUpdated": "Written",
       "NoteMoved": "Moved",
       "NoteReordered": "Reordered",
+      "NoteArchived": "Archived",
+      "NoteUnarchived": "Unarchived",
       "NoteDeleted": "Deleted",
       "EditSession": "Edited"
     },
@@ -1381,7 +1397,9 @@
       "changeExplained": "Reducing access applies at once. Increasing it waits for the person to accept again.",
       "licence": "This notebook is a model. Whoever you share it with may reuse and republish it freely, the community included: every distribution of a model is under CC0 1.0.",
       "licenceNoCommunity": "This notebook is a model. Whoever you share it with may reuse and republish it freely: every distribution of a model is under CC0 1.0.",
-      "acceptLicence": "I accept that this model is distributed under CC0 1.0"
+      "acceptLicence": "I accept that this model is distributed under CC0 1.0",
+      "pickMember": "Type two letters of the name or e-mail of a member of your organization to pick them, or type any e-mail.",
+      "members": "Members of your organization"
     },
     "state": {
       "pending": "Waiting",
@@ -1415,6 +1433,27 @@
       "contentEditor": "Also writes, moves and deletes notes and keeps files. The folders, the Guidance and the Templates stay yours to change.",
       "notebookEditor": "Also creates, edits and deletes folders, the Guidance and the Templates. Sharing and deleting the notebook stay with you.",
       "modelReader": "Reads this model as it stands, and its history, and creates notebooks from it, and never opens the notebook itself."
+    },
+    "invite": {
+      "title": "{{email}} has no MemorySmith subscription yet.",
+      "body": "Invite this person to MemorySmith? They receive an e-mail with the link, sign in with the Google or Microsoft account of that same address, get a subscription of 50 MB, and find this notebook waiting for them to accept it.",
+      "confirm": "Invite",
+      "sending": "Inviting…",
+      "decline": "Not now",
+      "sent": "Invitation sent to {{email}}. The notebook waits for them for 7 days.",
+      "shared": "Done. The notebook is waiting for the answer of {{email}}.",
+      "invited": "Invited",
+      "expired": "Invitation expired",
+      "again": "Send again",
+      "sentAgain": "Sent again. The invitation holds for 7 more days.",
+      "cancel": "Cancel invitation",
+      "errors": {
+        "noSubscription": "This e-mail has no MemorySmith subscription.",
+        "notInvitable": "This e-mail cannot be invited.",
+        "dailyEmails": "You reached today's limit of different e-mails. Try again tomorrow.",
+        "sentToday": "This person was already sent a message of yours today. Send it again tomorrow.",
+        "tooManyOffers": "Too many notebooks already wait for this person."
+      }
     }
   },
   "notifications": {
@@ -1647,12 +1686,15 @@
     "referenceExample": "name",
     "sharedBy": "Shared with you by {{owner}}. You read this model as it stands, and its history, and create notebooks from it; the notebook it is stays with its owner.",
     "community": "Community",
-    "publishHint": "Publishing shows the model as it stands, and the history of its changes without who made them, to every person signed in to MemorySmith.app, by the name of your account and never your e-mail; whoever reads it creates notebooks from it. You withdraw it at any time.",
+    "publishHint": "Publishing shows the model as it stands, and the history of its changes without who made them, to every person signed in to MemorySmith.app, by the name of your account and never your e-mail; whoever reads it creates notebooks from it. You withdraw it at any time, and so may the operator of this installation, saying why.",
     "publishLicence": "Every distribution of a model is under CC0 1.0: anybody may reuse and republish it freely, the community included.",
     "publish": "Publish to the community",
     "publishNeedsName": "Write your name in your profile first: the catalog shows it, never your e-mail.",
     "publishedAs": "Published by {{author}}, in {{language}}.",
     "withdraw": "Withdraw from the community",
+    "withdrawnByOperator": "Withdrawn by the operator of this installation",
+    "withdrawalReason": "Reason: {{reason}}",
+    "withdrawnPublishAgain": "You may publish it again: it is a new publication, whose history starts then.",
     "tabs": {
       "about": "About the model",
       "parameters": "Parameters",
@@ -1686,6 +1728,7 @@
       "NotebookTagged": "Notebook tags set",
       "ModelPublished": "Model published to the community",
       "ModelWithdrawn": "Model withdrawn from the community",
+      "ModelWithdrawnByOperator": "Model withdrawn from the community by the operator of this installation",
       "GuidanceUpdated": "Guidance written",
       "GuidanceDeleted": "Guidance deleted",
       "AgentProfileUpdated": "Agent profile written",
@@ -1715,7 +1758,9 @@
       "NoteReordered": "Note reordered",
       "NoteMoved": "Note moved",
       "NoteDeleted": "Note deleted",
-      "NoteRestored": "Note restored"
+      "NoteRestored": "Note restored",
+      "NoteArchived": "Note archived",
+      "NoteUnarchived": "Note unarchived"
     },
     "folderNotes_one": "{{count}} note",
     "folderNotes_other": "{{count}} notes",
@@ -1769,7 +1814,8 @@
       "es": "Spanish"
     },
     "help": "Models other people published, free to use (CC0). Open one to read it as it stands, and its history, and create a notebook of your own from it. To find one by name, use the search at the top.",
-    "historyHint": "Every change of this model, the newest first, and the line its author left."
+    "historyEmpty": "Nothing changed since it was published.",
+    "historyHint": "Every change of this model since it was published, the newest first, and the line its author left."
   },
   "globalSearch": {
     "clear": "Clear the search",
@@ -1999,6 +2045,9 @@
     "deletedNotebook": "(deleted)",
     "sharedNotebook": "(shared with you)",
     "byPerson": "by {{person}}",
+    "byOperator": "by the operator of this installation",
+    "operator": "The operator of this installation",
+    "reason": "Reason: {{reason}}",
     "byAgent": "by {{agent}} for {{person}}",
     "byAgentAs": "by {{agent}} as <profile>{{profile}}</profile> for {{person}}",
     "session": "session …{{session}}",
@@ -2081,9 +2130,73 @@
     "failed": "The assistants could not be read or changed. Try again.",
     "connectedAt": "Connected {{date}}",
     "lastUsedAt": "last used {{date}}",
+    "unexpected": "Allowed at addresses that match no assistant MemorySmith knows: published at {{publishedAt}}, access sent to {{sentTo}}.",
     "disconnect": "Disconnect",
     "keep": "Keep it",
     "confirmTitle": "Disconnect {{name}}?",
     "confirm": "{{name}} stops reaching your notebooks at once, reads included. To use it again, connect it again from the assistant."
+  },
+  "free": {
+    "notice": {
+      "label": "The free subscription",
+      "title": "This is the free subscription.",
+      "body": "You can read its notebooks here and through any assistant you connect, but it keeps nothing of yours. To write your own notebooks, ask for a subscription.",
+      "requested": "Your request for a subscription was sent. The platform administrator will be in touch; until then, the free subscription stays open to you.",
+      "limitTitle": "Today's free limit was reached.",
+      "limitBody": "The free subscription answers a limited number of requests a day. It opens again on {{when}}. A subscription of your own has no such limit."
+    },
+    "ask": {
+      "action": "Ask for a subscription",
+      "sending": "Sending…"
+    },
+    "none": {
+      "body": "This account reaches no subscription yet. A subscription is what holds your notebooks: ask for one, and the platform administrator will be in touch.",
+      "placesTaken": "The free places are taken for now, so this account reaches no notebook yet. You can still ask for a subscription of your own, and the platform administrator will be in touch.",
+      "sent": "Your request was sent. The platform administrator will be in touch; you can sign out now."
+    },
+    "errors": {
+      "readOnly": "The free subscription keeps nothing, so nothing was saved. To write your own notebooks, ask for a subscription from the notice at the top of the page.",
+      "dailyLimit": "Today's free limit was reached. It opens again tomorrow (UTC); a subscription of your own, asked for from the notice at the top of the page, has no such limit.",
+      "edition": "Your name and picture come from the account you sign in with, Google or Microsoft, and are changed there."
+    }
+  },
+  "members": {
+    "menu": "Members",
+    "title": "Members",
+    "help": "The people of your organization who use MemorySmith, with the name, e-mail and picture of each. Nobody sees another person's notebooks: to give somebody one of yours, share it from its card, where they are offered by name.",
+    "you": "you",
+    "empty": "Nobody of your organization has signed in yet.",
+    "search": "Search by name or e-mail",
+    "noMatch": "No member matches.",
+    "columns": {
+      "name": "Name",
+      "email": "E-mail"
+    }
+  },
+  "invitations": {
+    "menu": "Invitations",
+    "title": "Invitations",
+    "help": "The people you invited to MemorySmith by sharing a notebook, and what became of each invitation. To invite somebody, share a notebook with their e-mail.",
+    "empty": "You have not invited anybody yet. Share a notebook with the e-mail of somebody who does not use MemorySmith, and the invitation appears here.",
+    "erased": "E-mail erased",
+    "joinedOn": "Came in on {{day}}",
+    "columns": {
+      "email": "E-mail",
+      "notebook": "Notebook",
+      "invited": "Invited on",
+      "outcome": "Status"
+    },
+    "outcome": {
+      "waiting": "Waiting",
+      "joined": "Came in",
+      "expired": "Expired",
+      "canceled": "Canceled"
+    },
+    "refuse": {
+      "body": "No longer want invitations from MemorySmith at this e-mail? Confirm, and nobody can send you another.",
+      "action": "Receive no other invitation",
+      "done": "Done. This e-mail receives no other invitation from MemorySmith.",
+      "failed": "It could not be recorded now. Try again in a moment."
+    }
   }
 }

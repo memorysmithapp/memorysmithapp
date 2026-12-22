@@ -292,12 +292,7 @@ export class LinkReprojection {
     const graph = this.deps.graphFor(subscriptionOf(plan.subscriptionId));
     // The note item carries what the notebook ANSWERS to and nothing else: the
     // targets belong to this plan, not to the projection.
-    const refs = plan.notes.map(({ noteId, name, aliases, folderId }): NoteRef => ({
-      noteId,
-      name,
-      aliases,
-      folderId,
-    }));
+    const refs = plan.notes.map(({ targets: _targets, ...ref }): NoteRef => ref);
     await graph.forgetLinks(plan.notebookId);
     await graph.seedNotes(plan.notebookId, refs);
     // No link is left and every spelling is indexed: from here on the partition
@@ -329,7 +324,8 @@ export class LinkReprojection {
             ...ENTITIES.ExpressionAttributeValues,
             ':pk': `S#${subscriptionId.value}#NOTEBOOK#${notebookId}`,
           },
-          ProjectionExpression: 'PK, #entity, noteId, folderId, bodyRef, #name, deletedAt',
+          ProjectionExpression:
+            'PK, #entity, noteId, folderId, bodyRef, #name, deletedAt, archivedBy',
           ...(startKey ? { ExclusiveStartKey: startKey } : {}),
         }),
       );
@@ -358,6 +354,7 @@ export class LinkReprojection {
         name: noteName(markdown) ?? '',
         aliases: extractFrontmatterAliases(markdown),
         targets: extractReferences(markdown),
+        ...(item['archivedBy'] ? { archived: true } : {}),
       });
     }
     return notes;

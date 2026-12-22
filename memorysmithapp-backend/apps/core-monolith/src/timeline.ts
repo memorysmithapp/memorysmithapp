@@ -105,7 +105,12 @@ export async function linesOfConnections(
 const within = (at: Instant, from: Instant | null, to: Instant | null): boolean =>
   (!from || !at.isBefore(from)) && (!to || at.isAtOrBefore(to));
 
-/** The steps of a Work session that fall in the period, as lines (RN-AUD-017). */
+/**
+ * The steps of a Work session that fall in the period, as lines (RN-AUD-017).
+ * The session comes narrowed to the notebook (RN-KNW-103), so an intent is
+ * named by when it was added rather than by its place: the same intent read
+ * under two notebooks is one line.
+ */
 export function linesOfSession(
   session: WorkSession,
   notebookId: string,
@@ -133,11 +138,11 @@ export function linesOfSession(
       detail: {},
     });
   }
-  session.intents.forEach((intent, index) => {
+  session.intents.forEach((intent) => {
     if (!within(intent.addedAt, from, to)) return;
     lines.push({
       ...base,
-      id: `${session.sessionId}#intent#${index}`,
+      id: `${session.sessionId}#intent#${intent.addedAt.toISOString()}#${intent.kind}`,
       at: intent.addedAt.toISOString(),
       kind: 'WorkIntentAdded',
       profile: intent.profile?.name ?? null,

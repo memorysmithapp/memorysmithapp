@@ -67,6 +67,8 @@ export class Note {
     private _version: number,
     /** The context the live revision was written against, as declared (#348). */
     private _context: NoteContextRecord | null = null,
+    /** Who archived it and when, or null when it is not archived (#740). */
+    private _archivedBy: Authorship | null = null,
   ) {}
 
   /**
@@ -127,6 +129,7 @@ export class Note {
     deletedAt: Instant | null;
     version: number;
     context?: NoteContextRecord | null;
+    archivedBy?: Authorship | null;
   }): Note {
     return new Note(
       input.id,
@@ -141,6 +144,7 @@ export class Note {
       input.deletedAt,
       input.version,
       input.context ?? null,
+      input.archivedBy ?? null,
     );
   }
 
@@ -178,6 +182,13 @@ export class Note {
   }
   get isDeleted(): boolean {
     return this._deletedAt !== null;
+  }
+  /** Who archived the note, and when; null when it is not archived (RN-KNW-120). */
+  get archivedBy(): Authorship | null {
+    return this._archivedBy;
+  }
+  get isArchived(): boolean {
+    return this._archivedBy !== null;
   }
   /** What the live revision recorded of the context it was written against (#348). */
   get context(): NoteContextRecord | null {
@@ -266,6 +277,7 @@ export class Note {
         name: this._name,
         ...(message && message.trim().length > 0 ? { message: message.trim() } : {}),
         ...(session ? { session } : {}),
+        ...this.archivedMark(),
       },
       ref,
       delta,
@@ -332,10 +344,53 @@ export class Note {
         toNotebookId: destination.notebookId.value,
         toFolderId: destination.folderId.value,
         position: destination.position.value,
+        ...this.archivedMark(),
       },
       this._bodyRef,
     );
     return ok();
+  }
+
+  /**
+   * Sets the note aside (RN-KNW-120). It is a state of the note, as its
+   * position is, and not of its content: no revision is written, and the note
+   * keeps its name, its place and its links. False when it already was.
+   */
+  archive(by: Authorship): Result<boolean, DomainError> {
+    if (this.isDeleted) return err(DomainError.notFound('This note is deleted'));
+    if (this.isArchived) return ok(false);
+    this._archivedBy = by;
+    this.recordArchiving('NoteArchived', by);
+    return ok(true);
+  }
+
+  /** Brings an archived note back as it was. False when it was not archived. */
+  unarchive(by: Authorship): Result<boolean, DomainError> {
+    if (this.isDeleted) return err(DomainError.notFound('This note is deleted'));
+    if (!this.isArchived) return ok(false);
+    this._archivedBy = null;
+    this.recordArchiving('NoteUnarchived', by);
+    return ok(true);
+  }
+
+  /** The content reference travels with it, as it does with a move (#141). */
+  private recordArchiving(type: 'NoteArchived' | 'NoteUnarchived', by: Authorship): void {
+    this._updatedBy = by;
+    this.record(
+      type,
+      by,
+      {
+        notebookId: this._notebookId.value,
+        noteId: this.id.value,
+        folderId: this._folderId.value,
+      },
+      this._bodyRef,
+    );
+  }
+
+  /** What every other event of an archived note says of its state (#740). */
+  private archivedMark(): { archived?: true } {
+    return this.isArchived ? { archived: true } : {};
   }
 
   /**
@@ -362,6 +417,7 @@ export class Note {
         notebookId: this._notebookId.value,
         noteId: this.id.value,
         folderId: this._folderId.value,
+        ...this.archivedMark(),
       },
       null,
       -this._bodyRef.bytes,

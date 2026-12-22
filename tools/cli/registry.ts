@@ -8,7 +8,8 @@
  */
 
 import { join } from 'node:path';
-import { MAINTENANCE_JOBS } from '../commands/lib/maintenance.js';
+import { CATALOG_SUBCOMMANDS } from '../commands/lib/catalog.js';
+import { jobSummary, MAINTENANCE_JOBS } from '../commands/lib/maintenance.js';
 import { REPOSITORY_ROOT } from '../commands/lib/repository.js';
 
 const TOOLS = join(REPOSITORY_ROOT, 'tools');
@@ -46,8 +47,95 @@ export const GROUPS: readonly Group[] = [
         usage: [
           'pnpm tools onboard --environment staging [--email ana@example.com] [--name Ana]',
           '  [--quota 1GB] [--status active] [--set-password | --federated] [--locale en_US]',
+          '  On an open installation it is the invitation: the message says a subscription waits,',
+          '  and the person signs in with the Google or Microsoft account of that address.',
         ],
         runner: { kind: 'tsx', entry: join(TOOLS, 'commands/onboard.ts') },
+      },
+    ],
+  },
+  {
+    name: 'Platform',
+    summary:
+      "What the platform administrator decides, through the platform's routes: the free subscription of an open installation (#705), the enterprise subscription of an organization's (#707), a model of the community taken out (RN-PRT-100)",
+    commands: [
+      {
+        name: 'free',
+        summary: 'The free subscription: its daily limit, its ceiling of seats and how full it is',
+        usage: [
+          'pnpm tools free --environment production [--daily-limit 1000|none] [--seats 100|none]',
+        ],
+        runner: { kind: 'tsx', entry: join(TOOLS, 'commands/free.ts') },
+      },
+      {
+        name: 'subscriptions',
+        summary: 'The requests for a subscription waiting, and approving one',
+        usage: [
+          'pnpm tools subscriptions --environment production',
+          '  [--approve <subscriptionId|e-mail>] [--status active|trial]',
+        ],
+        runner: { kind: 'tsx', entry: join(TOOLS, 'commands/subscriptions.ts') },
+      },
+      {
+        name: 'invitations',
+        summary:
+          'Who invited whom by sharing a notebook, and how many e-mails a person shares with in a day',
+        usage: ['pnpm tools invitations --environment production [--daily-emails 100]'],
+        runner: { kind: 'tsx', entry: join(TOOLS, 'commands/invitations.ts') },
+      },
+      {
+        name: 'enterprise',
+        summary:
+          'The enterprise subscription: opening it, its members and their storages, the migration',
+        usage: [
+          'pnpm tools enterprise --environment acme [--open | --members | --suspend | --reactivate]',
+          'pnpm tools enterprise --environment acme --migrate [--apply]',
+          '  A dry run lists what would be linked, and the subscriptions of platform administrators',
+          '  left out, to cancel by hand; --apply links them.',
+          'pnpm tools enterprise --environment acme --member ana@example.com',
+          '  --suspend | --reactivate | --quota 500MB|1GB|2GB',
+          'pnpm tools enterprise --environment acme --remove ana@example.com',
+          '  Only with SIGN_IN=password: takes the member away, keeping the storage, and deletes',
+          "  the account. Through the organization's provider, leaving is the provider's act.",
+        ],
+        runner: { kind: 'tsx', entry: join(TOOLS, 'commands/enterprise.ts') },
+      },
+      {
+        name: 'catalog',
+        summary: 'The community catalog: taking a published model out of it, saying why',
+        usage: [
+          'pnpm tools catalog withdraw --environment production --model <publicId> --reason "<text>"',
+          '  --model is the public identifier of the model, the 26 characters at the end of its',
+          '  address in the community. Its owner reads that the operator of this installation',
+          '  withdrew it, and the reason, and may publish it again, as a new publication.',
+        ],
+        runner: { kind: 'tsx', entry: join(TOOLS, 'commands/catalog.ts') },
+        subcommandsHeading: 'Subcommands',
+        subcommands: CATALOG_SUBCOMMANDS,
+      },
+      {
+        name: 'accounts',
+        summary:
+          'Accounts that never signed in, and idle seats of the free subscription; changes only with --apply',
+        usage: [
+          'pnpm tools accounts --environment production [--days 7] [--idle-days 30] [--apply]',
+          "  It never runs by itself; on production, only on the owner's go-ahead.",
+        ],
+        runner: { kind: 'tsx', entry: join(TOOLS, 'commands/accounts.ts') },
+      },
+      {
+        name: 'inbox',
+        summary:
+          'The mail the addresses of the environment received (#731): list, read, and answer; sends only with --send',
+        usage: [
+          'pnpm tools inbox --environment production',
+          'pnpm tools inbox read <id> --environment production [--to <folder>]',
+          'pnpm tools inbox reply <id> --file <answer.txt> --environment production [--send]',
+          '  read prints the message and saves it whole, with its attachments, to inbox-<id>;',
+          '  reply answers from the address that received it, threaded under it, and keeps',
+          '  the answer in the bucket. It runs with the credentials of the environment.',
+        ],
+        runner: { kind: 'tsx', entry: join(TOOLS, 'commands/inbox.ts') },
       },
     ],
   },
@@ -62,13 +150,11 @@ export const GROUPS: readonly Group[] = [
           'pnpm tools data <job> [--environment staging] [--apply]',
           'pnpm tools data purge-unnamed-files [--environment staging] [--older-than 24] [--apply]',
           'pnpm tools data reproject-links --environment staging --follow <execution>',
+          'pnpm tools data import-free --environment production --file samples.notebook [--name Samples] [--apply]',
         ],
         runner: { kind: 'tsx', entry: join(TOOLS, 'commands/maintenance.ts') },
         subcommands: Object.fromEntries(
-          Object.entries(MAINTENANCE_JOBS).map(([name, job]) => [
-            name,
-            'deletes' in job ? `deletes ${job.deletes}` : `rebuilds ${job.rebuilds}`,
-          ]),
+          Object.entries(MAINTENANCE_JOBS).map(([name, job]) => [name, jobSummary(job)]),
         ),
       },
     ],
@@ -79,7 +165,7 @@ export const GROUPS: readonly Group[] = [
     commands: [
       {
         name: 'report',
-        summary: 'What the account costs, or the accounts of an environment and what each one uses',
+        summary: 'What the accounts cost, or the accounts of an environment and what each one uses',
         usage: [
           'pnpm tools report costs [--month 2026-11] [--months 3] [--environment production] [--json]',
           'pnpm tools report subscriptions [--environment production] [--json]',
@@ -88,7 +174,7 @@ export const GROUPS: readonly Group[] = [
         subcommandsHeading: 'Reports',
         subcommands: {
           costs:
-            'Cost Explorer by app:environment, app:project and service, and per person of the environment',
+            'Cost Explorer by member account, app:environment, app:project and service; per person, staging aside',
           subscriptions:
             'Per account: password, last activity, writes, clients, subscription, notebook counts',
         },
@@ -153,6 +239,16 @@ export function helpOf(command: Command): string {
     }
   }
   return lines.join('\n');
+}
+
+/**
+ * Whether the arguments of a command ask for its help: `--help` or `-h`
+ * anywhere after the command or its subcommand (#704), up to a `--` that hands
+ * the rest on untouched.
+ */
+export function asksForHelp(args: readonly string[]): boolean {
+  const end = args.indexOf('--');
+  return (end === -1 ? args : args.slice(0, end)).some((arg) => arg === '--help' || arg === '-h');
 }
 
 /** The process a command runs as: an executable and its arguments, with no shell. */

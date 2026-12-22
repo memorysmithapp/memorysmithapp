@@ -7,9 +7,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { CognitoIdentityProviderClient } from '@aws-sdk/client-cognito-identity-provider';
 
 type Handler = (event: {
   triggerSource?: string;
+  userPoolId?: string;
+  userName?: string;
   request: {
     userAttributes: Record<string, string>;
     groupConfiguration?: { groupsToOverride?: string[] };
@@ -143,6 +146,82 @@ describe('the face of a federated person, on every sign-in (RN-ACC-046, #561)', 
     expect(putsOf(off)).toEqual([]);
   });
 
+  it('draws the initials on a sign-in through Microsoft, never the photo Google gave before (#705)', async () => {
+    process.env['FACES'] = 'on';
+    const send = vi
+      .spyOn(DynamoDBDocumentClient.prototype, 'send')
+      .mockImplementation(async (command: unknown) => {
+        const name = (command as { constructor: { name: string } }).constructor.name;
+        if (name === 'QueryCommand') {
+          return { Items: [{ subscriptionId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', isDefault: true }] };
+        }
+        const sk = (command as { input: { Key?: { SK?: string } } }).input.Key?.SK ?? '';
+        if (sk.startsWith('AVATAR#')) {
+          // What the last sign-in through Google kept.
+          return {
+            Item: {
+              source: 'upload',
+              mime: 'image/jpeg',
+              picture: new Uint8Array([0xff, 0xd8, 0xff]),
+            },
+          };
+        }
+        return { Item: { status: 'active' } };
+      });
+
+    await handler({
+      triggerSource: 'TokenGeneration_HostedAuth',
+      request: {
+        userAttributes: {
+          ...federated,
+          // The pool maps Microsoft's claim over the address Google left.
+          picture: 'https://graph.microsoft.com/v1.0/me/photo/$value',
+        },
+      },
+    });
+
+    expect(putsOf(send)).toEqual([
+      expect.objectContaining({ SK: `AVATAR#${attributes.sub}`, source: 'initials' }),
+    ]);
+  });
+
+  it('keeps the name of a member of the enterprise subscription on their item, only when it changed (#738)', async () => {
+    process.env['FACES'] = 'on';
+    const send = vi
+      .spyOn(DynamoDBDocumentClient.prototype, 'send')
+      .mockImplementation(async (command: unknown) => {
+        const name = (command as { constructor: { name: string } }).constructor.name;
+        if (name === 'QueryCommand') {
+          return { Items: [{ subscriptionId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', isDefault: true }] };
+        }
+        const sk = (command as { input: { Key?: { SK?: string } } }).input.Key?.SK ?? '';
+        if (sk === 'META') {
+          return { Item: { status: 'active', enterpriseId: '00000000000000000000000ENT' } };
+        }
+        return {};
+      });
+
+    await handler({
+      triggerSource: 'TokenGeneration_HostedAuth',
+      request: { userAttributes: { ...federated, name: ' Ana Lima ' } },
+    });
+
+    const renamed = send.mock.calls
+      .map(
+        ([command]) =>
+          command as unknown as { constructor: { name: string }; input: Record<string, unknown> },
+      )
+      .filter((command) => command.constructor.name === 'UpdateCommand')
+      .map((command) => command.input);
+    expect(renamed).toEqual([
+      expect.objectContaining({
+        Key: { PK: 'S#00000000000000000000000ENT', SK: `PERSON#${attributes.sub}` },
+        ExpressionAttributeValues: { ':name': 'Ana Lima' },
+        ConditionExpression: expect.stringContaining('#name <> :name'),
+      }),
+    ]);
+  });
+
   it('issues the token as it would have when keeping the face fails', async () => {
     process.env['FACES'] = 'on';
     vi.spyOn(DynamoDBDocumentClient.prototype, 'send').mockImplementation(
@@ -197,11 +276,13 @@ describe('a person the directory of the organization dropped, on a refresh (RN-A
     handler({ triggerSource: 'TokenGeneration_RefreshTokens', request: { userAttributes } });
 
   beforeAll(() => {
+    process.env['DIRECTORY'] = 'entra';
     process.env['PICTURES_TENANT'] = 'acme-tenant';
     process.env['PICTURES_CLIENT_ID'] = 'acme-client';
     process.env['PICTURES_SECRET_ID'] = 'acme-secret';
   });
   afterAll(() => {
+    delete process.env['DIRECTORY'];
     delete process.env['PICTURES_TENANT'];
     delete process.env['PICTURES_CLIENT_ID'];
     delete process.env['PICTURES_SECRET_ID'];
@@ -216,6 +297,49 @@ describe('a person the directory of the organization dropped, on a refresh (RN-A
     expect(asked.searchParams.get('$filter')).toBe(
       "userPrincipalName eq 'ana@example.com' or mail eq 'ana@example.com'",
     );
+  });
+
+  it('ends every session of the account before refusing, so the next try reads a revoked token (#739)', async () => {
+    linkedToOne();
+    directoryAnswering([{ accountEnabled: false }]);
+    const signOut = vi
+      .spyOn(CognitoIdentityProviderClient.prototype, 'send')
+      .mockImplementation(async () => ({}));
+    await expect(
+      handler({
+        triggerSource: 'TokenGeneration_RefreshTokens',
+        userPoolId: 'us-east-1_pool',
+        userName: 'acme_f3b1c2d4',
+        request: { userAttributes: federated },
+      }),
+    ).rejects.toThrow('disabled');
+    const command = signOut.mock.calls[0]?.[0] as unknown as {
+      constructor: { name: string };
+      input: unknown;
+    };
+    expect(command.constructor.name).toBe('AdminUserGlobalSignOutCommand');
+    expect(command.input).toEqual({ UserPoolId: 'us-east-1_pool', Username: 'acme_f3b1c2d4' });
+  });
+
+  it('refuses all the same when the sessions could not be ended, and ends none of a person still there', async () => {
+    linkedToOne();
+    directoryAnswering([]);
+    const signOut = vi
+      .spyOn(CognitoIdentityProviderClient.prototype, 'send')
+      .mockRejectedValue(new Error('AccessDenied'));
+    const event = {
+      triggerSource: 'TokenGeneration_RefreshTokens',
+      userPoolId: 'us-east-1_pool',
+      userName: 'acme_f3b1c2d4',
+      request: { userAttributes: federated },
+    };
+    await expect(handler(event)).rejects.toThrow('no longer holds');
+    expect(signOut).toHaveBeenCalledTimes(1);
+
+    signOut.mockClear();
+    directoryAnswering([{ accountEnabled: true }]);
+    await handler(event);
+    expect(signOut).not.toHaveBeenCalled();
   });
 
   it('refuses the refresh of a person the directory no longer holds', async () => {
@@ -250,5 +374,135 @@ describe('a person the directory of the organization dropped, on a refresh (RN-A
     await refresh(federated);
     expect(fetchMock).not.toHaveBeenCalled();
     process.env['PICTURES_TENANT'] = 'acme-tenant';
+  });
+
+  it('asks nobody where the installation declares no directory, even with an Entra tenant (IDP_DIRECTORY)', async () => {
+    delete process.env['DIRECTORY'];
+    try {
+      linkedToOne();
+      const fetchMock = directoryAnswering([]);
+      expect(claimsOf(await refresh(federated))['subscription_id']).toBe(
+        '01ARZ3NDEKTSV4RRFFQ69G5FAV',
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      process.env['DIRECTORY'] = 'entra';
+    }
+  });
+});
+
+describe("a member's storage carries the status of the enterprise subscription too (#707, RN-SUB-033)", () => {
+  const STORAGE = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+  const ENTERPRISE = '00000000000000000000000ENT';
+
+  /** A member linked to their storage, with each META's status as given. */
+  function member(storage: string, enterprise: string | null) {
+    return vi
+      .spyOn(DynamoDBDocumentClient.prototype, 'send')
+      .mockImplementation(async (command: unknown) => {
+        const name = (command as { constructor: { name: string } }).constructor.name;
+        if (name === 'QueryCommand')
+          return { Items: [{ subscriptionId: STORAGE, isDefault: true }] };
+        const pk = (command as { input: { Key?: { PK?: string } } }).input.Key?.PK ?? '';
+        if (pk === `S#${ENTERPRISE}`) return enterprise ? { Item: { status: enterprise } } : {};
+        return { Item: { status: storage, enterpriseId: ENTERPRISE } };
+      });
+  }
+
+  it("carries the storage's own status while the enterprise subscription grants access", async () => {
+    member('active', 'active');
+    const claims = claimsOf(await handler({ request: { userAttributes: attributes } }));
+    expect(claims['subscription_id']).toBe(STORAGE);
+    expect(claims['subscription_status']).toBe('active');
+
+    vi.restoreAllMocks();
+    member('suspended', 'trial');
+    expect(
+      claimsOf(await handler({ request: { userAttributes: attributes } }))['subscription_status'],
+    ).toBe('suspended');
+  });
+
+  it('carries the status of the enterprise subscription while it grants no access', async () => {
+    member('active', 'suspended');
+    const claims = claimsOf(await handler({ request: { userAttributes: attributes } }));
+    expect(claims['subscription_id']).toBe(STORAGE);
+    expect(claims['subscription_status']).toBe('suspended');
+  });
+
+  it('keeps the storage status when the enterprise subscription cannot be found', async () => {
+    member('active', null);
+    expect(
+      claimsOf(await handler({ request: { userAttributes: attributes } }))['subscription_status'],
+    ).toBe('active');
+  });
+
+  it('reads no enterprise subscription for a storage that belongs to none', async () => {
+    const send = linkedToOne();
+    await handler({ request: { userAttributes: attributes } });
+    const keys = send.mock.calls.map(
+      ([command]) => (command as { input: { Key?: { PK?: string } } }).input.Key?.PK,
+    );
+    expect(keys).not.toContain(`S#${ENTERPRISE}`);
+  });
+});
+
+describe('the invitation an address has open, on a sign-in of the open edition (#741, RN-SUB-038)', () => {
+  const PLACE = {
+    subscriptionId: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
+    isOwner: true,
+    isDefault: true,
+  };
+  const asked = (send: ReturnType<typeof linkedToOne>) =>
+    send.mock.calls.some(([command]) =>
+      String((command as { input: { Key?: { SK?: string } } }).input.Key?.SK ?? '').startsWith(
+        'INVITEE#',
+      ),
+    );
+  /** The table with a subscription of the person's own, and the invitation read failing. */
+  function invitationFails() {
+    return vi
+      .spyOn(DynamoDBDocumentClient.prototype, 'send')
+      .mockImplementation(async (command: unknown) => {
+        const { constructor, input } = command as {
+          constructor: { name: string };
+          input: { Key?: { SK?: string } };
+        };
+        if (constructor.name === 'QueryCommand') return { Items: [PLACE] };
+        if (input.Key?.SK?.startsWith('INVITEE#')) throw new Error('the table is away');
+        return { Item: { status: 'active' } };
+      });
+  }
+
+  beforeAll(() => {
+    process.env['FREE'] = 'on';
+  });
+  afterAll(() => {
+    delete process.env['FREE'];
+  });
+
+  it('is looked up for a person of a provider, whose sign-in stands when that fails', async () => {
+    const send = invitationFails();
+    const claims = claimsOf(
+      await handler({
+        triggerSource: 'TokenGeneration_HostedAuth',
+        request: {
+          userAttributes: {
+            ...attributes,
+            identities: JSON.stringify([{ providerName: 'Google', userId: '1' }]),
+          },
+        },
+      }),
+    );
+    expect(asked(send)).toBe(true);
+    expect(claims['subscription_id']).toBe(PLACE.subscriptionId);
+  });
+
+  it('is never looked up for an account with a password, whose address nobody proved', async () => {
+    const send = invitationFails();
+    await handler({
+      triggerSource: 'TokenGeneration_HostedAuth',
+      request: { userAttributes: attributes },
+    });
+    expect(asked(send)).toBe(false);
   });
 });

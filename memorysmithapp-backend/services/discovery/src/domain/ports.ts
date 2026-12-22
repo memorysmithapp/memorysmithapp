@@ -21,6 +21,8 @@ export interface NoteRef {
   /** The alternative spellings the frontmatter declares. */
   readonly aliases: readonly string[];
   readonly folderId: string;
+  /** Set only on an archived note (#740), which every reader of the graph marks. */
+  readonly archived?: true;
 }
 
 export interface LinkTarget {
@@ -369,6 +371,8 @@ export interface ProjectedNote {
   readonly contentRef: { contentId: string; versionId: string } | null;
   /** Deleted or purged: the note takes part in nothing any more. */
   readonly gone: boolean;
+  /** Set only on an archived note (#740). */
+  readonly archived?: true;
 }
 
 export interface ProjectedVersions {

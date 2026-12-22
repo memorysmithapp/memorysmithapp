@@ -1,17 +1,20 @@
 /**
- * Reads what the account costs and who uses an environment, and writes nothing
- * anywhere (#580).
+ * Reads what the accounts cost and who uses an environment, and writes nothing
+ * anywhere (#580, #704).
  *
  *   pnpm tools report costs [--month 2026-11] [--months 3] [--environment production] [--json]
  *   pnpm tools report subscriptions --environment production [--json]
  *
  * With credentials of the account (the default chain, AWS_PROFILE). `costs`
- * reads Cost Explorer, grouped by the tags `app:environment` and `app:project`,
- * and divides what serves production by the people of the environment named.
- * `subscriptions` reads the pool, the subscriptions, the connectors and the shares of
- * Access, the keys of the notebooks of Knowledge, and who wrote when in the
- * audit trail: never a name of a notebook, a payload or a note. The reading
- * itself is in `lib/reports.ts`.
+ * reads Cost Explorer, grouped by the tags `app:environment` and `app:project`
+ * and by service; from the management account of an organization, by member
+ * account first. It divides what serves production by the people of the
+ * environment named, when that environment serves people and the credentials
+ * are of its account; staging gets no cost per person. `subscriptions` reads
+ * the pool, the subscriptions, the connectors and the shares of Access, the
+ * keys of the notebooks of Knowledge, and who wrote when in the audit trail:
+ * never a name of a notebook, a payload or a note. The reading itself is in
+ * `lib/cost-explorer.ts` and `lib/reports.ts`.
  */
 
 import { CloudFormationClient, DescribeStacksCommand } from '@aws-sdk/client-cloudformation';
@@ -27,14 +30,20 @@ import {
   type AttributeValue,
   type ScanCommandInput,
 } from '@aws-sdk/client-dynamodb';
+import { DescribeOrganizationCommand, OrganizationsClient } from '@aws-sdk/client-organizations';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { unmarshall } from '@aws-sdk/util-dynamodb';
 import { parseArgs } from 'node:util';
-import { declaredEnvironment, stackIdOf } from './lib/environments.js';
+import { readCosts, readsByMemberAccount } from './lib/cost-explorer.js';
+import {
+  declaredAccounts,
+  declaredEnvironment,
+  physicalNameOf,
+  stackIdOf,
+} from './lib/environments.js';
 import { accountRefusal } from './lib/maintenance.js';
 import {
   costLines,
-  costsByMonth,
   isMonth,
   lastClosedMonth,
   monthsEndingWith,
@@ -42,12 +51,10 @@ import {
   peopleOfMonth,
   peopleRows,
   peopleTotals,
-  periodOf,
-  tagValue,
+  servesPeople,
   type AccountRecord,
   type AuthoredEvent,
   type ConnectorRecord,
-  type CostAmount,
   type MonthPeople,
   type SubscriptionRecord,
 } from './lib/reports.js';
@@ -103,76 +110,54 @@ const count = Number(values.months);
 if (!Number.isInteger(count) || count < 1 || count > 12) fail('--months takes 1 to 12.');
 const months = monthsEndingWith(last, count);
 
-const costExplorer = new CostExplorerClient({ region: 'us-east-1' });
-let requests = 0;
-const estimated = new Set<string>();
-async function amountsBy(second: 'SERVICE' | 'app:project'): Promise<CostAmount[]> {
-  const amounts: CostAmount[] = [];
-  let token: string | undefined;
-  do {
-    requests += 1;
-    const answer = await costExplorer.send(
-      new GetCostAndUsageCommand({
-        TimePeriod: periodOf(months[0]!, last),
-        Granularity: 'MONTHLY',
-        Metrics: ['UnblendedCost'],
-        GroupBy: [
-          { Type: 'TAG', Key: 'app:environment' },
-          second === 'SERVICE'
-            ? { Type: 'DIMENSION', Key: 'SERVICE' }
-            : { Type: 'TAG', Key: 'app:project' },
-        ],
-        ...(token ? { NextPageToken: token } : {}),
-      }),
-    );
-    for (const result of answer.ResultsByTime ?? []) {
-      const month = (result.TimePeriod?.Start ?? '').slice(0, 7);
-      if (result.Estimated) estimated.add(month);
-      for (const group of result.Groups ?? []) {
-        const [tag = '', key = ''] = group.Keys ?? [];
-        amounts.push({
-          month,
-          environment: tagValue(tag),
-          key: second === 'SERVICE' ? key : tagValue(key),
-          amount: Number(group.Metrics?.['UnblendedCost']?.Amount ?? 0),
-        });
-      }
-    }
-    token = answer.NextPageToken;
-  } while (token);
-  return amounts;
-}
-const services = await amountsBy('SERVICE');
-const projects = await amountsBy('app:project');
-
-// The people to divide by are those of the environment, read only when the
-// credentials are of its account; otherwise the costs go without them.
+// The people to divide by are those of the environment, read only when it
+// serves people and the credentials are of its account; otherwise the costs go
+// without them, and for staging the report says why.
 let people: Map<string, MonthPeople> | undefined;
-const refusal = accountRefusal({
-  environment,
-  callerAccount: account,
-  environmentAccount: declared.account,
-});
-if (refusal) {
-  console.error(
-    `${refusal.replace(' Nothing ran.', '')} The costs go without the cost per person.`,
-  );
-} else {
-  const read = await readPeople();
-  people = new Map(months.map((month) => [month, peopleOfMonth(month, read)]));
+if (servesPeople(environment)) {
+  const refusal = accountRefusal({
+    environment,
+    callerAccount: account,
+    environmentAccount: declared.account,
+  });
+  if (refusal) {
+    console.error(
+      `${refusal.replace(' Nothing ran.', '')} The costs go without the cost per person.`,
+    );
+  } else {
+    const read = await readPeople();
+    people = new Map(months.map((month) => [month, peopleOfMonth(month, read)]));
+  }
 }
 
-const costs = costsByMonth({
+const organizations = new OrganizationsClient({ region: 'us-east-1' });
+const grouping = await readsByMemberAccount(
+  account,
+  async () => (await organizations.send(new DescribeOrganizationCommand({}))).Organization,
+);
+if (grouping.notice) console.error(grouping.notice);
+
+const costExplorer = new CostExplorerClient({ region: 'us-east-1' });
+const reading = await readCosts({
+  query: (input) => costExplorer.send(new GetCostAndUsageCommand(input)),
   months,
-  estimated,
-  services,
-  projects,
-  ...(people ? { people } : {}),
+  caller: account,
+  byMemberAccount: grouping.byMemberAccount,
+  declared: declaredAccounts(environment),
+  ...(people ? { people, peopleAccount: account } : {}),
 });
+const shown = {
+  account,
+  requests: reading.requests,
+  ...(reading.byMemberAccount
+    ? { accounts: reading.accounts }
+    : { months: reading.accounts[0]?.months ?? [] }),
+  peopleOf: environment,
+};
 process.stdout.write(
   values.json
-    ? `${JSON.stringify({ account, requests, months: costs, peopleOf: environment }, null, 2)}\n`
-    : `${costLines({ account, requests, months: costs, peopleOf: environment }).join('\n')}\n`,
+    ? `${JSON.stringify({ ...shown, perPerson: servesPeople(environment) }, null, 2)}\n`
+    : `${costLines(shown).join('\n')}\n`,
 );
 
 /**
@@ -227,7 +212,7 @@ async function readPeople(): Promise<{
   });
 
   const access = await scan({
-    TableName: `mv-access-${environment}`,
+    TableName: physicalNameOf(environment, 'mv-access'),
     FilterExpression: 'entity IN (:subscription, :connector, :shared)',
     ExpressionAttributeValues: {
       ':subscription': { S: 'SUBSCRIPTION' },
@@ -235,8 +220,8 @@ async function readPeople(): Promise<{
       ':shared': { S: 'SHARED' },
     },
     ProjectionExpression:
-      'PK, SK, entity, subscriptionId, ownerId, #status, quota, clientName, expiresAt, #state, granteeUserId',
-    ExpressionAttributeNames: { '#status': 'status', '#state': 'state' },
+      'PK, SK, entity, subscriptionId, ownerId, #status, quota, #type, enterpriseId, clientName, expiresAt, #state, granteeUserId',
+    ExpressionAttributeNames: { '#status': 'status', '#state': 'state', '#type': 'type' },
   });
   const subscriptions = access
     .filter((item) => item['entity'] === 'SUBSCRIPTION' && item['SK'] === 'META')
@@ -245,6 +230,8 @@ async function readPeople(): Promise<{
       ownerId: String(item['ownerId']),
       status: String(item['status']),
       quota: String(item['quota']),
+      ...(item['type'] ? { type: String(item['type']) } : {}),
+      ...(item['enterpriseId'] ? { enterpriseId: String(item['enterpriseId']) } : {}),
     }));
   const connectors = access
     .filter((item) => item['entity'] === 'CONNECTOR_BINDING' && item['expiresAt'])
@@ -260,7 +247,7 @@ async function readPeople(): Promise<{
   // The keys alone: a notebook's name is the customer's.
   const notebooks = (
     await scan({
-      TableName: `mv-knowledge-${environment}`,
+      TableName: physicalNameOf(environment, 'mv-knowledge'),
       FilterExpression: 'entity = :notebook',
       ExpressionAttributeValues: { ':notebook': { S: 'NOTEBOOK' } },
       ProjectionExpression: 'PK',
@@ -270,7 +257,7 @@ async function readPeople(): Promise<{
   // Who wrote when, and through what: the payload, which names notes, is never read.
   const events = (
     await scan({
-      TableName: `mv-audit-${environment}`,
+      TableName: physicalNameOf(environment, 'mv-audit'),
       ProjectionExpression: '#a.#u, #a.#g.#c, #at, #type',
       ExpressionAttributeNames: {
         '#a': 'authorship',

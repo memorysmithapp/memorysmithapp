@@ -70,6 +70,14 @@ export function dashboardChosen(choice: TablesChoice, dashboard: OfferedDashboar
 }
 
 /**
+ * A system table, such as `system-notes`, never travels and is always there:
+ * the notebook that receives the notes builds its own, as the API's
+ * `dashboardsCarried` already holds (RN-KNW-094, #727).
+ */
+const isSystemTable = (name: string): boolean =>
+  name.normalize('NFC').trim().toLowerCase().startsWith('system-');
+
+/**
  * The dashboards chosen whose table stays out, each with the first such table:
  * a dashboard cannot be drawn without what it draws from.
  */
@@ -81,6 +89,7 @@ export function inconsistentDashboards(
   return dashboards.flatMap((dashboard) => {
     if (!dashboardChosen(choice, dashboard)) return [];
     const missing = tablesOfDashboard(dashboard).find((name) => {
+      if (isSystemTable(name)) return false;
       const table = tables.find((each) => same(each.name, name));
       return !table || carryOf(choice, table) === 'none';
     });

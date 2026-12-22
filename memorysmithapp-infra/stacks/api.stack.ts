@@ -7,7 +7,8 @@
  * move (ADR-005).
  */
 
-import { CfnOutput, Duration, Size, Stack, type StackProps } from 'aws-cdk-lib';
+import type { NoticeWiring } from './identity.stack.js';
+import { CfnOutput, Duration, Lazy, Size, Stack, type StackProps } from 'aws-cdk-lib';
 import { HttpApi, CorsHttpMethod, DomainName, HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpIamAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
@@ -52,10 +53,11 @@ import type { Construct } from 'constructs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
-import { UPLOAD_PROBE } from '@memorysmithapp/contracts';
 import { ServiceLambda } from '../constructs/service-lambda.js';
 import { accessLogOf } from '../constructs/access-log.js';
 import { hostOf } from '../constructs/deployment.js';
+import { ApiEdge, edgeSecretOf } from '../constructs/edge-protection.js';
+import { EDGE_HEADER, EDGE_SECRET_VARIABLE, UPLOAD_PROBE } from '@memorysmithapp/contracts';
 import type { DataStack } from './data.stack.js';
 import {
   developmentOrigins,
@@ -97,6 +99,37 @@ export const CONNECTOR_BINDING_ROUTE = '/access/connector-bindings';
  */
 export const PURGE_DELAY = Duration.minutes(1);
 
+/**
+ * The query strings the public route of the community catalog reads, which
+ * its edge keeps a copy apart for: the words, the language, every tag asked,
+ * the size of a page and where it starts. A test reads them off the route.
+ */
+export const CATALOG_QUERY_STRINGS = ['q', 'language', 'tag', 'limit', 'cursor'] as const;
+
+/**
+ * The paths the edge of the community catalog forwards to the API: the public
+ * route and everything under it (catalog-http.ts), and nothing else. Any other
+ * path is answered `404` at the edge and never reaches the API.
+ */
+export const CATALOG_PATHS = ['/public/catalog', '/public/catalog/*'] as const;
+
+/**
+ * Where the API writes an object wearing the tag the content bucket expires
+ * with every version in a day (`lifecycle=export`): the upload of an import,
+ * which a browser puts through a link the API signs and a kept export is
+ * copied to, and the draft of a preview. Tagging is granted there and nowhere
+ * else, so no revision of a note or a file can be tagged to expire (INV-08).
+ */
+export const API_TAGGED_OBJECTS = ['s/*/imports/*', 's/*/previews/*'] as const;
+
+/**
+ * Where the transfer worker writes an object wearing that tag: the copy of a
+ * model an import of a notebook created from it reads, an upload like any
+ * other (#729). An export it builds is kept untagged (RN-PRT-020), and the
+ * entries an import stages are discarded by revision, so it tags nothing else.
+ */
+export const TRANSFER_TAGGED_OBJECTS = ['s/*/imports/*'] as const;
+
 export interface ApiStackProps extends StackProps {
   readonly environment: EnvironmentConfig;
   readonly data: DataStack;
@@ -123,6 +156,8 @@ export interface ApiStackProps extends StackProps {
   readonly frontendOrigin: string;
   /** The pool whose accounts record the language they are written to in (RN-ACC-018). */
   readonly userPool: IUserPool;
+  /** How the open edition's own messages leave, when it sends any (#705). */
+  readonly notices?: NoticeWiring | null;
 }
 
 export class ApiStack extends Stack {
@@ -135,9 +170,20 @@ export class ApiStack extends Stack {
    */
   readonly catalogOrigin: string | null;
   readonly httpApi: HttpApi;
+  /**
+   * The distribution the API is served through, where the WAF is in front
+   * (#709, ADR-040); its direct address then answers only what carries the
+   * header of the edge.
+   */
+  readonly edge: ApiEdge | null;
 
   constructor(scope: Construct, id: string, props: ApiStackProps) {
     super(scope, id, props);
+
+    /** What a function behind the WAF checks every request for, or nothing (#709). */
+    const edgeSecret: Record<string, string> = props.environment.waf
+      ? { [EDGE_SECRET_VARIABLE]: edgeSecretOf(props.environment) }
+      : {};
 
     /**
      * Where a transfer is handed over (RN-PRT-019). Building the archive of a
@@ -205,6 +251,12 @@ export class ApiStack extends Stack {
       ...(catalogEdge ? { CATALOG_DISTRIBUTION_ID: catalogEdge.distributionId } : {}),
       // Off, every path of the community answers 404 before it reaches a route.
       COMMUNITY: community ? 'on' : 'off',
+      // The edition (#705): the open one has a free subscription and invites.
+      EDITION: props.environment.socialProviders ? 'open' : 'enterprise',
+      // A connector stays bound to its refresh token as long as the app clients keep it (#707).
+      SESSION_DAYS: String(props.environment.sessionDays),
+      ...(props.notices?.environment ?? {}),
+      ...edgeSecret,
     };
 
     const api = new ServiceLambda(this, 'CoreApi', {
@@ -231,6 +283,13 @@ export class ApiStack extends Stack {
       'cognito-idp:AdminSetUserPassword',
       'cognito-idp:AdminUserGlobalSignOut',
     );
+    props.notices?.grant(api.function);
+    // Whom the notices of the open edition go to, and whom the enterprise
+    // edition leaves out of its members and its migration: the platform
+    // administrators of the pool (#705, #707).
+    if (props.notices || !props.environment.socialProviders) {
+      props.userPool.grant(api.function, 'cognito-idp:ListUsersInGroup');
+    }
     props.data.accessTable.table.grantReadWriteData(api.function);
     props.data.knowledgeTable.table.grantReadWriteData(api.function);
     props.data.discoveryTable.table.grantReadWriteData(api.function);
@@ -244,7 +303,7 @@ export class ApiStack extends Stack {
      * (RN-KNW-047). The API writes revisions and never destroys one.
      */
     props.data.contentBucket.grantRead(api.function);
-    props.data.contentBucket.grantPut(api.function);
+    grantUntaggedPut(props.data.contentBucket, api.function, API_TAGGED_OBJECTS);
     /**
      * Deleting a kept export destroys its bytes (RN-PRT-020), and on a
      * versioned bucket that means deleting a VERSION. It is scoped to
@@ -558,7 +617,10 @@ export class ApiStack extends Stack {
     // Read alone: the projections are written by the projector, from events (#517).
     props.data.discoveryTable.table.grantReadData(transfers.function);
     props.data.contentBucket.grantRead(transfers.function);
-    props.data.contentBucket.grantPut(transfers.function);
+    // It tags the copy of a model under `imports/` and nothing else (#729):
+    // an export is kept untagged (RN-PRT-020), and the entries an import
+    // stages are discarded by revision.
+    grantUntaggedPut(props.data.contentBucket, transfers.function, TRANSFER_TAGGED_OBJECTS);
     /**
      * An import discards its upload once it ends, whichever way it ended
      * (RN-PRT-014). The API used to hold this, because the import used to run
@@ -642,8 +704,16 @@ export class ApiStack extends Stack {
     // `previews/` alone, and reads only the draft a preview draws (#260),
     // which the API kept under `previews/`: the page reads everything else
     // through the API, as the person who asked.
-    props.data.contentBucket.grantPut(printer.function, 's/*/prints/*');
-    props.data.contentBucket.grantPut(printer.function, 's/*/previews/*');
+    // Each of them tagged to expire in a day, and nothing it may tag but them.
+    printer.function.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:PutObject', 's3:PutObjectTagging'],
+        resources: [
+          props.data.contentBucket.arnForObjects('s/*/prints/*'),
+          props.data.contentBucket.arnForObjects('s/*/previews/*'),
+        ],
+      }),
+    );
     props.data.contentBucket.grantRead(printer.function, 's/*/previews/*');
 
     mandatoryAlarm(this, 'PrintDeadLetterDepth', {
@@ -657,8 +727,11 @@ export class ApiStack extends Stack {
 
     // ---- The HTTP surface ---------------------------------------------------
 
+    // Behind the WAF the host of the API is its distribution's, and API Gateway
+    // keeps no domain of its own (#709).
+    const waf = props.environment.waf;
     const domain =
-      props.hostedZone && props.certificate
+      props.hostedZone && props.certificate && !waf
         ? new DomainName(this, 'ApiDomain', {
             domainName: props.apiDomainName,
             certificate: props.certificate,
@@ -718,20 +791,43 @@ export class ApiStack extends Stack {
       });
     }
 
-    if (props.hostedZone && domain) {
+    this.edge = waf
+      ? new ApiEdge(this, 'ApiEdge', {
+          environment: props.environment,
+          waf,
+          surface: 'api',
+          httpApi: this.httpApi,
+          domainName: props.hostedZone ? props.apiDomainName : undefined,
+          certificate: props.hostedZone ? props.certificate : undefined,
+        })
+      : null;
+
+    // The same record, moved to the distribution when the WAF is in front:
+    // an alias changed in place, so the host never stops resolving (#709).
+    const apiTarget = this.edge
+      ? new CloudFrontTarget(this.edge.distribution)
+      : domain
+        ? new ApiGatewayv2DomainProperties(domain.regionalDomainName, domain.regionalHostedZoneId)
+        : null;
+    if (props.hostedZone && apiTarget) {
       new ARecord(this, 'ApiRecord', {
         zone: props.hostedZone,
         recordName: props.apiDomainName,
-        target: RecordTarget.fromAlias(
-          new ApiGatewayv2DomainProperties(domain.regionalDomainName, domain.regionalHostedZoneId),
-        ),
+        target: RecordTarget.fromAlias(apiTarget),
       });
     } else {
       // What the next synthesis of the delivery reads back as this host (#342).
-      new CfnOutput(this, 'ApiHost', { value: hostOf(this.httpApi.apiEndpoint) });
+      new CfnOutput(this, 'ApiHost', {
+        value: this.edge
+          ? this.edge.distribution.distributionDomainName
+          : hostOf(this.httpApi.apiEndpoint),
+      });
     }
 
     this.apiOrigin = `https://${props.apiDomainName}`;
+    // Where the functional suite finds the address API Gateway gave the API,
+    // which answers nobody but its distribution behind the WAF (#709).
+    new CfnOutput(this, 'ApiId', { value: this.httpApi.apiId });
 
     /**
      * The host the parts of an upload are sent to (#241, RN-PRT-027). A part is
@@ -914,6 +1010,12 @@ function handler(event) {
    * distribution's own host, so no certificate or record is needed, and it
    * carries the CORS of the site itself: the Origin of a request is not part
    * of what it keeps, so the gateway's answer to it cannot be.
+   *
+   * It forwards the paths of the public route alone (`CATALOG_PATHS`). Its
+   * origin is the API, reached behind the WAF at its own address with the
+   * header of the edge, so a path outside the catalog would reach every
+   * route of the API past the WAF; the default behavior answers `404` by a
+   * function at the edge instead, and nothing behind it runs.
    */
   private catalogEdge(props: ApiStackProps): Distribution {
     const catalogCors = new ResponseHeadersPolicy(this, 'CatalogHeaders', {
@@ -932,23 +1034,62 @@ function handler(event) {
       defaultTtl: Duration.seconds(60),
       minTtl: Duration.seconds(0),
       maxTtl: Duration.minutes(5),
-      queryStringBehavior: CacheQueryStringBehavior.allowList('q', 'language'),
+      // Every query string the public route reads
+      // (memorysmithapp-backend/services/portability/src/adapters/catalog-http.ts),
+      // so a page, a tag or a limit is never answered with another one's copy.
+      queryStringBehavior: CacheQueryStringBehavior.allowList(...CATALOG_QUERY_STRINGS),
       headerBehavior: CacheHeaderBehavior.none(),
       cookieBehavior: CacheCookieBehavior.none(),
+    });
+    // Behind the WAF it reaches the API at its own address, with the header
+    // of the edge, so the rate per address of the API's own distribution
+    // never counts the edge of the catalog (#709).
+    const api = props.environment.waf
+      ? new HttpOrigin(Lazy.string({ produce: () => hostOf(this.httpApi.apiEndpoint) }), {
+          protocolPolicy: OriginProtocolPolicy.HTTPS_ONLY,
+          customHeaders: { [EDGE_HEADER]: edgeSecretOf(props.environment) },
+        })
+      : new HttpOrigin(props.apiDomainName, {
+          protocolPolicy: OriginProtocolPolicy.HTTPS_ONLY,
+        });
+    const catalog = {
+      origin: api,
+      allowedMethods: AllowedMethods.ALLOW_GET_HEAD_OPTIONS,
+      cachePolicy: catalogCache,
+      originRequestPolicy: OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+      responseHeadersPolicy: catalogCors,
+      viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+    };
+    const elsewhere = new CloudFrontFunction(this, 'CatalogElsewhere', {
+      comment: 'Answers 404 at the edge of the catalog to any path outside it',
+      runtime: FunctionRuntime.JS_2_0,
+      code: FunctionCode.fromInline(`
+function handler(event) {
+  return {
+    statusCode: 404,
+    statusDescription: 'Not Found',
+    headers: {
+      'content-type': { value: 'application/json' },
+      'cache-control': { value: 'no-store' },
+    },
+    body: { encoding: 'text', data: '{"code":"NOT_FOUND","message":"Not found"}' },
+  };
+}
+`),
     });
     return new Distribution(this, 'CatalogDistribution', {
       comment: `MemorySmith community catalog (${props.environment.name})`,
       priceClass: PriceClass.PRICE_CLASS_100,
       defaultBehavior: {
-        origin: new HttpOrigin(props.apiDomainName, {
-          protocolPolicy: OriginProtocolPolicy.HTTPS_ONLY,
-        }),
-        allowedMethods: AllowedMethods.ALLOW_GET_HEAD_OPTIONS,
-        cachePolicy: catalogCache,
-        originRequestPolicy: OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
-        responseHeadersPolicy: catalogCors,
+        origin: api,
+        allowedMethods: AllowedMethods.ALLOW_GET_HEAD,
+        cachePolicy: CachePolicy.CACHING_DISABLED,
         viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        functionAssociations: [
+          { function: elsewhere, eventType: FunctionEventType.VIEWER_REQUEST },
+        ],
       },
+      additionalBehaviors: Object.fromEntries(CATALOG_PATHS.map((path) => [path, catalog])),
     });
   }
 
@@ -972,6 +1113,10 @@ function handler(event) {
         KNOWLEDGE_TABLE: props.data.knowledgeTable.table.tableName,
         AUDIT_TABLE: props.data.auditTable.table.tableName,
         CONTENT_BUCKET: props.data.contentBucket.bucketName,
+        // Only the catalog's own edge and the connector reach it behind the WAF (#709).
+        ...(props.environment.waf
+          ? { [EDGE_SECRET_VARIABLE]: edgeSecretOf(props.environment) }
+          : {}),
       },
       timeout: Duration.seconds(20),
       memorySize: 512,
@@ -1019,4 +1164,33 @@ function handler(event) {
     }
     return publicCatalog.function;
   }
+}
+
+/**
+ * Put on every object of the bucket, and nothing that changes an object
+ * already written: `grantPut` also carries `s3:PutObjectTagging` and
+ * `s3:PutObjectVersionTagging` on the whole bucket, and a tag is what the
+ * lifecycle rule of the bucket expires every version by, so a function holding
+ * them could have any revision destroyed (INV-08). S3 asks `s3:PutObjectTagging`
+ * of a write that carries tags too, so a tagged write is allowed only under
+ * `tagged`, and an untagged one everywhere.
+ */
+function grantUntaggedPut(
+  bucket: DataStack['contentBucket'],
+  fn: IFunction,
+  tagged: readonly string[],
+): void {
+  fn.addToRolePolicy(
+    new PolicyStatement({
+      actions: ['s3:PutObject', 's3:AbortMultipartUpload'],
+      resources: [bucket.arnForObjects('*')],
+    }),
+  );
+  if (tagged.length === 0) return;
+  fn.addToRolePolicy(
+    new PolicyStatement({
+      actions: ['s3:PutObjectTagging'],
+      resources: tagged.map((pattern) => bucket.arnForObjects(pattern)),
+    }),
+  );
 }

@@ -218,7 +218,8 @@ export function LoginPage() {
     // `handoverFailed`: the loop guard itself. A sign-in that came back with
     // no session must never trigger another one on its own.
     if (outcome.kind === 'handoverFailed') return setHandedOver(true);
-    void beginSignIn(authConfig());
+    // Back from a sign-out, the person may want another account (#705).
+    void beginSignIn(authConfig(), { chooseAccount: left });
   }, []);
 
   return (
@@ -240,7 +241,11 @@ export function LoginPage() {
                     : t('auth.handingOver')}
           </p>
           {withoutSubscription || expired || signedOut || handedOver ? (
-            <Button variant="primary" wide onClick={() => void beginSignIn(authConfig())}>
+            <Button
+              variant="primary"
+              wide
+              onClick={() => void beginSignIn(authConfig(), { chooseAccount: true })}
+            >
               <ActionWord icon={<SignInIcon />} word={t('auth.signIn')} wide />
             </Button>
           ) : null}

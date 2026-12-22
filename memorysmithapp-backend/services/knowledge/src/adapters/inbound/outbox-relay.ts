@@ -62,6 +62,8 @@ const CONTENT_EVENTS = new Set([
   'NoteCreated',
   'NoteUpdated',
   'NoteMoved',
+  'NoteArchived',
+  'NoteUnarchived',
   'NoteDeleted',
   'NoteReordered',
 ]);
@@ -105,6 +107,13 @@ export function callsOf(entries: readonly PutEventsRequestEntry[]): PutEventsReq
   return calls;
 }
 
+/** What an event moves in a folder: its notes, and how many are archived (#740). */
+interface FolderDelta {
+  readonly folderId: string;
+  readonly delta: number;
+  readonly archived: number;
+}
+
 /**
  * Which events move the note counters, by how much, and which FOLDER counters
  * move with the counter of the notebook.
@@ -127,11 +136,13 @@ function counterDelta(
   payload: Record<string, unknown>,
 ): {
   notes: number;
-  folders: Array<{ folderId: string; delta: number }>;
+  folders: FolderDelta[];
 } {
+  const isArchived = payload['archived'] === true;
   const folder = (delta: number) => {
     const folderId = String(payload['folderId'] ?? '');
-    return folderId ? [{ folderId, delta }] : [];
+    if (!folderId) return [];
+    return [{ folderId, delta, archived: isArchived ? delta : 0 }];
   };
   switch (type) {
     case 'NoteCreated':
@@ -148,10 +159,18 @@ function counterDelta(
       return {
         notes: 0,
         folders: [
-          { folderId: from, delta: -1 },
-          { folderId: to, delta: 1 },
+          { folderId: from, delta: -1, archived: isArchived ? -1 : 0 },
+          { folderId: to, delta: 1, archived: isArchived ? 1 : 0 },
         ],
       };
+    }
+    // The note stays in its folder and in the count of its notes: what moves is
+    // how many of them are archived (#740).
+    case 'NoteArchived':
+    case 'NoteUnarchived': {
+      const folderId = String(payload['folderId'] ?? '');
+      const archived = type === 'NoteArchived' ? 1 : -1;
+      return { notes: 0, folders: folderId ? [{ folderId, delta: 0, archived }] : [] };
     }
     default:
       return { notes: 0, folders: [] };
@@ -298,7 +317,7 @@ export class OutboxRelay {
     },
     notes: number,
     bytes: number,
-    folders: Array<{ folderId: string; delta: number }>,
+    folders: FolderDelta[],
     usage: UsageChange,
   ): Promise<void> {
     const occurredAt = Instant.fromISO(envelope.occurredAt);
@@ -318,13 +337,20 @@ export class OutboxRelay {
       },
     ];
 
-    for (const { folderId, delta } of folders) {
+    for (const { folderId, delta, archived } of folders) {
       writes.push({
         Update: {
           TableName: this.deps.tableName,
           Key: { PK: partition, SK: `FSTAT#${folderId}` },
-          UpdateExpression: 'ADD noteCount :delta SET updatedAt = :at',
-          ExpressionAttributeValues: { ':delta': delta, ':at': envelope.occurredAt },
+          UpdateExpression:
+            archived === 0
+              ? 'ADD noteCount :delta SET updatedAt = :at'
+              : 'ADD noteCount :delta, archivedCount :archived SET updatedAt = :at',
+          ExpressionAttributeValues: {
+            ':delta': delta,
+            ':at': envelope.occurredAt,
+            ...(archived === 0 ? {} : { ':archived': archived }),
+          },
         },
       });
     }

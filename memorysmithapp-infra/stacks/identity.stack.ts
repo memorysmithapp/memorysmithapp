@@ -28,12 +28,16 @@ import { ARecord, RecordTarget, type IHostedZone } from 'aws-cdk-lib/aws-route53
 import { UserPoolDomainTarget } from 'aws-cdk-lib/aws-route53-targets';
 import type { ICertificate } from 'aws-cdk-lib/aws-certificatemanager';
 import { ServiceLambda } from '../constructs/service-lambda.js';
+import { Inbox } from '../constructs/inbox.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import {
   developmentOrigins,
+  MICROSOFT_CONSUMERS_ISSUER,
   physicalName,
+  socialProviderSecretName,
+  suitePasswordsAdmitted,
   type EnvironmentConfig,
 } from '../config/environments.js';
 import {
@@ -43,6 +47,21 @@ import {
 } from '../installation/index.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Where the sign-in page answers: `auth.` of the zone on an installation that
+ * has one, and the prefix domain Cognito gives the pool otherwise. A string
+ * known at synthesis, so the hosting of the interface, deployed before this
+ * stack, names it in what the page may reach.
+ */
+export function hostedUiOriginOf(
+  environment: Pick<EnvironmentConfig, 'hostedZoneName' | 'name' | 'installation' | 'region'>,
+  authDomainName: string,
+): string {
+  return environment.hostedZoneName
+    ? `https://${authDomainName}`
+    : `https://${physicalName(environment, 'memorysmith')}.auth.${environment.region}.amazoncognito.com`;
+}
 
 export interface IdentityStackProps extends StackProps {
   readonly environment: EnvironmentConfig;
@@ -144,6 +163,12 @@ export class IdentityStack extends Stack {
    * `/authorize`, when the installation signs in only through it (#395).
    */
   readonly directProvider: string | null;
+  /**
+   * How the open edition's own messages leave (#705): the invitation to a
+   * person and the notices to the platform administrator. Null when the
+   * installation declares no address of its administrator, or is enterprise.
+   */
+  readonly notices: NoticeWiring | null;
   /** The function every message leaves through when the installation has its own relay (#396). */
   readonly mailFunction: IFunction | null;
 
@@ -250,12 +275,24 @@ export class IdentityStack extends Stack {
       this.userPool.addTrigger(cognito.UserPoolOperation.CUSTOM_EMAIL_SENDER, relay.sender);
     }
     this.mailFunction = relay?.sender ?? null;
+    this.notices = this.noticesOf(props, relay?.sender ?? null);
 
-    const federation = this.federate(props, preTokenGeneration);
+    const federation = props.environment.socialProviders
+      ? this.socialize(props, preTokenGeneration)
+      : this.federate(props, preTokenGeneration);
+    /**
+     * Who the clients admit (#705). The open edition admits its social
+     * providers, and the password only on the project's own staging, for the
+     * accounts the functional suite creates for itself; an organization's
+     * installation admits its provider alone (#707); with no provider at all,
+     * the password alone.
+     */
+    const admitted = federation?.admitted ?? [];
+    const passwordAdmitted =
+      admitted.length === 0 || admitted.includes(cognito.UserPoolClientIdentityProvider.COGNITO);
+    const providerNames = federation?.names ?? [];
     this.directProvider =
-      props.environment.identityProvider?.signIn === 'idp'
-        ? props.environment.identityProvider.name
-        : null;
+      !passwordAdmitted && providerNames.length === 1 ? (providerNames[0] ?? null) : null;
 
     this.issuer = `https://cognito-idp.${this.region}.amazonaws.com/${this.userPool.userPoolId}`;
 
@@ -289,9 +326,7 @@ export class IdentityStack extends Stack {
           }),
       managedLoginVersion: cognito.ManagedLoginVersion.NEWER_MANAGED_LOGIN,
     });
-    this.hostedUiOrigin = props.hostedZone
-      ? `https://${props.authDomainName}`
-      : this.userPoolDomain.baseUrl();
+    this.hostedUiOrigin = hostedUiOriginOf(props.environment, props.authDomainName);
 
     if (props.hostedZone) {
       new ARecord(this, 'AuthRecord', {
@@ -304,17 +339,17 @@ export class IdentityStack extends Stack {
     /**
      * The interface and the connector sign in through managed login only, the
      * authorization code flow, which needs no auth flow of the client. The
-     * password flow by SRP stays only while the password is a way in: with
-     * `SIGN_IN=idp` a local password would sign in past the organization's
-     * provider and its second factor, and an account disabled there.
+     * password flow by SRP stays only while the password is a way in: where it
+     * is not, a local password would sign in past the provider and its second
+     * factor, and an account disabled there.
      */
-    const passwordFlow = props.environment.identityProvider?.signIn !== 'idp';
+    const passwordFlow = passwordAdmitted;
 
     this.proxyClient = this.userPool.addClient('CimdProxyClient', {
       userPoolClientName: 'cimd-proxy',
       generateSecret: false,
       authFlows: { userSrp: passwordFlow },
-      ...(federation ? { supportedIdentityProviders: federation.admitted } : {}),
+      ...(admitted.length > 0 ? { supportedIdentityProviders: admitted } : {}),
       oAuth: {
         flows: { authorizationCodeGrant: true },
         scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, cognito.OAuthScope.PROFILE],
@@ -322,7 +357,8 @@ export class IdentityStack extends Stack {
       },
       preventUserExistenceErrors: true,
       accessTokenValidity: Duration.hours(1),
-      refreshTokenValidity: Duration.days(30),
+      // How long a person stays signed in, the installation's `SESSION_DAYS` (#707).
+      refreshTokenValidity: Duration.days(props.environment.sessionDays),
     });
 
     /**
@@ -341,7 +377,7 @@ export class IdentityStack extends Stack {
         // pool, so it grants nothing to whoever holds only a password.
         adminUserPassword: true,
       },
-      ...(federation ? { supportedIdentityProviders: federation.admitted } : {}),
+      ...(admitted.length > 0 ? { supportedIdentityProviders: admitted } : {}),
       oAuth: {
         flows: { authorizationCodeGrant: true },
         scopes: [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, cognito.OAuthScope.PROFILE],
@@ -356,13 +392,14 @@ export class IdentityStack extends Stack {
       },
       preventUserExistenceErrors: true,
       accessTokenValidity: Duration.hours(1),
-      refreshTokenValidity: Duration.days(30),
+      // How long a person stays signed in, the installation's `SESSION_DAYS` (#707).
+      refreshTokenValidity: Duration.days(props.environment.sessionDays),
     });
 
-    if (federation) {
-      // A client that admits a provider is created after it, or Cognito refuses it.
-      this.proxyClient.node.addDependency(federation.provider);
-      this.webClient.node.addDependency(federation.provider);
+    // A client that admits a provider is created after it, or Cognito refuses it.
+    for (const provider of federation?.providers ?? []) {
+      this.proxyClient.node.addDependency(provider);
+      this.webClient.node.addDependency(provider);
     }
 
     /**
@@ -542,8 +579,23 @@ export class IdentityStack extends Stack {
       });
     }
 
+    // The addresses of the zone that receive mail (#731). It needs the zone,
+    // whose MX it writes, and the pool, whose administrators it tells.
+    if (props.environment.inbox && props.hostedZone) {
+      new Inbox(this, 'Inbox', {
+        environment: props.environment,
+        zone: props.hostedZone,
+        addresses: props.environment.inbox,
+        userPool: this.userPool,
+        senderAddress: props.senderAddress,
+        siteOrigin: `https://${props.siteDomainName}`,
+      });
+    }
+
     new CfnOutput(this, 'UserPoolId', { value: this.userPool.userPoolId });
     new CfnOutput(this, 'WebClientId', { value: this.webClient.userPoolClientId });
+    // Read after a delivery of production, which fails if a client admits the password (#705).
+    new CfnOutput(this, 'ConnectorClientId', { value: this.proxyClient.userPoolClientId });
     new CfnOutput(this, 'CognitoDomain', { value: this.hostedUiOrigin });
   }
 
@@ -638,10 +690,7 @@ export class IdentityStack extends Stack {
   private federate(
     props: IdentityStackProps,
     preTokenGeneration: NodejsFunction,
-  ): {
-    provider: cognito.UserPoolIdentityProviderOidc;
-    admitted: cognito.UserPoolClientIdentityProvider[];
-  } | null {
+  ): Federation | null {
     const declared = props.environment.identityProvider;
     if (!declared) return null;
     const requireVerified = declared.emailClaim === 'email' && !declared.trustEmail;
@@ -672,35 +721,11 @@ export class IdentityStack extends Stack {
       },
     });
 
-    const preSignUp = new ServiceLambda(this, 'PreSignUp', {
-      latencyAlarm: true,
-      entry: join(
-        here,
-        '..',
-        '..',
-        'memorysmithapp-backend',
-        'services',
-        'access',
-        'src',
-        'adapters',
-        'inbound',
-        'pre-sign-up.ts',
-      ),
-      description: "Links an identity of the organization's provider to the account of its e-mail.",
-      // The pool waits five seconds for a trigger, whatever it is given.
-      timeout: Duration.seconds(5),
-      memorySize: 512,
-      environment: {
-        ACCESS_TABLE: props.accessTable.tableName,
-        FIRST_SIGN_IN: declared.firstSignIn,
-        EMAIL_CLAIM: declared.emailClaim,
-        REQUIRE_VERIFIED: String(requireVerified),
-        QUOTA: declared.quota ?? '1GB',
-      },
-    }).function;
-    this.userPool.addTrigger(cognito.UserPoolOperation.PRE_SIGN_UP, preSignUp);
-    // `automatic` writes the subscription and its link; the others only read.
-    if (declared.firstSignIn === 'automatic') props.accessTable.grantReadWriteData(preSignUp);
+    this.linkOnFirstSignIn(props, {
+      EMAIL_CLAIM: declared.emailClaim,
+      REQUIRE_VERIFIED: String(requireVerified),
+      QUOTA: declared.quota ?? '1GB',
+    });
 
     // The face of a federated person, taken again on every sign-in by the
     // trigger that issues the token (RN-ACC-046, #561): Entra ID is asked for
@@ -715,12 +740,204 @@ export class IdentityStack extends Stack {
         'PICTURES_SECRET_ID',
         identityProviderSecretName(props.environment),
       );
+      // Whether every renewal of a session asks the directory whether the
+      // person is still there (RN-ACC-047): only where `IDP_DIRECTORY` says
+      // so, since the organization grants the permission it takes (#707).
+      if (declared.directory === 'entra') {
+        preTokenGeneration.addEnvironment('DIRECTORY', 'entra');
+        // A person the directory dropped has every session of the account
+        // ended before the refusal, so the interface and a connector read a
+        // revoked token instead of a failure they try again (#739); a policy
+        // of its own, since the pool names the function.
+        const policy = new iam.Policy(this, 'PreTokenGenerationSignOut', {
+          statements: [
+            new iam.PolicyStatement({
+              actions: ['cognito-idp:AdminUserGlobalSignOut'],
+              resources: [this.userPool.userPoolArn],
+            }),
+          ],
+        });
+        if (preTokenGeneration.role) policy.attachToRole(preTokenGeneration.role);
+      }
       Secret.fromSecretNameV2(
         this,
         'OrganizationProviderSecret',
         identityProviderSecretName(props.environment),
       ).grantRead(preTokenGeneration);
     }
+
+    return {
+      providers: [provider],
+      names: [declared.name],
+      admitted: [cognito.UserPoolClientIdentityProvider.custom(declared.name)],
+    };
+  }
+
+  /**
+   * The social providers of the open edition (#705), Google and Microsoft,
+   * each with the client the installation registered there, and the trigger
+   * that links each identity to the account of its e-mail under that
+   * provider's rule (`federation.ts`). A person with no account gets one with
+   * no subscription, from which they ask for one.
+   */
+  private socialize(props: IdentityStackProps, preTokenGeneration: NodejsFunction): Federation {
+    const declared = props.environment.socialProviders ?? {};
+    // A reference the deployment resolves, never the value: `deliver` wrote
+    // it into Secrets Manager, and pinning its version makes a new secret a
+    // change of the template.
+    const secretOf = (provider: 'google' | 'microsoft', version: string | null): SecretValue =>
+      SecretValue.secretsManager(socialProviderSecretName(props.environment, provider), {
+        ...(version ? { versionId: version } : {}),
+      });
+    const providers: cognito.IUserPoolIdentityProvider[] = [];
+    const names: string[] = [];
+    const admitted: cognito.UserPoolClientIdentityProvider[] = [];
+
+    if (declared.google) {
+      providers.push(
+        new cognito.UserPoolIdentityProviderGoogle(this, 'GoogleProvider', {
+          userPool: this.userPool,
+          clientId: declared.google.clientId,
+          clientSecretValue: secretOf('google', declared.google.secretVersion),
+          scopes: ['openid', 'email', 'profile'],
+          attributeMapping: {
+            email: cognito.ProviderAttribute.GOOGLE_EMAIL,
+            // Google's word that the address is the person's, which the
+            // trigger requires before linking.
+            emailVerified: cognito.ProviderAttribute.GOOGLE_EMAIL_VERIFIED,
+            // The provider's name lands in given_name, as for an organization's.
+            givenName: cognito.ProviderAttribute.GOOGLE_NAME,
+            // The address of the photo, which the trigger that issues the
+            // token fetches as the person's face (RN-ACC-046).
+            profilePicture: cognito.ProviderAttribute.GOOGLE_PICTURE,
+          },
+        }),
+      );
+      names.push('Google');
+      admitted.push(cognito.UserPoolClientIdentityProvider.GOOGLE);
+    }
+
+    if (declared.microsoft) {
+      providers.push(
+        new cognito.UserPoolIdentityProviderOidc(this, 'MicrosoftProvider', {
+          userPool: this.userPool,
+          name: 'Microsoft',
+          // The `consumers` tenant alone: personal accounts, never a work or
+          // school account, whose tenant is another issuer.
+          issuerUrl: MICROSOFT_CONSUMERS_ISSUER,
+          clientId: declared.microsoft.clientId,
+          clientSecret: secretOf('microsoft', declared.microsoft.secretVersion).unsafeUnwrap(),
+          scopes: ['openid', 'email', 'profile'],
+          attributeRequestMethod: cognito.OidcAttributeRequestMethod.GET,
+          attributeMapping: {
+            email: cognito.ProviderAttribute.other('email'),
+            givenName: cognito.ProviderAttribute.other('name'),
+            // Written on every sign-in through Microsoft, so that the photo a
+            // sign-in through Google left in the attribute is not drawn for
+            // this one: the address is Graph's, which the trigger never
+            // fetches, and the face is the initials (RN-ACC-046).
+            profilePicture: cognito.ProviderAttribute.other('picture'),
+          },
+        }),
+      );
+      names.push('Microsoft');
+      admitted.push(cognito.UserPoolClientIdentityProvider.custom('Microsoft'));
+    }
+
+    if (suitePasswordsAdmitted(props.environment)) {
+      admitted.push(cognito.UserPoolClientIdentityProvider.COGNITO);
+    }
+
+    this.linkOnFirstSignIn(props, {
+      EMAIL_CLAIM: 'email',
+      REQUIRE_VERIFIED: 'true',
+      SOCIAL: 'on',
+    });
+    // The face of a person of a provider: Google's photo, the initials for
+    // Microsoft, whose personal accounts carry no picture (RN-ACC-046).
+    preTokenGeneration.addEnvironment('FACES', 'on');
+    // A person of a provider with no subscription takes a seat of the free
+    // one, and leaves it when their own starts (#705, RN-SUB-029).
+    preTokenGeneration.addEnvironment('FREE', 'on');
+    props.accessTable.grantReadWriteData(preTokenGeneration);
+    if (this.notices) {
+      for (const [name, value] of Object.entries(this.notices.environment)) {
+        preTokenGeneration.addEnvironment(name, value);
+      }
+      this.notices.grant(preTokenGeneration);
+      // The notices go to the accounts of the group of the platform
+      // administrators, each in its language; a policy of its own, since the
+      // pool names the function.
+      const policy = new iam.Policy(this, 'PreTokenGenerationPool', {
+        statements: [
+          new iam.PolicyStatement({
+            actions: ['cognito-idp:ListUsersInGroup'],
+            resources: [this.userPool.userPoolArn],
+          }),
+        ],
+      });
+      if (preTokenGeneration.role) policy.attachToRole(preTokenGeneration.role);
+    }
+
+    return { providers, names, admitted };
+  }
+
+  /**
+   * What a function needs to send the open edition's own messages (#705):
+   * through SES from the sender of the pool, or handed to the relay's
+   * function, which alone reaches the organization's relay (ADR-027).
+   */
+  private noticesOf(props: IdentityStackProps, relay: IFunction | null): NoticeWiring | null {
+    if (!props.environment.socialProviders) return null;
+    const common = { SITE_ORIGIN: `https://${props.siteDomainName}` };
+    if (relay) {
+      return {
+        environment: { ...common, NOTICE_RELAY_FUNCTION: relay.functionName },
+        grant: (fn) => relay.grantInvoke(fn),
+      };
+    }
+    // Cognito's own sender, on the default endpoints, sends nothing else.
+    if (!props.hostedZone) return null;
+    const identity = `arn:${this.partition}:ses:${this.region}:${this.account}:identity/${props.siteDomainName}`;
+    return {
+      environment: { ...common, SENDER_ADDRESS: props.senderAddress },
+      grant: (fn) =>
+        fn.addToRolePolicy(
+          new iam.PolicyStatement({ actions: ['ses:SendEmail'], resources: [identity] }),
+        ),
+    };
+  }
+
+  /**
+   * The pre sign-up trigger, which links each identity of a provider to the
+   * account of its e-mail on its first sign-in (ADR-026), and its grants.
+   */
+  private linkOnFirstSignIn(props: IdentityStackProps, environment: Record<string, string>): void {
+    const preSignUp = new ServiceLambda(this, 'PreSignUp', {
+      latencyAlarm: true,
+      entry: join(
+        here,
+        '..',
+        '..',
+        'memorysmithapp-backend',
+        'services',
+        'access',
+        'src',
+        'adapters',
+        'inbound',
+        'pre-sign-up.ts',
+      ),
+      description: 'Links an identity of a provider to the account of its e-mail.',
+      // The pool waits five seconds for a trigger, whatever it is given.
+      timeout: Duration.seconds(5),
+      memorySize: 512,
+      environment: { ACCESS_TABLE: props.accessTable.tableName, ...environment },
+    }).function;
+    this.userPool.addTrigger(cognito.UserPoolOperation.PRE_SIGN_UP, preSignUp);
+    // The enterprise edition writes the member's storage, its link and the
+    // member of the enterprise subscription on a first sign-in (#707); the
+    // open edition writes nothing there.
+    if (environment['SOCIAL'] !== 'on') props.accessTable.grantReadWriteData(preSignUp);
 
     // A policy of its own, not of the function's role: the pool names the
     // function as its trigger, so a statement on the role naming the pool
@@ -733,21 +950,29 @@ export class IdentityStack extends Stack {
             'cognito-idp:AdminCreateUser',
             'cognito-idp:AdminLinkProviderForUser',
             'cognito-idp:AdminUpdateUserAttributes',
+            // The platform administrator is never linked, and the open
+            // edition takes the password of an account it links (#705).
+            'cognito-idp:AdminListGroupsForUser',
+            'cognito-idp:AdminSetUserPassword',
           ],
           resources: [this.userPool.userPoolArn],
         }),
       ],
     });
     if (preSignUp.role) policy.attachToRole(preSignUp.role);
-
-    return {
-      provider,
-      admitted: [
-        cognito.UserPoolClientIdentityProvider.custom(declared.name),
-        ...(declared.signIn === 'idp+password'
-          ? [cognito.UserPoolClientIdentityProvider.COGNITO]
-          : []),
-      ],
-    };
   }
+}
+
+/** The variables and the grant a function needs to send the open edition's messages (#705). */
+export interface NoticeWiring {
+  readonly environment: Readonly<Record<string, string>>;
+  grant(fn: IFunction): void;
+}
+
+/** The providers a pool federates, and what its clients admit. */
+interface Federation {
+  readonly providers: readonly cognito.IUserPoolIdentityProvider[];
+  /** The names the pool keys them by, as `identity_provider` sends them. */
+  readonly names: readonly string[];
+  readonly admitted: cognito.UserPoolClientIdentityProvider[];
 }

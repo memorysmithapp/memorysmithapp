@@ -19,7 +19,10 @@ import {
 } from '@memorysmithapp/kernel';
 import { Subscription } from '../domain/subscription/Subscription.js';
 import { StorageQuota, SubscriptionType } from '../domain/values.js';
+import { isFreeSubscription } from './free.js';
+import type { JoinEnterprise } from './enterprise.js';
 import type {
+  PlatformNotices,
   SubscriptionOnboarding,
   SubscriptionRepository,
   UserLinkRepository,
@@ -30,6 +33,15 @@ export class RequestSubscription {
   constructor(
     private readonly onboarding: SubscriptionOnboarding,
     private readonly links: UserLinkRepository,
+    /** Who is told of a request, on an installation that declares its administrator (#705). */
+    private readonly notices: PlatformNotices | null = null,
+    /**
+     * On the enterprise edition, where nobody asks for a subscription (#707):
+     * the account is given a storage of its own in the enterprise subscription
+     * instead. It is how the platform's onboarding of an account lands it as a
+     * member under `SIGN_IN=password`.
+     */
+    private readonly enterprise: JoinEnterprise | null = null,
   ) {}
 
   async execute(input: {
@@ -50,8 +62,30 @@ export class RequestSubscription {
 
     const type = input.type ? SubscriptionType.create(input.type) : ok(SubscriptionType.DEFAULT);
     if (!type.ok) return type;
+    // On the enterprise edition, whatever plan the request names, the account
+    // gets a member's storage (#707): no other subscription is given there.
+    if (!type.value.requestable && !(this.enterprise && type.value.name === 'enterprise')) {
+      return err(DomainError.validation('Nobody asks for the free subscription (RN-SUB-027)'));
+    }
     const quota = input.quota ? StorageQuota.create(input.quota) : ok(StorageQuota.DEFAULT);
     if (!quota.ok) return quota;
+    if (quota.value.equals(StorageQuota.INVITED)) {
+      return err(DomainError.validation('Only an invitation gives 50 MB (RN-SUB-038)'));
+    }
+
+    if (this.enterprise) {
+      // The platform administrator is never a member (INV-12).
+      if (input.profile.isPlatformAdmin) {
+        return err(DomainError.forbidden('The platform administrator holds no storage'));
+      }
+      const joined = await this.enterprise.execute({
+        owner: input.profile.userId,
+        email: input.profile.email.value,
+        quota: quota.value,
+        at: input.by.at,
+      });
+      return joined.ok ? ok({ subscriptionId: joined.value.storageId }) : joined;
+    }
 
     const subscription = Subscription.request({
       id: SubscriptionId.generate(),
@@ -63,18 +97,30 @@ export class RequestSubscription {
     });
     if (!subscription.ok) return subscription;
 
+    // A person of the free subscription goes on reading it while the request
+    // waits, and moves to their own once it starts (RN-SUB-030).
+    const readingFree = (await this.links.linksOf(input.profile.userId)).some((link) =>
+      isFreeSubscription(link.subscriptionId.value),
+    );
     const written = await this.onboarding.create({
       subscription: subscription.value,
       link: {
         userId: input.profile.userId,
         subscriptionId: subscription.value.id,
         isOwner: true,
-        isDefault: true,
+        isDefault: !readingFree,
         joinedAt: input.by.at.toISOString(),
       },
     });
     if (!written.ok) return err(written.error);
 
+    if (this.notices) {
+      try {
+        await this.notices.subscriptionRequested({ email: input.profile.email.value });
+      } catch {
+        // The request is written; a message that did not leave never undoes it.
+      }
+    }
     return ok({ subscriptionId: subscription.value.id });
   }
 }
@@ -118,6 +164,23 @@ export interface SessionView {
    * just accepted.
    */
   readonly name: string;
+  /** The edition of the installation (#705): the interface offers what each allows. */
+  readonly edition: 'open' | 'enterprise';
+  /**
+   * Whether the ceiling of the free subscription refused this person, who
+   * holds no link at all (RN-SUB-029): they are told the free places are
+   * taken, and may still ask for a subscription.
+   */
+  readonly freePlacesTaken: boolean;
+  /** Whether the storage the session acts for belongs to the enterprise subscription (#707). */
+  readonly inEnterprise: boolean;
+}
+
+/** What the session says of the edition and of the free subscription. */
+export interface SessionEdition {
+  readonly edition: 'open' | 'enterprise';
+  /** The people the ceiling of the free subscription refused. */
+  readonly waiting: () => Promise<readonly string[]>;
 }
 
 export class GetSession {
@@ -129,6 +192,8 @@ export class GetSession {
       status: string;
       type: string;
       quota: string;
+      /** Whether it is a member's storage of the enterprise subscription (#707). */
+      inEnterprise?: boolean;
     } | null>,
     /**
      * How much the active subscription is storing. It is a function and not a
@@ -148,6 +213,10 @@ export class GetSession {
       picture: string | null;
     } | null> = async () => null,
     private readonly nameOf: () => Promise<string | null> = async () => null,
+    private readonly edition: SessionEdition = {
+      edition: 'enterprise',
+      waiting: async () => [],
+    },
   ) {}
 
   async execute(input: {
@@ -156,9 +225,13 @@ export class GetSession {
   }): Promise<Result<SessionView, DomainError>> {
     const links = await this.links.linksOf(input.profile.userId);
     const described = [];
+    let inEnterprise = false;
     for (const link of links) {
       const metadata = await this.describeLink(link.subscriptionId);
       if (!metadata) continue;
+      if (input.context?.subscriptionId.equals(link.subscriptionId)) {
+        inEnterprise = metadata.inEnterprise === true;
+      }
       const quota = StorageQuota.create(metadata.quota);
       described.push({
         subscriptionId: link.subscriptionId.value,
@@ -184,11 +257,7 @@ export class GetSession {
     let role = Role.NONE;
     if (input.context && this.subscriptions) {
       const subscription = await this.subscriptions.find();
-      if (subscription) {
-        role = subscription.isOwner(input.profile.userId)
-          ? Role.OWNER
-          : subscription.memberRole(input.profile.userId);
-      }
+      if (subscription) role = subscription.roleOf(input.profile.userId);
     }
 
     return ok({
@@ -202,6 +271,12 @@ export class GetSession {
       avatar: face?.source ?? 'gravatar',
       picture: face?.picture ?? null,
       name: (await this.nameOf()) ?? input.profile.name,
+      edition: this.edition.edition,
+      freePlacesTaken:
+        this.edition.edition === 'open' &&
+        links.length === 0 &&
+        (await this.edition.waiting()).includes(input.profile.userId.value),
+      inEnterprise,
     });
   }
 }

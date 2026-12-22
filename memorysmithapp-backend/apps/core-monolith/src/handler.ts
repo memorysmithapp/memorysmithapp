@@ -9,7 +9,12 @@
 
 import type { Context } from 'hono';
 import { handle } from 'hono/aws-lambda';
-import { deploymentFromVariables } from '@memorysmithapp/contracts';
+import { currentCorrelationId, writeOperation } from '@memorysmithapp/observability';
+import {
+  deploymentFromVariables,
+  EDGE_SECRET_VARIABLE,
+  guardedByEdge,
+} from '@memorysmithapp/contracts';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { S3Client } from '@aws-sdk/client-s3';
@@ -18,8 +23,8 @@ import {
   NoteId,
   NotebookId,
   ok,
+  SubscriptionId,
   type SubscriptionContext,
-  type SubscriptionId,
 } from '@memorysmithapp/kernel';
 import { CognitoTokenVerifier } from '@memorysmithapp/svc-access/adapters/auth';
 import type { AccessRequest, AccessUseCases } from '@memorysmithapp/svc-access/adapters/http';
@@ -38,6 +43,11 @@ import {
   SetProfilePicture,
 } from '@memorysmithapp/svc-access/application/account';
 import { CognitoAccountDirectory } from '@memorysmithapp/svc-access/adapters/cognito';
+import { CountFreeRequest } from '@memorysmithapp/svc-access/application/free';
+import { DynamoFreeSubscription } from '@memorysmithapp/svc-access/adapters/free';
+import { NULL_OUTBOX_SINK } from '@memorysmithapp/svc-access/adapters/items';
+import { editionOf, freeUseCasesOf, noticesOf } from './free.js';
+import { enterpriseUseCasesOf, joinEnterpriseOf } from './enterprise.js';
 import {
   ListPlatformQueue,
   ReviewSubscription,
@@ -97,7 +107,9 @@ import {
 } from '@memorysmithapp/svc-knowledge/application/folders';
 import {
   CreateNote,
+  ArchiveNote,
   DeleteNote,
+  UnarchiveNote,
   ListNotes,
   MoveNote,
   ReadNote,
@@ -201,6 +213,7 @@ import {
   ListTransfers,
   StartExport,
   StartImport,
+  type StallWatch,
 } from '@memorysmithapp/svc-portability/application/transfers';
 import {
   SqsPreviewQueue,
@@ -236,6 +249,7 @@ import {
 } from '@memorysmithapp/svc-portability/application/uploads';
 import { createApp } from './app.js';
 import { DynamoCatalogStore } from '@memorysmithapp/svc-portability/adapters/catalog';
+import { DynamoModelStore } from '@memorysmithapp/svc-portability/adapters/dynamo';
 import {
   CreateFromCatalog,
   PublicationOf,
@@ -252,11 +266,13 @@ import {
   NO_EDGE_CACHE,
   closedCatalog,
   communityOf,
+  platformCatalogUseCasesOf,
   publicCatalogUseCasesOf,
 } from './catalog.js';
 import {
   buildAccess,
   buildConnectorBindings,
+  sessionDaysOf,
   buildAudit,
   buildDiscovery,
   buildKnowledge,
@@ -272,6 +288,7 @@ import {
   roleOf,
   type Infrastructure,
 } from './composition-root.js';
+import { archivedContentRefusal } from './archived-content.js';
 import { KnowledgeNoteCatalog } from './note-catalog.js';
 import {
   contextThrough,
@@ -279,8 +296,14 @@ import {
   modelSourcesOf,
   openShared,
   openShareOf,
+  memberInvitationUseCasesOf,
   shareUseCasesOf,
 } from './shares.js';
+import {
+  MemberInvitations,
+  RefuseInvitations,
+} from '@memorysmithapp/svc-access/application/member-invitations';
+import { DynamoMemberInvitations } from '@memorysmithapp/svc-access/adapters/member-invitations';
 import { GetTimeline } from '@memorysmithapp/svc-audit/adapters/http';
 import { timelineDependenciesOf, timelineSourcesOf } from './timeline.js';
 import { DynamoAuditTrail } from '@memorysmithapp/svc-audit/adapters/trail';
@@ -376,12 +399,63 @@ function notebookIdOf(raw: string): NotebookId | null {
   return parsed.ok ? parsed.value : null;
 }
 
+/**
+ * The edition of the installation, and what the open one sends of its own
+ * (#705): the notices to the platform administrator and the invitations.
+ */
+const edition = editionOf(process.env);
+const notices =
+  edition === 'open'
+    ? noticesOf(process.env, () => accountDirectory.platformAdministrators())
+    : null;
+const freeStore = new DynamoFreeSubscription(infra.db, infra.accessTable, NULL_OUTBOX_SINK);
+
+/** The invitations of the people of an open installation that sends messages (#741). */
+const invitationStore = new DynamoMemberInvitations(infra.db, infra.accessTable);
+const memberInvitations = notices
+  ? new MemberInvitations({
+      store: invitationStore,
+      accounts: accountDirectory,
+      onboarding: buildAccess(infra, null).onboarding,
+      statusOf: async (id) =>
+        (await buildAccess(infra, null).platform.findById(id))?.status.name ?? null,
+      administrators: async () =>
+        (await accountDirectory.platformAdministrators()).map((each) => each.email),
+      notices,
+    })
+  : null;
+
 /** The Access use cases, each built from the subscription of this request. */
 const accessUseCases: AccessUseCases = {
   requestSubscription: (request) => {
     const { onboarding, links } = buildAccess(infra, request.context);
-    return new RequestSubscription(onboarding, links);
+    // On the enterprise edition an account gets a member's storage (#707).
+    return new RequestSubscription(
+      onboarding,
+      links,
+      notices,
+      edition === 'enterprise' ? joinEnterpriseOf(infra.db, infra.accessTable) : null,
+    );
   },
+  // The enterprise subscription and its members, on the enterprise edition (#707).
+  ...(edition === 'enterprise'
+    ? {
+        enterprise: enterpriseUseCasesOf({
+          db: infra.db,
+          accessTable: infra.accessTable,
+          directory: accountDirectory,
+        }),
+      }
+    : {}),
+  free: freeUseCasesOf({
+    env: process.env,
+    db: infra.db,
+    accessTable: infra.accessTable,
+    outbox: NULL_OUTBOX_SINK,
+    accounts: accountDirectory,
+    onboarding: buildAccess(infra, null).onboarding,
+    notices,
+  }),
   chooseLanguage: () => new ChooseLanguage(accountDirectory),
   readProfile: (request) =>
     new ReadProfile(accountDirectory, buildAccess(infra, request.context).scoped?.avatars ?? null),
@@ -403,7 +477,12 @@ const accessUseCases: AccessUseCases = {
       async (id: SubscriptionId) => {
         const found = await platform.findById(id);
         return found
-          ? { status: found.status.name, type: found.type.name, quota: found.quota.name }
+          ? {
+              status: found.status.name,
+              type: found.type.name,
+              quota: found.quota.name,
+              inEnterprise: found.inEnterprise,
+            }
           : null;
       },
       // The stored bytes live in the Knowledge table, which Access does not
@@ -419,6 +498,11 @@ const accessUseCases: AccessUseCases = {
         return { source: avatar.source.name, picture: pictureUrlOf(avatar) };
       },
       async () => accountDirectory.nameOf(request.profile.email),
+      {
+        edition,
+        waiting: async () =>
+          edition === 'open' ? ((await freeStore.settings())?.waiting ?? []) : [],
+      },
     );
   },
   switchSubscription: (request) =>
@@ -460,7 +544,17 @@ const accessUseCases: AccessUseCases = {
     notebooks: sharing.notebooks,
     accounts: accountDirectory,
     subscriptionsOf: (request) => buildAccess(infra, request.context).scoped?.subscriptions ?? null,
+    invitations: memberInvitations,
   }),
+  ...(memberInvitations
+    ? {
+        memberInvitations: memberInvitationUseCasesOf({
+          store: invitationStore,
+          invitations: memberInvitations,
+          notebooks: sharing.notebooks,
+        }),
+      }
+    : {}),
 };
 
 function scopedOrThrow(request: AccessRequest) {
@@ -535,6 +629,10 @@ const knowledgeUseCases: KnowledgeUseCases = {
           { models, transfers: buildTransfers(infra, request.subscription) },
           (transfer) => destroyExport(request.subscription, transfer),
         ).execute(notebookId.value);
+        // What it was offered to by an invitation nobody accepted yet (#741).
+        if (memberInvitations) {
+          await invitationStore.removeNotebook(request.subscription, notebookId);
+        }
       },
     ),
   putGuidance: (request) => new PutGuidance(buildKnowledge(infra, request.subscription)),
@@ -566,6 +664,8 @@ const knowledgeUseCases: KnowledgeUseCases = {
   updateNote: (request) => new UpdateNote(buildKnowledge(infra, request.subscription)),
   reorderNote: (request) => new ReorderNote(buildKnowledge(infra, request.subscription)),
   moveNote: (request) => new MoveNote(buildKnowledge(infra, request.subscription)),
+  archiveNote: (request) => new ArchiveNote(buildKnowledge(infra, request.subscription)),
+  unarchiveNote: (request) => new UnarchiveNote(buildKnowledge(infra, request.subscription)),
   deleteNote: (request) => new DeleteNote(buildKnowledge(infra, request.subscription)),
   keepFile: (request) => new KeepFile(buildKnowledge(infra, request.subscription)),
   listFiles: (request) => new ListFiles(buildKnowledge(infra, request.subscription)),
@@ -667,6 +767,7 @@ function notebookWriterFor(request: KnowledgeRequest): NotebookWriter {
       putTemplate: new PutTemplate(knowledge),
       restoreFolderNumber: new RestoreFolderNumber(knowledge),
       createNote: new CreateNote(knowledge),
+      archiveNote: new ArchiveNote(knowledge),
       // An archive carries the files of the notebook, and they come back
       // through the door an upload uses (#166, RN-PRT-025).
       keepFile: new KeepFile(knowledge),
@@ -733,9 +834,14 @@ const portabilityUseCases: PortabilityUseCases = {
       request.subscription.userId.value,
       (transfer) =>
         new ObserveUpload(partsOf(), request.subscription.subscriptionId.value).execute(transfer),
+      stallWatchOf(request),
     ),
   getTransfer: (request) =>
-    new GetTransfer(buildTransfers(infra, request.subscription), request.subscription.userId.value),
+    new GetTransfer(
+      buildTransfers(infra, request.subscription),
+      request.subscription.userId.value,
+      stallWatchOf(request),
+    ),
   downloadTransfer: (request) =>
     new DownloadTransfer(
       buildTransfers(infra, request.subscription),
@@ -748,16 +854,19 @@ const portabilityUseCases: PortabilityUseCases = {
       new S3ArchiveStore(infra.s3, infra.contentBucket, infra.filesOrigin ?? null),
       request.subscription.userId.value,
       (transfer) => discardUpload(partsOf(), request.subscription.subscriptionId.value, transfer),
+      stallWatchOf(request),
     ),
   cancelTransfer: (request) =>
     new CancelTransfer(
       buildTransfers(infra, request.subscription),
       request.subscription.userId.value,
+      stallWatchOf(request),
     ),
   markTransferRead: (request) =>
     new MarkTransferRead(
       buildTransfers(infra, request.subscription),
       request.subscription.userId.value,
+      stallWatchOf(request),
     ),
   prepareImport: (request) =>
     new PrepareImport(
@@ -931,6 +1040,32 @@ function modelCaller(request: PortabilityRequest): ModelCaller {
   };
 }
 
+/**
+ * What reading a transfer does with an export or an import nobody is running
+ * any more (RN-PRT-099): the notebook an import had started goes down as the
+ * person who asked for it, and a line of its own says which transfer it was,
+ * beside the worker's own line of why it stopped.
+ */
+function stallWatchOf(request: PortabilityRequest): StallWatch {
+  return {
+    interrupted: (transfer) =>
+      writeOperation({
+        operation: 'transfer.interrupted',
+        outcome: 'error',
+        durationMs: 0,
+        ...(currentCorrelationId() ? { correlationId: currentCorrelationId() as string } : {}),
+        subscriptionId: request.subscription.subscriptionId.value,
+        userId: transfer.userId,
+        eventId: transfer.transferId,
+        errorCode: 'INTERRUPTED',
+      }),
+    abandon: async (notebookId) => {
+      if (!request.authorship.ok) return;
+      await request.write.deleteNotebook({ notebookId, by: request.authorship.value });
+    },
+  };
+}
+
 /** A notebook of this subscription, never one reached through a share (#353). */
 function ownNotebooks(context: SubscriptionContext): OwnNotebooks {
   return {
@@ -1000,12 +1135,36 @@ const app = createApp({
           connectorClientId,
         ).execute({ user: session.context.userId, credential: session.credential, path })
       : null,
+  // The daily limit of the free subscription, on an open installation (#705).
+  ...(edition === 'open'
+    ? {
+        countFreeRequest: (session: AccessRequest) =>
+          new CountFreeRequest(freeStore).execute({
+            user: session.profile.userId,
+            subscriptionId: session.context?.subscriptionId.value ?? '',
+          }),
+      }
+    : {}),
+  ...(memberInvitations
+    ? {
+        refuseInvitations: (token: unknown) =>
+          new RefuseInvitations(invitationStore).execute(token),
+      }
+    : {}),
   connectorBindings: {
     verifier,
     connectorClientId,
     signedWithIam,
-    bindConnector: (context) => new BindConnector(buildConnectorBindings(infra, context)),
-    rebindConnector: (context) => new RebindConnector(buildConnectorBindings(infra, context)),
+    bindConnector: (context) =>
+      new BindConnector(
+        buildConnectorBindings(infra, context),
+        sessionDaysOf(process.env['SESSION_DAYS']),
+      ),
+    rebindConnector: (context) =>
+      new RebindConnector(
+        buildConnectorBindings(infra, context),
+        sessionDaysOf(process.env['SESSION_DAYS']),
+      ),
   },
   notebookWriterFor,
   fileKeeperFor: fileKeeperOf,
@@ -1018,6 +1177,20 @@ const app = createApp({
   discoveryUseCases,
   portabilityUseCases,
   publicCatalog: publicCatalogUseCasesOf(catalogReading, buildModelReadingOf(infra)),
+  // The operator's withdrawal writes in the subscription the entry names its
+  // model and the outbox of its notebook, and reads no note (RN-PRT-100, INV-12).
+  platformCatalog: platformCatalogUseCasesOf({
+    catalog,
+    cache: catalogCache,
+    of: (entry) => {
+      const subscriptionId = SubscriptionId.fromClaim(entry.subscriptionId);
+      if (!subscriptionId.ok) throw new Error('A catalog entry named an unusable subscription');
+      return {
+        models: new DynamoModelStore(infra.db, infra.portabilityTable, entry.subscriptionId),
+        events: new DynamoNotebookOutbox(infra.db, infra.knowledgeTable, subscriptionId.value),
+      };
+    },
+  }),
   community,
   nameOf: async (email) => {
     const parsed = Email.create(email);
@@ -1031,7 +1204,7 @@ const app = createApp({
         error: DomainError.forbidden('This session carries no active subscription'),
       };
     }
-    const { scoped } = buildAccess(infra, context);
+    const { scoped, enterprise } = buildAccess(infra, context);
     if (!scoped) {
       return {
         ok: false as const,
@@ -1040,7 +1213,7 @@ const app = createApp({
     }
     const authorizer = new (
       await import('@memorysmithapp/svc-access/application/context')
-    ).ResolveRequestContext(scoped.subscriptions);
+    ).ResolveRequestContext(scoped.subscriptions, enterprise);
     const resolved = await authorizer.execute(context);
     if (!resolved.ok) return { ok: false as const, error: resolved.error };
 
@@ -1098,6 +1271,12 @@ const app = createApp({
     if (!notebook || notebook.isDeleted || !note || note.isDeleted) return false;
     return notebook.folders.has(note.folderId);
   },
+  archivedNoteRefusal: (request, notebookId, noteId) =>
+    archivedContentRefusal(buildKnowledge(infra, request.subscription), notebookId, noteId),
 });
 
-export const handler = handle(app);
+/**
+ * Where the WAF is in front (#709, ADR-040), a request that did not come
+ * through the distribution of the API is refused before anything reads it.
+ */
+export const handler = guardedByEdge(handle(app), process.env[EDGE_SECRET_VARIABLE]);

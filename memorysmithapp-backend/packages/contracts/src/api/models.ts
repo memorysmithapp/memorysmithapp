@@ -62,6 +62,15 @@ export const notebookModelSchema = z.object({
     .lazy(() => publicModelSchema)
     .nullable()
     .optional(),
+  /**
+   * That the operator of the installation withdrew it from the community, why
+   * and when (RN-PRT-100), until its owner publishes it again; null otherwise,
+   * and for a model shared with the person.
+   */
+  withdrawal: z
+    .lazy(() => modelWithdrawalSchema)
+    .nullable()
+    .optional(),
 });
 
 export const modelListSchema = z.object({
@@ -167,6 +176,21 @@ export const publishModelRequestSchema = z.object({
   acceptLicence: z.boolean().default(false),
 });
 
+/** The longest reason the operator of an installation gives for a withdrawal (RN-PRT-100). */
+export const WITHDRAWAL_REASON_MAX = 500;
+
+/** The operator of an installation withdraws a published model, saying why (RN-PRT-100). */
+export const operatorWithdrawalRequestSchema = z.object({
+  reason: z.string().trim().min(1).max(WITHDRAWAL_REASON_MAX),
+});
+
+/** A model the operator of the installation withdrew from the community (RN-PRT-100). */
+export const modelWithdrawalSchema = z.object({
+  by: z.literal('operator'),
+  reason: z.string(),
+  at: instantSchema,
+});
+
 /**
  * A published model, as anybody sees it (#360): no subscription, no owner and
  * no e-mail, only what the catalog shows and is searched by (#358).
@@ -226,6 +250,8 @@ export type ModelChangeDto = z.infer<typeof modelChangeSchema>;
 export type ModelHistoryDto = z.infer<typeof modelHistorySchema>;
 export type CreateFromModelRequest = z.input<typeof createFromModelRequestSchema>;
 export type PublishModelRequest = z.input<typeof publishModelRequestSchema>;
+export type OperatorWithdrawalRequest = z.input<typeof operatorWithdrawalRequestSchema>;
+export type ModelWithdrawalDto = z.infer<typeof modelWithdrawalSchema>;
 export type PublicModelDto = z.infer<typeof publicModelSchema>;
 export type CatalogSearchDto = z.infer<typeof catalogSearchSchema>;
 export type PublicModelContentsDto = z.infer<typeof publicModelContentsSchema>;

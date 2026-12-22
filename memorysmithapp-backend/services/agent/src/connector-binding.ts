@@ -22,6 +22,8 @@ export interface ConnectorBinder {
     accessToken: string;
     connector: { clientId: string; clientName: string };
     refreshToken: string | null;
+    /** Where the person allowed it, when no known assistant is there (RN-AGT-090). */
+    unexpectedAddresses?: { publishedAt: string; sentTo: string } | undefined;
   }): Promise<void>;
   /** A token was renewed by a refresh token, which already names its connector. */
   rebind(input: {
@@ -67,6 +69,8 @@ export class HttpConnectorBinder implements ConnectorBinder {
     private readonly origin: string,
     private readonly sign: RequestSigner,
     private readonly fetchImpl: typeof fetch = fetch,
+    /** What reaches the core at its own address where the WAF is in front (#709). */
+    private readonly originHeaders: Readonly<Record<string, string>> = {},
   ) {}
 
   bind(input: Parameters<ConnectorBinder['bind']>[0]): Promise<void> {
@@ -75,6 +79,7 @@ export class HttpConnectorBinder implements ConnectorBinder {
       accessToken: input.accessToken,
       connector: input.connector,
       refreshTokenHash: input.refreshToken ? refreshTokenHash(input.refreshToken) : null,
+      ...(input.unexpectedAddresses ? { unexpectedAddresses: input.unexpectedAddresses } : {}),
     });
   }
 
@@ -95,7 +100,7 @@ export class HttpConnectorBinder implements ConnectorBinder {
     const headers = await this.sign({
       method: 'POST',
       url,
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...this.originHeaders },
       body,
     });
     const response = await this.fetchImpl(url, { method: 'POST', headers, body });

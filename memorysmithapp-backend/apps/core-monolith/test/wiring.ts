@@ -23,6 +23,7 @@ import {
   ok,
   SubscriptionContext,
   type EventPublisher,
+  type UserId,
   type DomainEvent,
 } from '@memorysmithapp/kernel';
 import type { TokenVerifier, VerifiedToken } from '@memorysmithapp/svc-access/adapters/auth';
@@ -42,7 +43,35 @@ import {
   InMemoryAccountLookup,
   InMemoryShareRepository,
   InMemoryUserLinkRepository,
+  InMemoryFreeSubscription,
+  RecordingPlatformNotices,
 } from '@memorysmithapp/svc-access/adapters/memory';
+import {
+  ConfigureFree,
+  CountFreeRequest,
+  DescribeFree,
+  ListFreePeople,
+  ReleaseFreeSeat,
+} from '@memorysmithapp/svc-access/application/free';
+import {
+  ForgetInvitation,
+  InviteToSubscription,
+  ListInvitations,
+} from '@memorysmithapp/svc-access/application/invitations';
+import {
+  InMemoryEnterprise,
+  InMemoryInvitations,
+} from '@memorysmithapp/svc-access/adapters/memory';
+import {
+  DescribeEnterprise,
+  JoinEnterprise,
+  ListEnterpriseMemberFaces,
+  ListEnterpriseMembers,
+  ListPlatformEnterpriseMembers,
+  MigrateToEnterprise,
+  OpenEnterprise,
+  RemoveEnterpriseMember,
+} from '@memorysmithapp/svc-access/application/enterprise';
 import {
   contextThrough,
   DeleteNotebookAndShares,
@@ -51,6 +80,7 @@ import {
   modelSourcesOf,
   openShared,
   openShareOf,
+  memberInvitationUseCasesOf,
   shareUseCasesOf,
 } from '../src/shares.js';
 import {
@@ -77,6 +107,13 @@ import {
   RemoveMember,
   TransferOwnership,
 } from '@memorysmithapp/svc-access/application/members';
+import {
+  AcceptMemberInvitation,
+  MemberInvitations,
+  RefuseInvitations,
+} from '@memorysmithapp/svc-access/application/member-invitations';
+import { InMemoryMemberInvitations } from '@memorysmithapp/svc-access/adapters/memory-invitations';
+import type { SignInLink } from '@memorysmithapp/svc-access/application/free';
 import { ResolveRequestContext } from '@memorysmithapp/svc-access/application/context';
 import {
   BindConnector,
@@ -137,7 +174,9 @@ import {
 } from '@memorysmithapp/svc-knowledge/application/folders';
 import {
   CreateNote,
+  ArchiveNote,
   DeleteNote,
+  UnarchiveNote,
   ListNotes,
   MoveNote,
   ReadNote,
@@ -242,6 +281,7 @@ import {
   closedCatalog,
   forgetPublication,
   NO_EDGE_CACHE,
+  platformCatalogUseCasesOf,
   publicCatalogUseCasesOf,
 } from '../src/catalog.js';
 import {
@@ -265,6 +305,7 @@ import {
   ListUploads,
   ObserveUpload,
 } from '@memorysmithapp/svc-portability/application/uploads';
+import { archivedContentRefusal } from '../src/archived-content.js';
 import { KnowledgeFileKeeper } from '../src/file-keeper.js';
 import { ExportNotebook } from '@memorysmithapp/svc-portability/application';
 import { zipStream } from '@memorysmithapp/svc-portability/adapters/zip';
@@ -356,6 +397,11 @@ export class FakeTokenVerifier implements TokenVerifier {
   async verify(token: string): Promise<VerifiedToken | null> {
     return this.tokens.get(token) ?? null;
   }
+
+  /** The claims of every token issued, as the pool would hold its accounts. */
+  claimsIssued(): VerifiedToken[] {
+    return [...this.tokens.values()];
+  }
 }
 
 /** What the harness says it is, unless a test asks for another environment. */
@@ -374,8 +420,8 @@ async function gathered(archive: AsyncIterable<Uint8Array>): Promise<Buffer> {
 
 export function buildTestApp(
   deployment: Deployment = TEST_DEPLOYMENT,
-  /** An installation that turned its community off (`COMMUNITY=off`). */
-  options: { readonly community?: boolean } = {},
+  /** An installation that turned its community off (`COMMUNITY=off`), or of the open edition (#705). */
+  options: { readonly community?: boolean; readonly edition?: 'open' | 'enterprise' } = {},
 ) {
   const community = options.community ?? true;
   const accessDb = new InMemoryAccessDatabase();
@@ -523,13 +569,124 @@ export function buildTestApp(
     return parsed.ok ? parsed.value : null;
   };
 
+  // The free subscription of the open edition (#705).
+  const free = new InMemoryFreeSubscription(accessDb, events);
+  const invitations = new InMemoryInvitations();
+  // The invitations of the people of it (#741), and the messages they send.
+  const invitationStore = new InMemoryMemberInvitations();
+  const notices = new RecordingPlatformNotices();
+  const openEdition = options.edition === 'open';
+  // The enterprise subscription (#707), only where a test asks for that edition
+  // by name: every other test keeps the subscriptions it has always asked for.
+  const enterpriseEdition = options.edition === 'enterprise';
+  const enterprise = new InMemoryEnterprise(accessDb, events);
+  const platformAdministrators = {
+    emails: async () =>
+      [...verifier.claimsIssued()]
+        .filter((claims) => claims.groups?.includes('platform-admin'))
+        .map((claims) => String(claims.email ?? '')),
+  };
+
+  const memberInvitations =
+    options.edition === 'open'
+      ? new MemberInvitations({
+          store: invitationStore,
+          accounts,
+          onboarding,
+          statusOf: async (id) =>
+            accessDb.subscriptions.get(`S#${id.value}`)?.subscription.status.name ?? null,
+          administrators: platformAdministrators.emails,
+          notices,
+        })
+      : null;
+  /** What the token trigger does on a sign-in of a person of a provider (#741). */
+  const acceptInvitation = (user: UserId, email: Email, held: readonly SignInLink[]) =>
+    new AcceptMemberInvitation({
+      store: invitationStore,
+      onboarding,
+      platform,
+      links,
+      shares: sharing.shares,
+    }).execute({ user, email, links: held });
+
   const accessUseCases: AccessUseCases = {
+    ...(enterpriseEdition
+      ? {
+          enterprise: {
+            members: (request: AccessRequest) =>
+              new ListEnterpriseMembers(
+                scopedAccess(request)?.subscriptions ?? null,
+                enterprise,
+                platformAdministrators,
+                async (member) => {
+                  const email = Email.create(member.email);
+                  return email.ok ? await accountDirectory.nameOf(email.value) : null;
+                },
+              ),
+            faces: (request: AccessRequest) =>
+              new ListEnterpriseMemberFaces(
+                scopedAccess(request)?.subscriptions ?? null,
+                enterprise,
+                platformAdministrators,
+                async (member) => {
+                  const context = SubscriptionContext.fromClaims({
+                    sub: member.userId.value,
+                    subscription_id: member.storageId.value,
+                    subscription_status: 'active',
+                  });
+                  const avatar = context.ok
+                    ? await new InMemoryAvatarRepository(context.value, accessDb).find(
+                        member.userId,
+                      )
+                    : null;
+                  return {
+                    avatarSource: avatar?.source.name ?? 'initials',
+                    picture: pictureUrlOf(avatar),
+                  };
+                },
+              ),
+            describe: () => new DescribeEnterprise(enterprise, true),
+            open: () => new OpenEnterprise(enterprise, true),
+            platformMembers: () =>
+              new ListPlatformEnterpriseMembers(enterprise, platform, async () => null, true),
+            remove: () => new RemoveEnterpriseMember(enterprise, true),
+            migrate: () =>
+              new MigrateToEnterprise(enterprise, platform, platformAdministrators, true),
+          },
+        }
+      : {}),
+    free: {
+      edition: openEdition ? 'open' : 'enterprise',
+      describe: () => new DescribeFree(free),
+      configure: () => new ConfigureFree(free, openEdition),
+      people: () => new ListFreePeople(free),
+      release: () => new ReleaseFreeSeat(free),
+      invite: () => new InviteToSubscription(accounts, onboarding, invitations, null, openEdition),
+      invitations: () => new ListInvitations(invitations),
+      forgetInvitation: () => new ForgetInvitation(invitations),
+    },
     ...shareUseCasesOf({
       ...sharing,
       accounts,
       subscriptionsOf: (request) => scopedAccess(request)?.subscriptions ?? null,
+      invitations: memberInvitations,
     }),
-    requestSubscription: () => new RequestSubscription(onboarding, links),
+    ...(memberInvitations
+      ? {
+          memberInvitations: memberInvitationUseCasesOf({
+            store: invitationStore,
+            invitations: memberInvitations,
+            notebooks: sharing.notebooks,
+          }),
+        }
+      : {}),
+    requestSubscription: () =>
+      new RequestSubscription(
+        onboarding,
+        links,
+        null,
+        enterpriseEdition ? new JoinEnterprise(enterprise, onboarding) : null,
+      ),
     getSession: (request) => {
       const scoped = scopedAccess(request);
       return new GetSession(
@@ -538,7 +695,12 @@ export function buildTestApp(
         async (id) => {
           const found = accessDb.subscriptions.get(`S#${id.value}`)?.subscription;
           return found
-            ? { status: found.status.name, type: found.type.name, quota: found.quota.name }
+            ? {
+                status: found.status.name,
+                type: found.type.name,
+                quota: found.quota.name,
+                inEnterprise: found.inEnterprise,
+              }
             : null;
         },
         async () => storage.usedBytes,
@@ -667,6 +829,7 @@ export function buildTestApp(
               transfer.transferId,
             );
           }).execute(notebookId.value);
+          await invitationStore.removeNotebook(request.subscription, notebookId);
         },
       ),
     putGuidance: (request) => new PutGuidance(knowledgeRepos(request.subscription)),
@@ -693,6 +856,8 @@ export function buildTestApp(
     updateNote: (request) => new UpdateNote(knowledgeRepos(request.subscription)),
     reorderNote: (request) => new ReorderNote(knowledgeRepos(request.subscription)),
     moveNote: (request) => new MoveNote(knowledgeRepos(request.subscription)),
+    archiveNote: (request) => new ArchiveNote(knowledgeRepos(request.subscription)),
+    unarchiveNote: (request) => new UnarchiveNote(knowledgeRepos(request.subscription)),
     deleteNote: (request) => new DeleteNote(knowledgeRepos(request.subscription)),
     keepFile: (request) => new KeepFile(knowledgeRepos(request.subscription)),
     listFiles: (request) => new ListFiles(knowledgeRepos(request.subscription)),
@@ -957,13 +1122,15 @@ export function buildTestApp(
     return context.value;
   };
   const modelStores = new Map<string, InMemoryModelStore>();
-  const modelStoreOf = (context: SubscriptionContext): InMemoryModelStore => {
-    const held = modelStores.get(context.subscriptionId.value);
+  const modelStoreFor = (subscriptionId: string): InMemoryModelStore => {
+    const held = modelStores.get(subscriptionId);
     if (held) return held;
     const made = new InMemoryModelStore();
-    modelStores.set(context.subscriptionId.value, made);
+    modelStores.set(subscriptionId, made);
     return made;
   };
+  const modelStoreOf = (context: SubscriptionContext): InMemoryModelStore =>
+    modelStoreFor(context.subscriptionId.value);
   const modelsOfContext = (context: SubscriptionContext): ModelDependencies => ({
     models: modelStoreOf(context),
     notebooks: {
@@ -1232,6 +1399,16 @@ export function buildTestApp(
     deployment,
     verifier,
     connectorClientId: CONNECTOR_CLIENT_ID,
+    ...(openEdition
+      ? {
+          countFreeRequest: (session: AccessRequest) =>
+            new CountFreeRequest(free).execute({
+              user: session.profile.userId,
+              subscriptionId: session.context?.subscriptionId.value ?? '',
+            }),
+        }
+      : {}),
+    refuseInvitations: (token) => new RefuseInvitations(invitationStore).execute(token),
     refuseDisconnected: async (session, path) =>
       session.context
         ? new RefuseDisconnected(
@@ -1261,6 +1438,7 @@ export function buildTestApp(
           putTemplate: new PutTemplate(knowledgeRepos(request.subscription)),
           restoreFolderNumber: new RestoreFolderNumber(knowledgeRepos(request.subscription)),
           createNote: new CreateNote(knowledgeRepos(request.subscription)),
+          archiveNote: new ArchiveNote(knowledgeRepos(request.subscription)),
           keepFile: new KeepFile(knowledgeRepos(request.subscription)),
           keepAssembledFile: new KeepAssembledFile(knowledgeRepos(request.subscription)),
           createTable: new CreateTable(knowledgeRepos(request.subscription)),
@@ -1319,6 +1497,16 @@ export function buildTestApp(
     discoveryUseCases,
     portabilityUseCases,
     publicCatalog: publicCatalogUseCasesOf(catalogReading, (entry) => readingOf(holderOf(entry))),
+    // The operator's withdrawal, over the models of the subscription the entry
+    // names and the one recorder of events (RN-PRT-100).
+    platformCatalog: platformCatalogUseCasesOf({
+      catalog,
+      cache: NO_EDGE_CACHE,
+      of: (entry) => ({
+        models: modelStoreFor(entry.subscriptionId),
+        events,
+      }),
+    }),
     community,
     nameOf: async (email) => {
       const parsed = Email.create(email);
@@ -1356,6 +1544,8 @@ export function buildTestApp(
       if (!notebook || notebook.isDeleted || !note || note.isDeleted) return false;
       return notebook.folders.has(note.folderId);
     },
+    archivedNoteRefusal: (request, notebookId, noteId) =>
+      archivedContentRefusal(knowledgeRepos(request.subscription), notebookId, noteId),
     resolveContext: async (request: AccessRequest) => {
       const context = request.context;
       if (!context) {
@@ -1365,7 +1555,9 @@ export function buildTestApp(
         };
       }
       const scoped = scopedAccess(request);
-      const resolved = await new ResolveRequestContext(scoped!.subscriptions).execute(context);
+      const resolved = await new ResolveRequestContext(scoped!.subscriptions, enterprise).execute(
+        context,
+      );
       if (!resolved.ok) return { ok: false as const, error: resolved.error };
 
       const knowledgeRequest: KnowledgeRequest = {
@@ -1385,8 +1577,14 @@ export function buildTestApp(
   return {
     app,
     accessDb,
+    /** The free subscription of the open edition (#705). */
+    free,
     /** Who an e-mail belongs to, which a test registers to share with it. */
     accounts,
+    /** The sign-in of an invited person, and the messages sent to them (#741). */
+    acceptInvitation,
+    invitationStore,
+    notices,
     knowledgeDb,
     events,
     storage,

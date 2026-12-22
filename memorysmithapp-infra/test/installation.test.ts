@@ -33,7 +33,7 @@ import {
 } from '../config/environments.js';
 import { entraTenantOf, PENDING_HOSTS, senderIgnored } from '../installation/index.js';
 import { DataStack } from '../stacks/data.stack.js';
-import { FrontendHostingStack } from '../stacks/frontend-hosting.stack.js';
+import { FrontendHostingStack, frontendOriginsOf } from '../stacks/frontend-hosting.stack.js';
 import { IdentityStack } from '../stacks/identity.stack.js';
 import { InstallationDeliveryStack } from '../stacks/github-delivery.stack.js';
 import { NetworkStack } from '../stacks/network.stack.js';
@@ -156,9 +156,9 @@ describe('the variables of an installation', () => {
       clientId: 'memorysmith',
       emailClaim: 'email',
       trustEmail: false,
-      signIn: 'idp+password',
-      firstSignIn: 'request',
+      signIn: 'idp',
       quota: null,
+      directory: null,
       secretVersion: null,
     });
   });
@@ -177,24 +177,71 @@ describe('the variables of an installation', () => {
     expect(() => installed({ ...provider, IDP_NAME: 'Acme Corp' })).toThrow('no space');
     expect(() => installed({ ...provider, IDP_ISSUER: 'http://sso' })).toThrow('IDP_ISSUER');
     expect(() => installed({ ...provider, SIGN_IN: 'password' })).toThrow('SIGN_IN');
-    expect(() => installed({ ...provider, IDP_FIRST_SIGN_IN: 'open' })).toThrow(
-      'IDP_FIRST_SIGN_IN',
-    );
-    expect(() => installed({ ...provider, IDP_QUOTA: '1GB' })).toThrow('automatic');
-    expect(() =>
-      installed({ ...provider, IDP_FIRST_SIGN_IN: 'automatic', IDP_QUOTA: '5GB' }),
-    ).toThrow('500MB, 1GB or 2GB');
+    expect(() => installed({ ...provider, IDP_QUOTA: '5GB' })).toThrow('500MB, 1GB or 2GB');
+    expect(() => installed({ ...VARIABLES, IDP_QUOTA: '1GB' })).toThrow('no identity provider');
     expect(
-      installed(
-        { ...provider, SIGN_IN: 'idp', IDP_FIRST_SIGN_IN: 'automatic', IDP_QUOTA: '2GB' },
-        { idpSecretVersion: 'v-1' },
-      ).identityProvider,
+      installed({ ...provider, SIGN_IN: 'idp', IDP_QUOTA: '2GB' }, { idpSecretVersion: 'v-1' })
+        .identityProvider,
     ).toMatchObject({
       signIn: 'idp',
-      firstSignIn: 'automatic',
       quota: '2GB',
       secretVersion: 'v-1',
     });
+  });
+
+  it('refuses what 0.31.0 removed, saying what to declare instead (#707)', () => {
+    const provider = {
+      ...VARIABLES,
+      IDP_NAME: 'Acme',
+      IDP_ISSUER: 'https://sso.acme.example/realms/acme',
+      IDP_CLIENT_ID: 'memorysmith',
+    };
+    expect(() => installed({ ...provider, SIGN_IN: 'idp+password' })).toThrow(
+      'declare SIGN_IN=idp or leave it out',
+    );
+    for (const first of ['request', 'prepared', 'automatic']) {
+      expect(() => installed({ ...provider, IDP_FIRST_SIGN_IN: first })).toThrow(
+        'Remove it, and set IDP_QUOTA',
+      );
+    }
+    // Refused with no provider too: the variable is gone, whatever else is declared.
+    expect(() => installed({ ...VARIABLES, IDP_FIRST_SIGN_IN: 'request' })).toThrow(
+      'IDP_FIRST_SIGN_IN',
+    );
+  });
+
+  it('asks a directory only where IDP_DIRECTORY names one of Entra ID (#707)', () => {
+    const entra = {
+      ...VARIABLES,
+      IDP_NAME: 'Entra',
+      IDP_ISSUER: 'https://login.microsoftonline.com/tenant-1/v2.0',
+      IDP_CLIENT_ID: 'memorysmith',
+    };
+    expect(installed(entra).identityProvider?.directory).toBeNull();
+    expect(installed({ ...entra, IDP_DIRECTORY: 'entra' }).identityProvider?.directory).toBe(
+      'entra',
+    );
+    expect(() => installed({ ...entra, IDP_DIRECTORY: 'okta' })).toThrow('it is entra');
+    expect(() =>
+      installed({
+        ...entra,
+        IDP_ISSUER: 'https://sso.acme.example/realms/acme',
+        IDP_DIRECTORY: 'entra',
+      }),
+    ).toThrow('not of Microsoft Entra ID');
+    expect(() => installed({ ...VARIABLES, IDP_DIRECTORY: 'entra' })).toThrow(
+      'no identity provider',
+    );
+  });
+
+  it('keeps a session 30 days unless SESSION_DAYS says otherwise, from 1 to 365 (#707)', () => {
+    expect(installed(VARIABLES).sessionDays).toBe(30);
+    expect(installed({ ...VARIABLES, SESSION_DAYS: '90' }).sessionDays).toBe(90);
+    expect(installed({ ...VARIABLES, SESSION_DAYS: '1' }).sessionDays).toBe(1);
+    expect(installed({ ...VARIABLES, SESSION_DAYS: '365' }).sessionDays).toBe(365);
+    for (const days of ['0', '366', '7.5', '-1', 'thirty']) {
+      expect(() => installed({ ...VARIABLES, SESSION_DAYS: days }), days).toThrow('from 1 to 365');
+    }
   });
 
   it('keeps every variable it reads documented in .env.example', () => {
@@ -437,15 +484,7 @@ describe("the organization's identity provider (#395)", () => {
     });
   });
 
-  it('admits the provider beside the password with idp+password, and alone with idp', () => {
-    const both = identityOf(PROVIDER);
-    for (const client of Object.values(
-      both.template.findResources('AWS::Cognito::UserPoolClient'),
-    ) as Array<{ Properties: { SupportedIdentityProviders: unknown[] } }>) {
-      expect(client.Properties.SupportedIdentityProviders).toEqual(['Acme', 'COGNITO']);
-    }
-    expect(both.identity.directProvider).toBeNull();
-
+  it('admits the provider alone, declared or by default (#707)', () => {
     const only = identityOf({ ...PROVIDER, SIGN_IN: 'idp' });
     for (const client of Object.values(
       only.template.findResources('AWS::Cognito::UserPoolClient'),
@@ -453,6 +492,30 @@ describe("the organization's identity provider (#395)", () => {
       expect(client.Properties.SupportedIdentityProviders).toEqual(['Acme']);
     }
     expect(only.identity.directProvider).toBe('Acme');
+    expect(identityOf(PROVIDER).identity.directProvider).toBe('Acme');
+  });
+
+  it('keeps a person signed in for the days of SESSION_DAYS, in both app clients (#707)', () => {
+    const validity = (template: Template) =>
+      (
+        Object.values(template.findResources('AWS::Cognito::UserPoolClient')) as Array<{
+          Properties: {
+            RefreshTokenValidity: number;
+            TokenValidityUnits: { RefreshToken: string };
+          };
+        }>
+      ).map((client) => [
+        client.Properties.RefreshTokenValidity,
+        client.Properties.TokenValidityUnits.RefreshToken,
+      ]);
+    expect(validity(identityOf(PROVIDER).template)).toEqual([
+      [43200, 'minutes'],
+      [43200, 'minutes'],
+    ]);
+    expect(validity(identityOf({ ...PROVIDER, SESSION_DAYS: '90' }).template)).toEqual([
+      [129600, 'minutes'],
+      [129600, 'minutes'],
+    ]);
   });
 
   it('keeps no password flow in the clients when the provider is the only way in', () => {
@@ -463,7 +526,7 @@ describe("the organization's identity provider (#395)", () => {
         }>
       ).map((client) => [client.Properties.ClientName, client.Properties.ExplicitAuthFlows]);
 
-    expect(flows(identityOf(PROVIDER).template)).toEqual([
+    expect(flows(identityOf(VARIABLES).template)).toEqual([
       ['cimd-proxy', ['ALLOW_USER_SRP_AUTH', 'ALLOW_REFRESH_TOKEN_AUTH']],
       [
         'memorysmith-web',
@@ -477,25 +540,30 @@ describe("the organization's identity provider (#395)", () => {
     ]);
   });
 
-  it('links each first sign-in through a trigger told what the installation chose', () => {
-    const { template } = identityOf({
-      ...PROVIDER,
-      IDP_FIRST_SIGN_IN: 'automatic',
-      IDP_QUOTA: '2GB',
-    });
+  it('links each first sign-in through a trigger that writes the storage of a member (#707)', () => {
+    const { template } = identityOf({ ...PROVIDER, IDP_QUOTA: '2GB' });
     template.hasResourceProperties('AWS::Cognito::UserPool', {
       LambdaConfig: Match.objectLike({ PreSignUp: Match.anyValue() }),
     });
-    template.hasResourceProperties('AWS::Lambda::Function', {
-      Environment: {
-        Variables: Match.objectLike({
-          FIRST_SIGN_IN: 'automatic',
-          EMAIL_CLAIM: 'email',
-          REQUIRE_VERIFIED: 'true',
-          QUOTA: '2GB',
-        }),
-      },
+    const trigger = Object.entries(template.findResources('AWS::Lambda::Function')).find(
+      ([, each]) => JSON.stringify(each).includes('Links an identity of a provider'),
+    );
+    const variables = (
+      trigger?.[1] as { Properties: { Environment: { Variables: Record<string, unknown> } } }
+    ).Properties.Environment.Variables;
+    expect(variables).toMatchObject({
+      EMAIL_CLAIM: 'email',
+      REQUIRE_VERIFIED: 'true',
+      QUOTA: '2GB',
     });
+    expect(variables).not.toHaveProperty('FIRST_SIGN_IN');
+    // It writes the storage, its link and the member item in mv-access.
+    const role = (trigger?.[1] as { Properties: { Role: { 'Fn::GetAtt': [string, string] } } })
+      .Properties.Role['Fn::GetAtt'][0];
+    const written = Object.values(template.findResources('AWS::IAM::Policy')).filter((policy) =>
+      JSON.stringify(policy).includes(`"Ref":"${role}"`),
+    );
+    expect(JSON.stringify(written)).toContain('dynamodb:PutItem');
     template.hasResourceProperties('AWS::IAM::Policy', {
       PolicyDocument: {
         Statement: Match.arrayWith([
@@ -528,6 +596,20 @@ describe("the organization's identity provider (#395)", () => {
       PICTURES_CLIENT_ID: PROVIDER.IDP_CLIENT_ID,
       PICTURES_SECRET_ID: 'memorysmith-idp-client-secret-acme-staging',
     });
+    // The directory is asked only where IDP_DIRECTORY says so (RN-ACC-047, #707).
+    expect(tokenTrigger(entra.template)).not.toHaveProperty('DIRECTORY');
+    const directory = identityOf({
+      ...PROVIDER,
+      IDP_ISSUER: 'https://login.microsoftonline.com/tenant-1/v2.0',
+      IDP_DIRECTORY: 'entra',
+    });
+    expect(tokenTrigger(directory.template)['DIRECTORY']).toBe('entra');
+    // Only an installation that asks the directory ends sessions from the trigger (#739).
+    const signOut = Match.objectLike({ Action: 'cognito-idp:AdminUserGlobalSignOut' });
+    directory.template.hasResourceProperties('AWS::IAM::Policy', {
+      PolicyDocument: { Statement: Match.arrayWith([signOut]) },
+    });
+    expect(JSON.stringify(entra.template.toJSON())).not.toContain('AdminUserGlobalSignOut');
     entra.template.hasResourceProperties('AWS::IAM::Policy', {
       PolicyDocument: {
         Statement: Match.arrayWith([
@@ -672,6 +754,7 @@ describe('the default endpoints of AWS', () => {
   const hosting = new FrontendHostingStack(app, 'Frontend', {
     env,
     domainName: network.siteDomainName,
+    origins: frontendOriginsOf(environment, network),
   });
 
   it('declares no certificate and no sending identity', () => {
@@ -888,5 +971,28 @@ describe('what a first delivery into a new account needs (#378)', () => {
         buckets: [],
       }),
     ).not.toContain('delete the stack');
+  });
+});
+
+describe('the API of the enterprise edition (#707)', () => {
+  const coreOf = (template: Template) =>
+    Object.entries(template.findResources('AWS::Lambda::Function')).find(([, each]) =>
+      JSON.stringify(each).includes('MemorySmith core API'),
+    );
+
+  it('reads the platform administrators of the pool, and binds a connector for the days of a session', () => {
+    const { api } = stacksOf(appFor('staging'), { socialProviders: undefined, sessionDays: 90 });
+    const template = Template.fromStack(api);
+    const core = coreOf(template);
+    const variables = (
+      core?.[1] as { Properties: { Environment: { Variables: Record<string, unknown> } } }
+    ).Properties.Environment.Variables;
+    expect(variables).toMatchObject({ EDITION: 'enterprise', SESSION_DAYS: '90' });
+    // The members list and the migration leave the platform administrators out.
+    template.hasResourceProperties('AWS::IAM::Policy', {
+      PolicyDocument: {
+        Statement: Match.arrayWith([Match.objectLike({ Action: 'cognito-idp:ListUsersInGroup' })]),
+      },
+    });
   });
 });

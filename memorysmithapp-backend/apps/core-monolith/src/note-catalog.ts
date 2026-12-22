@@ -19,6 +19,7 @@ interface KnowledgeSide {
         id: { value: string };
         name: string | null;
         folderId: { value: string };
+        isArchived: boolean;
       }>
     >;
   };
@@ -44,6 +45,7 @@ export class KnowledgeNoteCatalog implements NoteCatalog {
       aliases: [],
       folderId: note.folderId.value,
       folderName: '',
+      ...(note.isArchived ? { archived: true as const } : {}),
     }));
   }
 }

@@ -11,20 +11,42 @@
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
 const VARIABLE = /^[A-Z][A-Z0-9_]*$/;
+const DECLARED = /^[A-Z][A-Z0-9_]*(=[^=\s]+)?$/;
 
 export type StepTime = 'before' | 'after';
 
+export type Edition = 'open' | 'enterprise';
+
+/**
+ * To whom a step applies (#736): every installation, unless it narrows them.
+ * `project` true is memorysmith.app's own, false any other; `declared` is a
+ * variable the installation declares, `NAME` with any value or `NAME=value`.
+ */
+export interface Applicability {
+  readonly edition?: Edition;
+  readonly project?: boolean;
+  readonly declared?: string;
+}
+
+/** When a variable step is already done by what the installation declares (#736). */
+export type Met = { readonly unset: true } | { readonly set: true } | { readonly not: string };
+
+interface StepBase {
+  readonly when: StepTime;
+  readonly reason: string;
+  readonly applies?: Applicability;
+  /** Nothing is required of whoever leaves it undone, so it never asks for an acknowledgement. */
+  readonly optional?: boolean;
+}
+
 /** One thing a person or a pipeline does, before the deploy or after it. */
-export type Step =
-  | { readonly kind: 'job'; readonly when: StepTime; readonly job: string; readonly reason: string }
-  | {
-      readonly kind: 'variable';
-      readonly when: StepTime;
-      readonly name: string;
-      readonly reason: string;
-    }
-  | { readonly kind: 'install-account'; readonly when: StepTime; readonly reason: string }
-  | { readonly kind: 'action'; readonly when: StepTime; readonly reason: string };
+export type Step = StepBase &
+  (
+    | { readonly kind: 'job'; readonly job: string }
+    | { readonly kind: 'variable'; readonly name: string; readonly metBy?: Met }
+    | { readonly kind: 'install-account' }
+    | { readonly kind: 'action' }
+  );
 
 export interface VersionUpgrade {
   /** The oldest version this one may be delivered over. */
@@ -34,8 +56,26 @@ export interface VersionUpgrade {
 
 export type Upgrades = ReadonlyMap<string, VersionUpgrade>;
 
-/** A step of the version that declares it. */
-export type CrossedStep = Step & { readonly version: string };
+/**
+ * What a delivery declares, against which a step applies and is met (#736):
+ * whether it is the project's own, its edition, and the value of a variable,
+ * empty when it is not declared.
+ */
+export interface Declaration {
+  readonly project: boolean;
+  readonly edition: Edition;
+  readonly value: (name: string) => string;
+}
+
+/** A step of the version that declares it, and whether the declaration already does it. */
+export type CrossedStep = Step & { readonly version: string; readonly met: boolean };
+
+/** A step of a crossed version that does not apply to the installation, and why. */
+export interface LeftOutStep {
+  readonly version: string;
+  readonly step: Step;
+  readonly why: string;
+}
 
 /** The version without its prerelease and its build: `0.28.0-rc.3+abc1234` is `0.28.0`. */
 export function coreOf(version: string): string {
@@ -94,23 +134,39 @@ export function parseUpgrades(text: string): Upgrades {
       if (typeof step['reason'] !== 'string' || step['reason'].trim() === '') {
         fail(`${where} gives no reason.`);
       }
-      const when = step['when'] as StepTime;
-      const reason = (step['reason'] as string).trim();
+      const base: StepBase = {
+        when: step['when'] as StepTime,
+        reason: (step['reason'] as string).trim(),
+        ...applicabilityOf(step['applies'], where, fail),
+        ...(step['optional'] === undefined
+          ? {}
+          : step['optional'] === true
+            ? { optional: true }
+            : fail(`${where} is optional only as true.`)),
+      };
+      if (step['met'] !== undefined && step['kind'] !== 'variable') {
+        fail(`${where} says when it is met, and only a variable step can be.`);
+      }
       switch (step['kind']) {
         case 'job':
           if (typeof step['job'] !== 'string' || step['job'].trim() === '') {
             fail(`${where} names no job.`);
           }
-          return { kind: 'job', when, job: step['job'] as string, reason };
+          return { ...base, kind: 'job', job: step['job'] as string };
         case 'variable':
           if (typeof step['name'] !== 'string' || !VARIABLE.test(step['name'])) {
             fail(`${where} names no variable.`);
           }
-          return { kind: 'variable', when, name: step['name'] as string, reason };
+          return {
+            ...base,
+            kind: 'variable',
+            name: step['name'] as string,
+            ...(step['met'] === undefined ? {} : { metBy: metOf(step['met'], where, fail) }),
+          };
         case 'install-account':
-          return { kind: 'install-account', when, reason };
+          return { ...base, kind: 'install-account' };
         case 'action':
-          return { kind: 'action', when, reason };
+          return { ...base, kind: 'action' };
         default:
           return fail(`${where} is of no kind this delivery follows.`);
       }
@@ -123,29 +179,107 @@ export function parseUpgrades(text: string): Upgrades {
   return upgrades;
 }
 
+function applicabilityOf(
+  raw: unknown,
+  where: string,
+  fail: (message: string) => never,
+): { applies?: Applicability } {
+  if (raw === undefined) return {};
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return fail(`${where} declares to whom it applies with no object.`);
+  }
+  const { edition, project, declared, ...rest } = raw as Record<string, unknown>;
+  if (Object.keys(rest).length > 0) {
+    fail(`${where} applies by ${Object.keys(rest).join(', ')}, which no delivery reads.`);
+  }
+  if (edition !== undefined && edition !== 'open' && edition !== 'enterprise') {
+    fail(`${where} applies to the edition "${String(edition)}": it is open or enterprise.`);
+  }
+  if (project !== undefined && typeof project !== 'boolean') {
+    fail(`${where} applies to the project only as true or false.`);
+  }
+  if (declared !== undefined && (typeof declared !== 'string' || !DECLARED.test(declared))) {
+    fail(`${where} applies with "${String(declared)}" declared: write NAME or NAME=value.`);
+  }
+  const applies: Applicability = {
+    ...(edition === undefined ? {} : { edition: edition as Edition }),
+    ...(project === undefined ? {} : { project: project as boolean }),
+    ...(declared === undefined ? {} : { declared: declared as string }),
+  };
+  return Object.keys(applies).length === 0
+    ? fail(`${where} declares to whom it applies, and names nobody.`)
+    : { applies };
+}
+
+function metOf(raw: unknown, where: string, fail: (message: string) => never): Met {
+  const met = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  if (Object.keys(met).length === 1) {
+    if (met['unset'] === true) return { unset: true };
+    if (met['set'] === true) return { set: true };
+    if (typeof met['not'] === 'string' && met['not'] !== '') return { not: met['not'] };
+  }
+  return fail(`${where} is met by neither {"unset": true}, {"set": true} nor {"not": "<value>"}.`);
+}
+
+/** Why a step does not apply to a declaration, or null when it does. */
+export function leftOutBecause(step: Step, declaration: Declaration): string | null {
+  if (step.kind === 'install-account' && declaration.project) {
+    return 'of an installation of somebody else';
+  }
+  const { applies } = step;
+  if (!applies) return null;
+  if (applies.edition !== undefined && applies.edition !== declaration.edition) {
+    return `of the ${applies.edition} edition`;
+  }
+  if (applies.project === true && !declaration.project) return 'of memorysmith.app only';
+  if (applies.project === false && declaration.project)
+    return 'of an installation of somebody else';
+  if (applies.declared !== undefined) {
+    const [name = '', expected] = applies.declared.split('=');
+    const value = declaration.value(name);
+    if (expected === undefined ? value === '' : value !== expected) {
+      return `only with ${applies.declared}`;
+    }
+  }
+  return null;
+}
+
+/** Whether a declaration already does a step: an optional one always, a variable one when it says. */
+export function isMet(step: Step, declaration: Declaration): boolean {
+  if (step.optional) return true;
+  if (step.kind !== 'variable' || !step.metBy) return false;
+  const value = declaration.value(step.name);
+  if ('unset' in step.metBy) return value === '';
+  if ('set' in step.metBy) return value !== '';
+  return value !== step.metBy.not;
+}
+
 export interface Crossing {
   /** The version to deliver first, when the installation is below a floor. */
   readonly floor: { readonly version: string; readonly floor: string } | null;
   readonly before: readonly CrossedStep[];
   readonly after: readonly CrossedStep[];
+  /** The steps of the crossed versions that do not apply to the installation (#736). */
+  readonly leftOut: readonly LeftOutStep[];
 }
 
 /**
  * What a delivery from `from` to `to` crosses: every version after the one
  * served, up to the one delivered, compared by their cores, so a prerelease of
  * staging crosses its own version. A first delivery, from nothing, crosses
- * nothing, and so does a delivery of an older version. `install-account` is
- * the preparation of an installation of somebody else, and the project's own
- * has none, so its steps reach only an installation.
+ * nothing, and so does a delivery of an older version. A step reaches only the
+ * installations it applies to, by what the delivery declares (#736): its
+ * edition, whether it is the project's own, which has no `install-account`, and
+ * its variables; the others are left out, each with why.
  */
 export function crossing(input: {
   readonly upgrades: Upgrades;
   readonly from: string | null;
   readonly to: string;
-  readonly installation: boolean;
+  readonly declaration: Declaration;
 }): Crossing {
-  const { from } = input;
-  if (from === null) return { floor: null, before: [], after: [] };
+  const { from, declaration } = input;
+  if (from === null) return { floor: null, before: [], after: [], leftOut: [] };
   const crossed = [...input.upgrades.entries()]
     .filter(
       ([version]) => compareVersions(version, from) > 0 && compareVersions(version, input.to) <= 0,
@@ -155,15 +289,20 @@ export function crossing(input: {
   const floored = crossed.find(([, upgrade]) =>
     upgrade.floor === undefined ? false : compareVersions(from, upgrade.floor) < 0,
   );
-  const steps = crossed.flatMap(([version, upgrade]) =>
-    upgrade.steps
-      .filter((step) => input.installation || step.kind !== 'install-account')
-      .map((step): CrossedStep => ({ ...step, version })),
-  );
+  const steps: CrossedStep[] = [];
+  const leftOut: LeftOutStep[] = [];
+  for (const [version, upgrade] of crossed) {
+    for (const step of upgrade.steps) {
+      const why = leftOutBecause(step, declaration);
+      if (why === null) steps.push({ ...step, version, met: isMet(step, declaration) });
+      else leftOut.push({ version, step, why });
+    }
+  }
   return {
     floor: floored ? { version: floored[0], floor: floored[1].floor as string } : null,
     before: steps.filter((step) => step.when === 'before'),
     after: steps.filter((step) => step.when === 'after'),
+    leftOut,
   };
 }
 
@@ -185,7 +324,8 @@ export function stepLine(step: Step, environment = '<environment>'): string {
  * Why a delivery may not go on, or null: an installation below a floor goes to
  * the floor first, and the steps due before the deploy are done and
  * acknowledged by naming the version delivered, so an acknowledgement left in
- * a variable never covers the steps of a later version.
+ * a variable never covers the steps of a later version. Steps the declaration
+ * already meets, or that are optional, ask for no acknowledgement (#736).
  */
 export function crossingRefusal(input: {
   readonly crossing: Crossing;
@@ -193,7 +333,8 @@ export function crossingRefusal(input: {
   readonly to: string;
   readonly acknowledged: string | null;
 }): string | null {
-  const { floor, before } = input.crossing;
+  const { floor } = input.crossing;
+  const before = input.crossing.before.filter((step) => !step.met);
   if (floor) {
     return (
       `This installation serves ${input.from ?? 'nothing'}, and ${floor.version} can only be delivered over ${floor.floor} or later. ` +
@@ -214,7 +355,30 @@ export function crossingRefusal(input: {
 
 /** The lines that list the steps of a crossing, by version, for an environment. */
 export function crossingLines(steps: readonly CrossedStep[], environment: string): string[] {
-  return steps.map((step) => `  ${step.version}: ${stepLine(step, environment)}`);
+  return steps.map(
+    (step) =>
+      `  ${step.version}${step.met ? (step.optional ? ' (optional)' : ' (already met)') : ''}: ${stepLine(step, environment)}`,
+  );
+}
+
+/** The line that says how many steps were left out and why, or null when none was (#736). */
+export function leftOutLine(leftOut: readonly LeftOutStep[]): string | null {
+  if (leftOut.length === 0) return null;
+  const counted = new Map<string, number>();
+  for (const { why } of leftOut) counted.set(why, (counted.get(why) ?? 0) + 1);
+  const reasons = [...counted].map(([why, count]) => `${count} ${why}`).join(', ');
+  return `  ${leftOut.length} step(s) left out, which do not apply to this installation: ${reasons}.`;
+}
+
+/** What narrows a step, as the notes of a release say it, or empty. */
+function qualifiersOf(step: Step): string[] {
+  const qualifiers: string[] = [];
+  if (step.applies?.edition) qualifiers.push(`${step.applies.edition} edition only`);
+  if (step.applies?.project === true) qualifiers.push('memorysmith.app only');
+  if (step.applies?.project === false) qualifiers.push('installations of somebody else only');
+  if (step.applies?.declared) qualifiers.push(`only with ${step.applies.declared}`);
+  if (step.optional) qualifiers.push('optional');
+  return qualifiers;
 }
 
 /** The *Upgrading* section of the notes of a version, or null when it declares nothing. */
@@ -227,7 +391,10 @@ export function upgradingSection(upgrades: Upgrades, version: string): string | 
   }
   for (const when of ['before', 'after'] as const) {
     for (const step of upgrade.steps.filter((candidate) => candidate.when === when)) {
-      lines.push(`- ${when === 'before' ? 'Before' : 'After'} the deploy: ${stepLine(step)}`);
+      const qualifiers = qualifiersOf(step);
+      lines.push(
+        `- ${when === 'before' ? 'Before' : 'After'} the deploy${qualifiers.length > 0 ? ` (${qualifiers.join(', ')})` : ''}: ${stepLine(step)}`,
+      );
     }
   }
   return lines.join('\n');

@@ -456,6 +456,7 @@ function ComponentBody({
         <Chart
           type={component.type}
           groups={(answer['groups'] as never) ?? NONE}
+          ordered={answer['ordered'] === true}
           measures={(answer['measures'] as string[]) ?? NONE}
           options={component.options}
           locale={locale}
@@ -519,6 +520,7 @@ function ComponentBody({
       return (
         <Kanban
           rows={(answer['rows'] as never) ?? NONE}
+          columns={(answer['columns'] as never) ?? NONE}
           total={Number(answer['total'] ?? 0)}
           options={component.options}
           noteOf={noteOf}

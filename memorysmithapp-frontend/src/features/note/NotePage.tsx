@@ -8,11 +8,13 @@ import { getNote, getTemplate } from '../../shared/api/source';
 import type { FolderNode } from '../../shared/types/api';
 import { NoteContent } from '../../shared/components/NoteContent';
 import { NoteSkeleton } from '../../shared/components/skeletons';
+import { formatDay } from '../dashboard/NotebookCard';
+import { intlLocale } from '../../i18n';
 import { useDocumentTitle } from '../../shared/components/document-title';
 import { updateNote } from '../../shared/api/source';
 
 import { orderedProperties } from '../../shared/components/PropertyValue';
-import { HistoryIcon, PrinterIcon } from '../../shared/components/icons';
+import { ArchiveIcon, HistoryIcon, PrinterIcon } from '../../shared/components/icons';
 import { NoteHistoryDialog } from './NoteHistory';
 import { queryKeys } from '../../shared/api/query-keys';
 import { useNoteEditSession } from './edit-session';
@@ -25,7 +27,7 @@ import { useNotebookId } from '../structure/route-ids';
 import { highlightOf, useSearchHighlight } from './search-highlight';
 
 export function NotePage({ noteId }: { noteId: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   /** Whether an edit session is open, which pauses the reading of the note (#206). */
   const sessionOpen = useRef(false);
   const notebookId = useNotebookId();
@@ -165,6 +167,18 @@ export function NotePage({ noteId }: { noteId: string }) {
   );
   const lists = new Set(data.listProperties);
 
+  const archivedMark = data.archivedAt ? (
+    <span
+      className="note-archived"
+      title={t('note.archivedOn', {
+        day: formatDay(data.archivedAt, intlLocale(i18n.language)),
+      })}
+    >
+      <ArchiveIcon width={14} height={14} aria-hidden="true" />
+      {t('note.archived')}
+    </span>
+  ) : null;
+
   const title = (
     <>
       {/**
@@ -178,8 +192,11 @@ export function NotePage({ noteId }: { noteId: string }) {
       {reading ? (
         <h1 className={data.name === null ? 'note-title note-unnamed' : 'note-title'}>
           {data.name ?? t('note.unnamed')}
+          {archivedMark}
         </h1>
-      ) : null}
+      ) : (
+        archivedMark
+      )}
 
       {highlighting && (
         <p className="note-search-highlight" role="status">

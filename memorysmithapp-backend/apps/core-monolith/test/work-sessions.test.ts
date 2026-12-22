@@ -398,6 +398,55 @@ describe('closing a Work session (RN-KNW-102)', () => {
   });
 });
 
+describe('the sessions a notebook lists show only that notebook (RN-KNW-103)', () => {
+  it('leaves out the intents, the reads and the summary of the other notebooks', async () => {
+    const mine = await place('Achados');
+    const other = await place('Outro');
+    const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [mine.notebookId]));
+    for (const [description, notebooks] of [
+      ['Across both', [mine.notebookId, other.notebookId]],
+      ['Only the other one', [other.notebookId]],
+    ] as const) {
+      const added = await call(`/knowledge/work-sessions/${sessionId}/intents`, {
+        method: 'POST',
+        body: { kind: 'write-notes', description, notebooks },
+      });
+      expect(added.status).toBe(200);
+    }
+    await record(sessionId, { phase: 'read', tool: 'get_skill', skill: 'write-notes' });
+    for (const notebook of [mine.notebookId, other.notebookId]) {
+      await record(sessionId, { phase: 'read', tool: 'get_notebook_context', notebook });
+    }
+    await call(`/knowledge/work-sessions/${sessionId}/finish`, {
+      method: 'POST',
+      body: { result: 'done', summary: 'Wrote in the other one too' },
+    });
+
+    const listed = await json<{ sessions: WorkSessionDto[] }>(
+      call(`/knowledge/notebooks/${mine.notebookId}/work-sessions`, { token: OWNER }),
+    );
+    const [session] = listed.sessions;
+    expect(session?.intents.map((intent) => [intent.description, intent.notebooks])).toEqual([
+      ['What the person asked', [mine.notebookId]],
+      ['Across both', [mine.notebookId]],
+    ]);
+    expect(session?.reads).toEqual(['skill:write-notes', `context:${mine.notebookId}`]);
+    expect(session?.summary).toBeNull();
+    expect(JSON.stringify(session)).not.toContain(other.notebookId);
+
+    // A session that worked in this notebook alone keeps its summary.
+    const alone = await designing(mine.notebookId);
+    await call(`/knowledge/work-sessions/${alone}/finish`, {
+      method: 'POST',
+      body: { result: 'done', summary: 'Designed it' },
+    });
+    const again = await json<{ sessions: WorkSessionDto[] }>(
+      call(`/knowledge/notebooks/${mine.notebookId}/work-sessions`, { token: OWNER }),
+    );
+    expect(again.sessions.find((each) => each.sessionId === alone)?.summary).toBe('Designed it');
+  });
+});
+
 describe('the agent profiles of a notebook (#586)', () => {
   const SMITH = [
     '## Role',
@@ -565,20 +614,37 @@ describe('the agent profiles of a notebook (#586)', () => {
       notebook: where.notebookId,
       profile: 'Smith',
     });
-    for (const name of ['Smith', 'Blue']) {
-      const created = await call(`/knowledge/notebooks/${where.notebookId}/notes`, {
-        method: 'POST',
-        session: sessionId,
-        profile: name,
-        body: { folderId: where.folderId, content: `---\nname: Achado ${name}\n---\n\nTexto.` },
-      });
-      expect(created.status).toBe(201);
-    }
+    const created = await call(`/knowledge/notebooks/${where.notebookId}/notes`, {
+      method: 'POST',
+      session: sessionId,
+      profile: 'Smith',
+      body: { folderId: where.folderId, content: '---\nname: Achado Smith\n---\n\nTexto.' },
+    });
+    expect(created.status).toBe(201);
+    // A write made as a profile no intent works as is refused, never recorded as another (#710).
+    const stranger = await call(`/knowledge/notebooks/${where.notebookId}/notes`, {
+      method: 'POST',
+      session: sessionId,
+      profile: 'Blue',
+      body: { folderId: where.folderId, content: '---\nname: Achado Blue\n---\n\nTexto.' },
+    });
+    expect(stranger.status).toBe(412);
+    expect(await stranger.json()).toMatchObject({
+      details: { reason: 'outside-plan', profile: 'Blue' },
+    });
+    // With none named, it is made as the profile of the only intent that releases it.
+    const unnamed = await call(`/knowledge/notebooks/${where.notebookId}/notes`, {
+      method: 'POST',
+      session: sessionId,
+      body: { folderId: where.folderId, content: '---\nname: Achado sem perfil\n---\n\nTexto.' },
+    });
+    expect(unnamed.status).toBe(201);
     await drainAudit();
     const activity = await json<{
       entries: Array<{ type: string; authorship: Record<string, unknown> }>;
     }>(call(`/audit/notebooks/${where.notebookId}/activity`));
     const writes = activity.entries.filter((entry) => entry.type === 'NoteCreated');
+    // The header names the profile; a client that sends none records none (RN-KNW-107).
     expect(writes.map((entry) => entry.authorship['agentProfile'] ?? null).sort()).toEqual([
       'Smith',
       null,
@@ -808,5 +874,239 @@ describe('the core gates every write of a connector, whatever client sent it (#6
       body: { query: 'Fundamento' },
     });
     expect(search.status).toBe(200);
+  });
+});
+
+describe('reads made at once in one session (#712, RN-AGT-075)', () => {
+  it('records every read of get_template made in parallel, so none of the writes waits again', async () => {
+    const where = await place();
+    const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [where.notebookId]));
+    const folders = Array.from(
+      { length: 8 },
+      (_, at) => `01JFOLDER${String(at).padStart(17, '0')}`,
+    );
+    const answers = await Promise.all(
+      folders.map((folder) =>
+        record(sessionId, {
+          phase: 'read',
+          tool: 'get_template',
+          notebook: where.notebookId,
+          folder,
+        }),
+      ),
+    );
+    expect(answers.map((answer) => answer.status)).toEqual(folders.map(() => 200));
+    const session = await json<WorkSessionDto>(call(`/knowledge/work-sessions/${sessionId}`));
+    expect([...session.reads].sort()).toEqual(
+      folders.map((folder) => `template:${where.notebookId}/${folder}`).sort(),
+    );
+  });
+
+  it('records the steps of writes made in parallel, and lets every one of them through', async () => {
+    const where = await place();
+    const { sessionId } = await json<WorkSessionDto>(begin('write-notes', [where.notebookId]));
+    await record(sessionId, { phase: 'read', tool: 'get_skill', skill: 'write-notes' });
+    await record(sessionId, {
+      phase: 'read',
+      tool: 'get_notebook_context',
+      notebook: where.notebookId,
+    });
+    const write = { tool: 'create_note', notebook: where.notebookId, folder: where.folderId };
+    const checks = await Promise.all(
+      Array.from({ length: 8 }, () => record(sessionId, { phase: 'check', ...write })),
+    );
+    expect(checks.map((answer) => answer.status)).toEqual(checks.map(() => 200));
+    const steps = await Promise.all(
+      ['create_note', 'update_note', 'create_note', 'move_note', 'reorder_note', 'delete_note'].map(
+        (tool) => record(sessionId, { phase: 'done', tool, notebook: where.notebookId, intent: 0 }),
+      ),
+    );
+    expect(steps.map((answer) => answer.status)).toEqual(steps.map(() => 200));
+    const session = await json<WorkSessionDto>(call(`/knowledge/work-sessions/${sessionId}`));
+    expect([...(session.intents[0]?.ran ?? [])].sort()).toEqual(
+      ['create_note', 'delete_note', 'move_note', 'reorder_note', 'update_note'].sort(),
+    );
+  });
+});
+
+describe('two intents that work as different agent profiles in one session (#710, RN-KNW-107)', () => {
+  const BODY =
+    '## Role\n\nA role.\n\n## Knowledge context\n\nThe cellar.\n\n## Behavioral constraints\n\nNone.\n\n## Limits\n\nNone.';
+
+  async function twoProfiles(): Promise<{
+    where: { notebookId: string; folderId: string };
+    sessionId: string;
+  }> {
+    const where = await place('Adega');
+    for (const name of ['Enologo', 'Sommelier']) {
+      await call(`/knowledge/notebooks/${where.notebookId}/agent-profiles/${name}`, {
+        method: 'PUT',
+        token: OWNER,
+        body: { description: `${name}, a role`, content: BODY, baseRevision: null },
+      });
+    }
+    const intent = (profile: string) => ({
+      kind: 'write-notes',
+      description: `Write as ${profile}`,
+      notebooks: [where.notebookId],
+      profile,
+    });
+    const { sessionId } = await json<WorkSessionDto>(
+      call('/knowledge/work-sessions', { method: 'POST', body: intent('Enologo') }),
+    );
+    await call(`/knowledge/work-sessions/${sessionId}/intents`, {
+      method: 'POST',
+      body: intent('Sommelier'),
+    });
+    await record(sessionId, { phase: 'read', tool: 'get_skill', skill: 'write-notes' });
+    await record(sessionId, {
+      phase: 'read',
+      tool: 'get_notebook_context',
+      notebook: where.notebookId,
+    });
+    for (const profile of ['Enologo', 'Sommelier']) {
+      await record(sessionId, {
+        phase: 'read',
+        tool: 'get_agent_profile',
+        notebook: where.notebookId,
+        profile,
+      });
+    }
+    return { where, sessionId };
+  }
+
+  it('lets a write through by the intent of the profile it names, and refuses one that names none', async () => {
+    const { where, sessionId } = await twoProfiles();
+    const write = { phase: 'check', tool: 'create_note', notebook: where.notebookId };
+
+    const unnamed = await record(sessionId, write);
+    expect(unnamed.status).toBe(412);
+    const refused = (await unnamed.json()) as { message: string; details: unknown };
+    expect(refused.details).toMatchObject({
+      reason: 'profile-required',
+      tool: 'create_note',
+      profiles: ['Enologo', 'Sommelier'],
+    });
+    expect(refused.message).toContain('profile');
+
+    expect(await json(record(sessionId, { ...write, profile: 'sommelier' }))).toEqual({
+      sessionId,
+      intent: 1,
+      profile: 'Sommelier',
+    });
+    expect(await json(record(sessionId, { ...write, profile: 'Enologo' }))).toEqual({
+      sessionId,
+      intent: 0,
+      profile: 'Enologo',
+    });
+
+    const stranger = await record(sessionId, { ...write, profile: 'Blue' });
+    expect(stranger.status).toBe(412);
+    expect(await stranger.json()).toMatchObject({
+      details: { reason: 'outside-plan', tool: 'create_note', profile: 'Blue' },
+    });
+  });
+
+  it('credits the step to the intent that ran it, and closes done once each ran its work', async () => {
+    const { where, sessionId } = await twoProfiles();
+    const done = (intent: number) =>
+      record(sessionId, { phase: 'done', tool: 'create_note', notebook: where.notebookId, intent });
+
+    await done(1);
+    let session = await json<WorkSessionDto>(call(`/knowledge/work-sessions/${sessionId}`));
+    expect(session.intents.map((intent) => intent.ran)).toEqual([[], ['create_note']]);
+
+    await done(0);
+    const finished = await json<WorkSessionDto>(
+      call(`/knowledge/work-sessions/${sessionId}/finish`, {
+        method: 'POST',
+        body: { result: 'done', summary: 'Both wrote their notes' },
+      }),
+    );
+    expect(finished.result).toBe('done');
+    session = finished;
+    expect(session.intents.map((intent) => intent.ran)).toEqual([['create_note'], ['create_note']]);
+  });
+
+  it('records a write in the core as the profile it names, and refuses one that names none', async () => {
+    const { where, sessionId } = await twoProfiles();
+    const body = {
+      folderId: where.folderId,
+      content: '---\nname: Analise sensorial\n---\n\nTexto.',
+    };
+    const unnamed = await call(`/knowledge/notebooks/${where.notebookId}/notes`, {
+      method: 'POST',
+      session: sessionId,
+      body,
+    });
+    expect(unnamed.status).toBe(412);
+    expect(await unnamed.json()).toMatchObject({ details: { reason: 'profile-required' } });
+
+    const created = await call(`/knowledge/notebooks/${where.notebookId}/notes`, {
+      method: 'POST',
+      session: sessionId,
+      profile: 'Sommelier',
+      body,
+    });
+    expect(created.status).toBe(201);
+    await drainAudit();
+    const activity = await json<{
+      entries: Array<{ type: string; authorship: Record<string, unknown> }>;
+    }>(call(`/audit/notebooks/${where.notebookId}/activity`));
+    const writes = activity.entries.filter((entry) => entry.type === 'NoteCreated');
+    expect(writes.map((entry) => entry.authorship['agentProfile'])).toEqual(['Sommelier']);
+  });
+
+  it('credits a note to keeping a file and to writing notes alike, when neither works as a profile', async () => {
+    const where = await place();
+    const { sessionId } = await json<WorkSessionDto>(begin('keep-files', [where.notebookId]));
+    await call(`/knowledge/work-sessions/${sessionId}/intents`, {
+      method: 'POST',
+      body: { kind: 'write-notes', description: 'The notes', notebooks: [where.notebookId] },
+    });
+    for (const skill of ['keep-files', 'write-notes']) {
+      await record(sessionId, { phase: 'read', tool: 'get_skill', skill });
+    }
+    await record(sessionId, {
+      phase: 'read',
+      tool: 'get_notebook_context',
+      notebook: where.notebookId,
+    });
+    const checked = await json<{ intent: number }>(
+      record(sessionId, { phase: 'check', tool: 'create_note', notebook: where.notebookId }),
+    );
+    await record(sessionId, {
+      phase: 'done',
+      tool: 'create_note',
+      notebook: where.notebookId,
+      intent: checked.intent,
+    });
+    const session = await json<WorkSessionDto>(call(`/knowledge/work-sessions/${sessionId}`));
+    expect(session.intents.map((intent) => intent.ran)).toEqual([['create_note'], ['create_note']]);
+  });
+});
+
+describe('a Work session is one assistant’s work (#711)', () => {
+  it('names the open sessions when the limit refuses another, and how to close one', async () => {
+    const where = await place();
+    const open: string[] = [];
+    for (let index = 0; index < 3; index++) {
+      open.push((await json<WorkSessionDto>(begin('write-notes', [where.notebookId]))).sessionId);
+    }
+    const fourth = await begin('write-notes', [where.notebookId]);
+    expect(fourth.status).toBe(413);
+    const refused = (await fourth.json()) as {
+      message: string;
+      details: { open: Array<{ sessionId: string; agent: string; intents: string[] }> };
+    };
+    for (const sessionId of open) expect(refused.message).toContain(sessionId);
+    expect(refused.message).toContain('finish_work');
+    expect(refused.message).not.toContain('add_intent(');
+    expect(refused.message).toContain('never add an intent to a session you did not open');
+    expect(refused.details.open.map((each) => each.sessionId)).toEqual(open);
+    expect(refused.details.open[0]).toMatchObject({
+      agent: 'Claude',
+      intents: ['write-notes: What the person asked'],
+    });
   });
 });

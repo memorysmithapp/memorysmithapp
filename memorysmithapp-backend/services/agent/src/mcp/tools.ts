@@ -59,7 +59,13 @@ import {
 import { refreshSteps } from './refresh.js';
 import { PRODUCTION_DEFAULT } from './environment.js';
 import { whoAmI } from './whoami.js';
-import { namesATable, noticesOf, type NoteNotice } from './notices.js';
+import { mayLinkADashboard, namesATable, noticesOf, type NoteNotice } from './notices.js';
+import {
+  keptDashboards,
+  linksToDashboards,
+  namesADashboard,
+  pendingWithDashboards,
+} from './dashboard-links.js';
 import { DESIGN_NOTEBOOK_SKILL, SKILLS, skillBodyOf, skillNamed } from './skills.js';
 import {
   GatewayError,
@@ -75,6 +81,7 @@ import {
   type FileLinkRef,
   type NotebookFileRef,
   type NotebookListing,
+  type NoteListing,
   type RelatedNode,
   type ShareAccessName,
 } from './gateway.js';
@@ -172,6 +179,25 @@ function canonicalIdentifiers(
     canonical[name] = parsed.data;
   }
   return canonical;
+}
+
+/** The most notes one call archives or brings back. */
+export const ARCHIVE_NOTES_LIMIT = 50;
+
+/** The notes archive_note and unarchive_note name, each an identifier, each once. */
+function notesArgument(args: Record<string, unknown>, tool: string): string[] {
+  const given = [...new Set(requireArray(args, 'notes', tool))];
+  if (given.length > ARCHIVE_NOTES_LIMIT) {
+    throw new GatewayError(
+      'VALIDATION',
+      `${tool} takes at most ${ARCHIVE_NOTES_LIMIT} notes in one call. Nothing was changed.`,
+    );
+  }
+  const notes = given.map((each) => String(canonicalIdentifiers({ note: each }, tool)['note']));
+  if (given.some((each) => typeof each !== 'string' || each.length === 0)) {
+    throw new GatewayError('VALIDATION', `${tool} takes notes as a list of note identifiers.`);
+  }
+  return [...new Set(notes)];
 }
 
 /** An intent of a Work session, from the arguments of begin_work and add_intent. */
@@ -664,7 +690,10 @@ export function historyAnswer(entries: readonly HistoryEntry[]): unknown[] {
 function renderRelated(node: RelatedNode, indent = 0): string {
   // Two notes of one name live in two folders, and the folder is what tells
   // the two lines apart.
-  const line = `${'  '.repeat(indent)}- ${node.name} (${node.noteId}, folder ${node.folderId})`;
+  const archived = node.archived ? ', archived' : '';
+  const line =
+    `${'  '.repeat(indent)}- ${node.name} ` +
+    `(${node.noteId}, folder ${node.folderId}${archived})`;
   return [line, ...node.children.map((child) => renderRelated(child, indent + 1))].join('\n');
 }
 
@@ -1075,9 +1104,11 @@ export class McpToolAdapter {
   ): Promise<ToolResult> {
     const work = this.gateways.work;
     let profile: string | null;
+    let intent: number | null;
     try {
       const checked = await work.record(caller, session, workCallOf('check', name, args));
       profile = checked.profile ?? null;
+      intent = checked.intent;
     } catch (error) {
       if (error instanceof GatewayError) {
         return text(gateRefusal(error.code, error.message, error.details, session, name), true);
@@ -1091,11 +1122,18 @@ export class McpToolAdapter {
       workSession: session,
       ...(profile ? { agentProfile: profile } : {}),
     };
-    const result = await this.recorded(name, args, inside, () => this.dispatch(name, args, inside));
+    // The profile named the intent; the operation itself takes none.
+    const { profile: _madeAs, ...operation } = args;
+    const result = await this.recorded(name, operation, inside, () =>
+      this.dispatch(name, operation, inside),
+    );
     if (!result.isError) {
       const created = createdNotebookOf(name, answerOf(result));
+      // The step is credited to the intent the gate matched (#710), as the
+      // profile it matched, not to whichever intent comes first.
+      const step = { ...operation, ...(profile ? { profile } : {}) };
       await work
-        .record(caller, session, workCallOf('done', name, args, created))
+        .record(caller, session, workCallOf('done', name, step, created, intent))
         .catch(() => undefined);
     }
     return result;
@@ -1267,7 +1305,10 @@ export class McpToolAdapter {
     stale: Array<{ note: { noteId: string; name: string | null }; changed: readonly string[] }>;
   }> {
     const started = Date.now();
-    const recent = await this.gateways.knowledge.recentNotes(caller, notebookId);
+    // An archived note is not read, and nothing about it is left to do (#740).
+    const recent = (await this.gateways.knowledge.recentNotes(caller, notebookId)).filter(
+      (each) => !each.archived,
+    );
     // Every note whose live revision was written against a context that had
     // already changed, from the same listing (RN-KNW-062).
     const stale = recent
@@ -1360,12 +1401,22 @@ export class McpToolAdapter {
         // actually open would be a help that lies on its first step.
         // So is the connector: the one the proxy recorded for this token, and
         // never a guess from what else the token carries.
-        const [connector, notebooks] = await Promise.all([
+        const [connector, notebooks, inEnterprise] = await Promise.all([
           access.connector(caller),
           knowledge.listNotebooks(caller),
+          // Whether this is a member's storage of the enterprise subscription (#707).
+          access.inEnterprise?.(caller).catch(() => false) ?? Promise.resolve(false),
         ]);
         return text(
-          whoAmI(caller, connector, notebooks, this.deployment, this.uploadsOrigin, this.catalogue),
+          whoAmI(
+            caller,
+            connector,
+            notebooks,
+            this.deployment,
+            this.uploadsOrigin,
+            this.catalogue,
+            inEnterprise,
+          ),
         );
       }
 
@@ -1706,6 +1757,38 @@ export class McpToolAdapter {
           folder,
         );
         return json({ folder, number });
+      }
+
+      /**
+       * A state of each note and never of its content (#740). One note after
+       * another, and each says how it went: a refusal about one leaves the
+       * others done, and the agent is told which is which.
+       */
+      case 'archive_note':
+      case 'unarchive_note': {
+        const archived = name === 'archive_note';
+        const notebookId = requireString(args, 'notebook', name);
+        const done: NoteListing[] = [];
+        const refused: Array<{ noteId: string; error: string }> = [];
+        for (const noteId of notesArgument(args, name)) {
+          try {
+            done.push(await knowledge.setArchived(caller, { notebookId, noteId, archived }));
+          } catch (error) {
+            if (!(error instanceof GatewayError)) throw error;
+            refused.push({ noteId, error: `${error.code}: ${error.message}` });
+          }
+        }
+        const answer = json({
+          [archived ? 'archived' : 'unarchived']: done.map(
+            ({ noteId, name: called, folderId }) => ({
+              noteId,
+              name: called,
+              folderId,
+            }),
+          ),
+          ...(refused.length > 0 ? { refused } : {}),
+        });
+        return done.length === 0 ? { ...answer, isError: true } : answer;
       }
 
       case 'delete_note': {
@@ -2174,10 +2257,22 @@ export class McpToolAdapter {
         const notebook = requireString(args, 'notebook', 'read_note');
         const note = requireString(args, 'note', 'read_note');
         const asOf = typeof args['asOf'] === 'string' ? args['asOf'] : null;
-        const read = asOf
-          ? await audit.revisionAt(caller, { notebookId: notebook, noteId: note, asOf })
-          : await knowledge.readNote(caller, notebook, note);
-        return json(read);
+        if (asOf) {
+          return json(await audit.revisionAt(caller, { notebookId: notebook, noteId: note, asOf }));
+        }
+        const read = await knowledge.readNote(caller, notebook, note);
+        // A link to a dashboard leads to it when the notebook keeps it (§5.10, #721).
+        return json(
+          read.links && namesADashboard(read.links)
+            ? {
+                ...read,
+                links: linksToDashboards(
+                  read.links,
+                  keptDashboards(await knowledge.listDashboards(caller, notebook)),
+                ),
+              }
+            : read,
+        );
       }
 
       case 'create_note': {
@@ -2198,6 +2293,15 @@ export class McpToolAdapter {
             undefined,
             namesATable(content)
               ? await knowledge.listTables(caller, requireString(args, 'notebook', 'create_note'))
+              : undefined,
+            // A link to a dashboard the notebook does not keep is a hint (§5.10, #721).
+            mayLinkADashboard(content)
+              ? keptDashboards(
+                  await knowledge.listDashboards(
+                    caller,
+                    requireString(args, 'notebook', 'create_note'),
+                  ),
+                )
               : undefined,
           ),
         );
@@ -2221,6 +2325,15 @@ export class McpToolAdapter {
             undefined,
             namesATable(content)
               ? await knowledge.listTables(caller, requireString(args, 'notebook', 'update_note'))
+              : undefined,
+            // A link to a dashboard the notebook does not keep is a hint (§5.10, #721).
+            mayLinkADashboard(content)
+              ? keptDashboards(
+                  await knowledge.listDashboards(
+                    caller,
+                    requireString(args, 'notebook', 'update_note'),
+                  ),
+                )
               : undefined,
           ),
         );
@@ -2363,8 +2476,16 @@ export class McpToolAdapter {
           knowledge.listFileUploads(caller, notebook),
           this.noticesOfNotebook(caller, notebook),
         ]);
+        // A link to a dashboard the notebook keeps leads somewhere, and leaves
+        // the list; one to a dashboard it does not keep stays (§5.10, #721).
+        const pending = namesADashboard(check.pending)
+          ? pendingWithDashboards(
+              check.pending,
+              keptDashboards(await knowledge.listDashboards(caller, notebook)),
+            )
+          : check.pending;
         return json({
-          pending: check.pending,
+          pending,
           orphans: check.orphans,
           unshownFiles: check.unshownFiles,
           openUploads: open.filter((each) => each.status === 'running').map(openUploadOf),

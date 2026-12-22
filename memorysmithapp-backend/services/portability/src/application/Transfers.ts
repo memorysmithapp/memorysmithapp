@@ -18,6 +18,9 @@ import {
   type Result,
 } from '@memorysmithapp/kernel';
 import {
+  HEARTBEAT_INTERVAL_MS,
+  INTERRUPTED,
+  stalled,
   startedTransfer,
   type Transfer,
   type TransferOrigin,
@@ -274,6 +277,61 @@ export class StartImport {
 }
 
 /**
+ * What reading a transfer does with one found running with nobody behind it
+ * (RN-PRT-099).
+ */
+export interface StallWatch {
+  /**
+   * Told of each transfer a read ended as interrupted, so whoever runs the
+   * product sees which and when; the log of the worker says why it stopped.
+   */
+  interrupted?(transfer: Transfer): void;
+  /**
+   * Takes down the notebook an interrupted import had started, so an import
+   * that failed leaves nothing (RN-PRT-014, RN-PRT-018).
+   */
+  abandon?(notebookId: string): Promise<void>;
+}
+
+/**
+ * The transfer as it stands, an export or an import whose worker stopped
+ * without saying how it ended — out of time, out of memory, or its message
+ * gone to the dead-letter queue — ended here as failed, `INTERRUPTED`
+ * (RN-PRT-099). Only if it is still as it was read: a worker heard from
+ * meanwhile keeps its transfer.
+ */
+export async function settledIfStalled(
+  transfers: TransferStore,
+  transfer: Transfer,
+  watch: StallWatch,
+  nowMs: number = Instant.now().epochMillis,
+): Promise<Transfer> {
+  if (!stalled(transfer, nowMs)) return transfer;
+  const changes: Partial<Transfer> = {
+    status: 'failed',
+    finishedAt: new Date(nowMs).toISOString(),
+    failure: INTERRUPTED,
+    // The notebook an import had started is taken down below: the transfer
+    // names none.
+    ...(transfer.kind === 'import' ? { notebookId: null } : {}),
+  };
+  const ended = await transfers.settle(
+    transfer.userId,
+    transfer.transferId,
+    transfer.heartbeatAt ?? null,
+    changes,
+  );
+  if (!ended) return (await transfers.get(transfer.userId, transfer.transferId)) ?? transfer;
+  if (transfer.kind === 'import' && transfer.notebookId && watch.abandon) {
+    // A notebook that cannot be taken down now is not a reason to say the
+    // import is still running.
+    await watch.abandon(transfer.notebookId).catch(() => undefined);
+  }
+  watch.interrupted?.(transfer);
+  return { ...transfer, ...changes };
+}
+
+/**
  * The person read the notice of a transfer that ended (#454): kept on the
  * transfer, so it leaves the bell on every device. Only one that ended has a
  * notice to read; a running one is refused.
@@ -282,11 +340,13 @@ export class MarkTransferRead {
   constructor(
     private readonly transfers: TransferStore,
     private readonly userId: string,
+    private readonly watch: StallWatch = {},
   ) {}
 
   async execute(transferId: string): Promise<Result<void, DomainError>> {
-    const found = await this.transfers.get(this.userId, transferId);
-    if (!found) return err(DomainError.notFound('Transfer not found'));
+    const read = await this.transfers.get(this.userId, transferId);
+    if (!read) return err(DomainError.notFound('Transfer not found'));
+    const found = await settledIfStalled(this.transfers, read, this.watch);
     if (found.status === 'running') {
       return err(DomainError.conflict('A transfer still running has no notice to read'));
     }
@@ -308,11 +368,13 @@ export class CancelTransfer {
   constructor(
     private readonly transfers: TransferStore,
     private readonly userId: string,
+    private readonly watch: StallWatch = {},
   ) {}
 
   async execute(transferId: string): Promise<Result<Transfer, DomainError>> {
-    const found = await this.transfers.get(this.userId, transferId);
-    if (!found) return err(DomainError.notFound('Transfer not found'));
+    const read = await this.transfers.get(this.userId, transferId);
+    if (!read) return err(DomainError.notFound('Transfer not found'));
+    const found = await settledIfStalled(this.transfers, read, this.watch);
     if (found.status !== 'running') {
       return err(DomainError.conflict('That transfer has already ended'));
     }
@@ -341,6 +403,7 @@ export class ListTransfers {
     private readonly userId: string,
     /** Reads, from the store, how far an upload by URL got (RN-PRT-027). */
     private readonly observe: (transfer: Transfer) => Promise<Transfer> = async (t) => t,
+    private readonly watch: StallWatch = {},
   ) {}
 
   async execute(): Promise<
@@ -359,7 +422,9 @@ export class ListTransfers {
       transfers: await Promise.all(
         transfers
           .filter((transfer) => !transfer.model && !transfer.origin)
-          .map((transfer) => this.observe(transfer)),
+          .map(async (transfer) =>
+            this.observe(await settledIfStalled(this.transfers, transfer, this.watch)),
+          ),
       ),
       keptBytes,
       transitBytes: transit.bytes,
@@ -371,6 +436,7 @@ export class GetTransfer {
   constructor(
     private readonly transfers: TransferStore,
     private readonly userId: string,
+    private readonly watch: StallWatch = {},
   ) {}
 
   async execute(transferId: string): Promise<Result<Transfer, DomainError>> {
@@ -378,7 +444,8 @@ export class GetTransfer {
     // The transfer of somebody else is a key that does not exist under this
     // person, so it answers as missing and never as refused (INV-09).
     if (!found) return err(DomainError.notFound('Transfer not found'));
-    return ok(found);
+    // One the person waits on is never running forever (RN-PRT-099).
+    return ok(await settledIfStalled(this.transfers, found, this.watch));
   }
 }
 
@@ -429,11 +496,14 @@ export class DeleteTransfer {
     private readonly userId: string,
     /** Throws the bytes of an upload away, whatever it held. */
     private readonly discard: (transfer: Transfer) => Promise<void> = async () => undefined,
+    private readonly watch: StallWatch = {},
   ) {}
 
   async execute(transferId: string): Promise<Result<void, DomainError>> {
-    const found = await this.transfers.get(this.userId, transferId);
-    if (!found) return err(DomainError.notFound('Transfer not found'));
+    const read = await this.transfers.get(this.userId, transferId);
+    if (!read) return err(DomainError.notFound('Transfer not found'));
+    // A transfer nobody is running any more can be deleted (RN-PRT-099).
+    const found = await settledIfStalled(this.transfers, read, this.watch);
     if (found.kind === 'agent') {
       await this.discard(found);
       await this.transfers.remove(this.userId, transferId);
@@ -494,6 +564,21 @@ export interface ExportRunner {
   >;
 }
 
+/**
+ * Says, on the record, that the worker is still at it (RN-PRT-099): once
+ * before the work and every `HEARTBEAT_INTERVAL_MS` after, until the answer
+ * is called. A beat that fails to be written is not a failed transfer.
+ */
+async function heartbeat(transfers: TransferStore, work: TransferWork): Promise<() => void> {
+  const beat = () =>
+    transfers
+      .beat(work.userId, work.transferId, Instant.now().toISOString())
+      .catch(() => undefined);
+  await beat();
+  const timer = setInterval(() => void beat(), HEARTBEAT_INTERVAL_MS);
+  return () => clearInterval(timer);
+}
+
 export class RunExport {
   constructor(
     private readonly transfers: TransferStore,
@@ -506,7 +591,15 @@ export class RunExport {
     // A message delivered twice finds a transfer that already ended, and a
     // second run would write a second archive nothing points at.
     if (!started || started.status !== 'running') return;
+    const stop = await heartbeat(this.transfers, work);
+    try {
+      await this.run(work);
+    } finally {
+      stop();
+    }
+  }
 
+  private async run(work: TransferWork): Promise<void> {
     let lastWrite = Date.now();
     let lastDone = 0;
     const pending: Array<Promise<void>> = [];
@@ -601,6 +694,7 @@ export interface ImportRunner {
     fromModel?: string | undefined;
     progress?:
       | {
+          started?(notebookId: string): Promise<void>;
           wrote(written: number, total: number): Promise<void>;
           cancelled(): Promise<boolean>;
         }
@@ -635,6 +729,7 @@ export class RunImport {
     await this.transfers.patch(work.userId, work.transferId, {
       status: 'cancelled',
       finishedAt: Instant.now().toISOString(),
+      notebookId: null,
     });
   }
 
@@ -646,10 +741,37 @@ export class RunImport {
       await this.endCancelled(work);
       return;
     }
+    const stop = await heartbeat(this.transfers, work);
+    try {
+      /**
+       * A notebook on a running import that this run did not start is what
+       * a run before it left when it stopped without ending — out of time or
+       * memory — and the message came back: it goes down before the import
+       * starts again, so the import still leaves one notebook (RN-PRT-014,
+       * RN-PRT-099).
+       */
+      if (started.notebookId) {
+        await this.importer.undo(started.notebookId, this.by).catch(() => undefined);
+        await this.transfers.patch(work.userId, work.transferId, { notebookId: null });
+      }
+      await this.run(work);
+    } finally {
+      stop();
+    }
+  }
 
+  private async run(work: TransferWork): Promise<void> {
     let lastWrite = Date.now();
     let lastDone = 0;
     const progress = {
+      /**
+       * The notebook is recorded the moment it exists (RN-PRT-099): a run
+       * that stops before it ends leaves the transfer naming what to take
+       * down.
+       */
+      started: async (notebookId: string): Promise<void> => {
+        await this.transfers.patch(work.userId, work.transferId, { notebookId });
+      },
       wrote: async (written: number, total: number): Promise<void> => {
         if (written - lastDone < PROGRESS_STEP && Date.now() - lastWrite < PROGRESS_INTERVAL_MS) {
           return;
@@ -720,6 +842,8 @@ export class RunImport {
           // The code and not the sentence: what reaches the person is read by
           // an interface that speaks two languages (RN-PRT-018).
           failure: refusalOf(written.error),
+          // The importer took its notebook down (RN-PRT-014).
+          notebookId: null,
         });
         return;
       }
@@ -737,6 +861,7 @@ export class RunImport {
         status: 'failed',
         finishedAt: Instant.now().toISOString(),
         failure: error instanceof Error ? error.message.slice(0, 200) : 'INTERNAL',
+        notebookId: null,
       });
     }
   }

@@ -81,6 +81,72 @@ export function compileFilter(
   return ok((row: Row) => evaluate(columns, tree, row));
 }
 
+/**
+ * Whether a filter may keep a row whose column holds a value, judged by what
+ * the filter says of that column alone (#725): \`status:aberto\` keeps no row
+ * of \`fechado\`, and \`-status:fechado\` none of \`fechado\` either. A part
+ * of the filter over another column, or a bare word, says neither yes nor no,
+ * so a value is left out only when what the filter says of its column refuses
+ * it whatever the rest holds; a filter that cannot be read leaves out nothing.
+ */
+export function mayKeep(
+  columns: readonly Column[],
+  where: string | null,
+  column: Column,
+  value: string,
+): boolean {
+  if (where === null || where.trim().length === 0) return true;
+  let tree: QueryNode;
+  try {
+    tree = parseQuery(where);
+  } catch (error) {
+    if (error instanceof QuerySyntaxError) return true;
+    throw error;
+  }
+  const cell: CellValue = column.type === 'list' ? [value] : value;
+  return judge(columns, tree, column, cell) !== false;
+}
+
+/** A filter read over one column's value: true or false when that settles it, null when the rest of the row would. */
+function judge(
+  columns: readonly Column[],
+  node: QueryNode,
+  column: Column,
+  cell: CellValue,
+): boolean | null {
+  switch (node.kind) {
+    case 'term':
+    case 'facet': {
+      const field = node.kind === 'term' ? node.field : node.facet;
+      if (field === null) {
+        // A bare word looks in every column of text: the value may settle it, and another column may.
+        return normalize(textOf(cell)).includes(node.value) ? true : null;
+      }
+      return columnNamed(columns, field)?.id === column.id
+        ? matchesValue(column, cell, node.value)
+        : null;
+    }
+    case 'compare':
+      return columnNamed(columns, node.facet)?.id === column.id && typeof cell === 'string'
+        ? compares(column, cell, node.op, node.value)
+        : null;
+    case 'not': {
+      const inner = judge(columns, node.node, column, cell);
+      return inner === null ? null : !inner;
+    }
+    case 'and': {
+      const each = node.nodes.map((part) => judge(columns, part, column, cell));
+      if (each.includes(false)) return false;
+      return each.every((part) => part === true) ? true : null;
+    }
+    case 'or': {
+      const each = node.nodes.map((part) => judge(columns, part, column, cell));
+      if (each.includes(true)) return true;
+      return each.every((part) => part === false) ? false : null;
+    }
+  }
+}
+
 function columnNamed(columns: readonly Column[], field: string): Column | undefined {
   return columns.find((column) => sameColumnName(normalize(column.name), field));
 }

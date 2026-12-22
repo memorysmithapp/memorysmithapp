@@ -29,6 +29,119 @@
           "reason": "an installation whose provider is Microsoft Entra ID now asks Microsoft Graph, on every renewal of a session, whether the person is still enabled there. For a person disabled or removed in Entra ID to lose MemorySmith within an hour, the organization grants its app the application permission User.Read.All with admin consent; install-account --check says whether it is granted. Until then nothing changes, and nobody is refused."
         }
       ]
+    },
+    "0.31.0": {
+      "steps": [
+        {
+          "kind": "variable",
+          "when": "before",
+          "name": "EDITION",
+          "applies": {
+            "edition": "open"
+          },
+          "reason": "an installation is of the enterprise edition unless EDITION=open; an open one signs in only through Google and/or Microsoft. Before delivering an open installation, register a client at each provider it declares in SOCIAL_PROVIDERS (Google: an OAuth client of the Google Auth Platform; Microsoft: an app registration for personal accounts only), with the redirect URI https://auth.<DOMAIN_NAME>/oauth2/idpresponse, and set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET; an open installation declares no IDP_ variable and no SIGN_IN."
+        },
+        {
+          "kind": "action",
+          "when": "after",
+          "applies": {
+            "edition": "open"
+          },
+          "reason": "an open installation opens its free subscription with pnpm tools free --environment <name>, optionally with --daily-limit and --seats (memorysmith.app: 1000 and 100), and fills it with pnpm tools data import-free --file <archive> --apply; until it is opened, a person with no subscription signs in to nothing, as before. Each existing account moves to the provider of its address on its next sign-in, and loses its password then."
+        },
+        {
+          "kind": "variable",
+          "when": "before",
+          "name": "SIGN_IN",
+          "applies": {
+            "edition": "enterprise"
+          },
+          "met": {
+            "not": "idp+password"
+          },
+          "reason": "SIGN_IN=idp+password no longer exists: with an identity provider a person signs in only through it, and a delivery that declares idp+password is refused. Before delivering, an installation with a provider sets SIGN_IN=idp or removes the variable; the platform administrator keeps signing in to tools with the password onboard --set-password gave it."
+        },
+        {
+          "kind": "variable",
+          "when": "before",
+          "name": "IDP_FIRST_SIGN_IN",
+          "applies": {
+            "edition": "enterprise"
+          },
+          "met": {
+            "unset": true
+          },
+          "reason": "IDP_FIRST_SIGN_IN no longer exists: on the enterprise edition the first sign-in of a person through the provider always gives them a storage of their own in the enterprise subscription of the organization, active, of IDP_QUOTA (1GB unless set), and a delivery that declares IDP_FIRST_SIGN_IN is refused. Before delivering, remove it, and set IDP_QUOTA if the storage of a member is not to be 1GB."
+        },
+        {
+          "kind": "variable",
+          "when": "before",
+          "name": "IDP_DIRECTORY",
+          "applies": {
+            "edition": "enterprise",
+            "declared": "IDP_ISSUER"
+          },
+          "met": {
+            "set": true
+          },
+          "reason": "an installation whose provider is Microsoft Entra ID now asks Microsoft Graph whether a person is still enabled there only when IDP_DIRECTORY=entra. Before delivering, an installation of Entra ID that wants a person disabled or removed there to lose MemorySmith within an hour sets IDP_DIRECTORY=entra, with User.Read.All granted to its app; without it, no renewal asks the directory."
+        },
+        {
+          "kind": "variable",
+          "when": "after",
+          "name": "SESSION_DAYS",
+          "optional": true,
+          "reason": "how long a person stays signed in, in the interface and through every assistant, is now SESSION_DAYS days, a whole number from 1 to 365; left out, it stays 30 days, as before. Optional."
+        },
+        {
+          "kind": "action",
+          "when": "after",
+          "applies": {
+            "edition": "enterprise"
+          },
+          "reason": "an installation of the enterprise edition now keeps one enterprise subscription for the organization, each member writing in a storage of their own. After delivering, run pnpm tools enterprise --environment <name> --migrate, which lists the individual subscriptions it would link as storages of members and those a platform administrator owns, which it leaves out, and writes nothing; then the same command with --apply links them, keeping every notebook, share and connector where it is. Until then each person keeps signing in to their subscription as before, and a first sign-in already creates a member's storage."
+        },
+        {
+          "kind": "install-account",
+          "when": "before",
+          "applies": {
+            "declared": "WAF=true"
+          },
+          "reason": "the delivery role may now write the edge secret of the WAF, the parameter memorysmith-edge-secret-<installation>-<environment> of Systems Manager, which deliver writes once before the synthesis when WAF=true. Run it before the first delivery with WAF=true; an installation that leaves the WAF out needs nothing of it."
+        },
+        {
+          "kind": "action",
+          "when": "before",
+          "applies": {
+            "project": true
+          },
+          "reason": "the workflows of memorysmith.app now deliver both environments with WAF=true and WAF_PLAN=free: its delivery roles may now write the edge secret of the WAF. Before delivering, deploy the stack MemorysmithGithubDelivery by hand with credentials of each account, cdk deploy MemorysmithGithubDelivery -c environment=<name> -c alarmEmail=<address>, after reading its cdk diff; and check in the console of each account that it is not on the AWS Free Tier, which takes no flat-rate plan."
+        },
+        {
+          "kind": "variable",
+          "when": "before",
+          "name": "WAF",
+          "optional": true,
+          "reason": "an installation may now put AWS WAF in front of its API and its connector with WAF=true, only in us-east-1. The delivery that turns it on serves the API and the connector through CloudFront distributions of their own: in a domain of your own api.<DOMAIN_NAME> and mcp.<DOMAIN_NAME> keep their names and move, record and all, to the distributions, which takes a few minutes to reach every edge; on the default endpoints of AWS their hosts become the distributions' (the second pass writes them in), so every assistant connected through the old address of the connector is connected again. From then on the addresses API Gateway gave the API and the connector answer 403 to anything that did not come through CloudFront. With WAF_PLAN=free each of the two distributions is put on CloudFront's flat-rate Free plan, which includes the WAF and costs nothing (at most three per account, none for an account on the AWS Free Tier), and a request over the limit is answered 403; with WAF_PLAN=none, the default, AWS WAF is paid at its prices (two web ACLs, about US$ 15 a month from February 2027) and a request over the limit is answered 429. Left out, nothing changes."
+        },
+        {
+          "kind": "variable",
+          "when": "after",
+          "name": "WAF_RATE_LIMIT",
+          "applies": {
+            "declared": "WAF=true"
+          },
+          "optional": true,
+          "reason": "with WAF=true, the requests one address may make to one distribution in five minutes before it is refused: a whole number from 100 to 2000000000, 5000 when left out. Raise it if many people reach the product from one address, an office behind one gateway. Optional."
+        },
+        {
+          "kind": "variable",
+          "when": "after",
+          "name": "INBOX",
+          "optional": true,
+          "reason": "an installation with a domain of its own may now receive mail at addresses of it, named in INBOX by the part before the @, e.g. INBOX=privacy: the delivery writes the MX of the zone to SES, keeps each message in a bucket of the installation, and tells the platform administrators with its text; pnpm tools inbox reads and answers it. An account has one active receipt rule set in a region, and the delivery makes the inbox's the active one. Optional; refused on the default endpoints of AWS and with MAIL=smtp."
+        }
+      ]
     }
   }
 }

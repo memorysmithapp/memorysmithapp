@@ -228,14 +228,48 @@ test.describe('a notebook shared with another subscription', () => {
     }
   });
 
-  test('answers an e-mail nobody holds exactly as any other, and keeps nothing', async ({
+  test('[route:GET /access/notebooks/:v/invitations] [route:POST /access/notebooks/:v/invitations/:invitee/message] [route:DELETE /access/notebooks/:v/invitations/:invitee] [route:GET /access/invitations] says an e-mail has no subscription, invites it once told to, and takes it back (#741)', async ({
     owner,
+    other,
     notebook,
   }) => {
-    await shareWith(owner, notebook, `nobody-${notebook.notebookId.toLowerCase()}@example.com`);
-    expect(
-      await owner.ok<unknown[]>('GET', `/access/notebooks/${notebook.notebookId}/shares`),
-    ).toEqual([]);
+    // The mailbox simulator of SES: it takes the message and bounces nothing.
+    const email = `success+${notebook.notebookId.toLowerCase()}@simulator.amazonses.com`;
+    const base = `/access/notebooks/${notebook.notebookId}`;
+    type Refusal = { details?: { reason?: string } };
+
+    const asked = await owner.call<Refusal>('POST', `${base}/shares`, { email, profile: 'reader' });
+    expect(asked.status).toBe(409);
+    expect(asked.body.details?.reason).toBe('NO_SUBSCRIPTION');
+    expect(await owner.ok<unknown[]>('GET', `${base}/invitations`)).toEqual([]);
+
+    const invited = await owner.call('POST', `${base}/shares`, {
+      email,
+      profile: 'reader',
+      invite: true,
+      locale: 'en_US',
+    });
+    expect(invited.status).toBe(204);
+    const [line] = await owner.ok<Array<{ invitee: string; email: string }>>(
+      'GET',
+      `${base}/invitations`,
+    );
+    expect(line).toMatchObject({ email, profile: 'reader', expired: false });
+    const path = `${base}/invitations/${line?.invitee ?? ''}`;
+
+    const again = await owner.call<Refusal>('POST', `${path}/message`, { locale: 'en_US' });
+    expect(again.status).toBe(409);
+    expect(again.body.details?.reason).toBe('SENT_TODAY');
+
+    // Nobody but the owner of the notebook takes it back.
+    expect((await other.call('DELETE', path)).status).toBe(404);
+    expect((await owner.call('DELETE', path)).status).toBe(204);
+    expect(await owner.ok<unknown[]>('GET', `${base}/invitations`)).toEqual([]);
+    const history = await owner.ok<Array<{ email: string | null; outcome: string }>>(
+      'GET',
+      '/access/invitations',
+    );
+    expect(history.find((each) => each.email === email)).toMatchObject({ outcome: 'canceled' });
   });
 
   test('[route:PUT /access/notebooks/:v/shares/:user/profile] [route:POST /access/shared/:v/increase/accept] [route:POST /access/shared/:v/increase/reject] writes as its profile, and grants an increase only once accepted again (#347)', async ({

@@ -6,14 +6,34 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MAINTENANCE_JOBS } from '../commands/lib/maintenance.js';
-import { commandNamed, GROUPS, helpOf, invocationOf, overview } from '../cli/registry.js';
+import {
+  asksForHelp,
+  commandNamed,
+  GROUPS,
+  helpOf,
+  invocationOf,
+  overview,
+} from '../cli/registry.js';
 
 const resolve = (specifier: string): string => `/resolved/${specifier}`;
 
 describe('pnpm tools', () => {
-  it('names onboarding, product data, the reports, the functional suite and the agent evaluation', () => {
+  it('names onboarding, the platform, product data, the reports, the functional suite and the agent evaluation', () => {
     const names = GROUPS.flatMap((group) => group.commands.map((command) => command.name));
-    expect(names).toEqual(['onboard', 'data', 'report', 'functional', 'agent-eval']);
+    expect(names).toEqual([
+      'onboard',
+      'free',
+      'subscriptions',
+      'invitations',
+      'enterprise',
+      'catalog',
+      'accounts',
+      'inbox',
+      'data',
+      'report',
+      'functional',
+      'agent-eval',
+    ]);
     for (const name of names) expect(overview()).toContain(name);
   });
 
@@ -45,6 +65,22 @@ describe('pnpm tools', () => {
     expect(functional.args.slice(0, 3)).toEqual(['/resolved/@playwright/test/cli', 'test', '-c']);
     expect(functional.args[3]).toMatch(/tools\/functional\/playwright\.config\.ts$/);
     expect(functional.args.slice(4)).toEqual(['--project', 'api']);
+  });
+
+  it('answers --help anywhere after a command or a report, up to a -- (#704)', () => {
+    expect(asksForHelp(['--help'])).toBe(true);
+    expect(asksForHelp(['costs', '--help'])).toBe(true);
+    expect(asksForHelp(['subscriptions', '--environment', 'staging', '-h'])).toBe(true);
+    expect(asksForHelp(['costs', '--month', '2026-11'])).toBe(false);
+    expect(asksForHelp(['--project', 'api', '--', '--help'])).toBe(false);
+    expect(helpOf(commandNamed('report')!)).toContain('pnpm tools report costs');
+  });
+
+  it('names the subcommand of catalog and what it takes in its help (RN-PRT-100)', () => {
+    const help = helpOf(commandNamed('catalog')!);
+    expect(help).toContain('withdraw');
+    expect(help).toContain('--model <publicId>');
+    expect(help).toContain('--reason');
   });
 
   it('has no command that delivers', () => {

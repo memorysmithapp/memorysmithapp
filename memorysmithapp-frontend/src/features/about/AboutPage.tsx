@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 import { Trans, useTranslation } from 'react-i18next';
+import { KNOWN_ASSISTANTS, publishedHostOf } from '@memorysmithapp/contracts';
+import { intlLocale } from '../../i18n/intl-locale';
 import { CopyButton } from '../../shared/components/CopyButton';
 import { Tabs } from '../../shared/components/Tabs';
 import { useDocumentTitle } from '../../shared/components/document-title';
@@ -93,7 +95,7 @@ const FILE_STEPS: Readonly<Record<FileClient, readonly string[]>> = {
  */
 
 export function AboutPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const config = loadedRuntimeConfig();
   const connector = config ? connectorEndpoint(config) : '';
   /**
@@ -106,6 +108,16 @@ export function AboutPage() {
   const markWelcomeSeen = useLiveSession((s) => s.markWelcomeSeen);
   const [client, setClient] = useState<Client>('claude');
   const [filesClient, setFilesClient] = useState<FileClient>('claude');
+  /**
+   * The addresses the connector's page expects of the assistant of the open
+   * tab, from the list it reads itself (#708): Muse's document is the one this
+   * environment's connector publishes.
+   */
+  const known = KNOWN_ASSISTANTS.find((assistant) => assistant.key === client);
+  const connectorHost = museClientId ? new URL(museClientId).host : '';
+  const knownSentTo = known
+    ? new Intl.ListFormat(intlLocale(i18n.language), { type: 'disjunction' }).format(known.sentTo)
+    : '';
   /** The host the parts of a file go to, which a client may ask to allow (#241). */
   const uploadsHost = config?.uploadsOrigin ? new URL(config.uploadsOrigin).host : '';
 
@@ -233,6 +245,19 @@ export function AboutPage() {
               </li>
             ))}
           </ol>
+          {known ? (
+            <p className="about-note">
+              <Trans
+                i18nKey="about.connector.known"
+                values={{
+                  name: known.name,
+                  publishedAt: publishedHostOf(known, connectorHost),
+                  sentTo: knownSentTo,
+                }}
+                components={{ b: <strong /> }}
+              />
+            </p>
+          ) : null}
         </div>
         <p className="about-note">{t('about.connector.sameAccount')}</p>
       </section>

@@ -38,16 +38,19 @@ export function ModelHistoryList({
   truncated,
   withAuthor,
   pageSize = HISTORY_PAGE,
+  emptyKey = 'model.historyEmpty',
 }: {
   changes: readonly ModelHistoryChange[];
   truncated: boolean;
   withAuthor: boolean;
   /** How many changes a page shows; the overview shows ten (#447). */
   pageSize?: number;
+  /** What it says with no change; the community's starts at publication (RN-PRT-068). */
+  emptyKey?: string;
 }) {
   const { t, i18n } = useTranslation();
   const { rows, page, pages, setPage } = useListPage(changes, pageSize);
-  if (changes.length === 0) return <p className="hint">{t('model.historyEmpty')}</p>;
+  if (changes.length === 0) return <p className="hint">{t(emptyKey)}</p>;
   // `intlLocale`: `Intl` takes a BCP 47 tag, never the `pt_BR` of the interface.
   // Short, as the date of a note in a folder, with its time (#437).
   const when = new Intl.DateTimeFormat(intlLocale(i18n.language), {

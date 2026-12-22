@@ -26,6 +26,7 @@ import { refreshSteps } from './refresh.js';
 import { COMMUNITY_TOOLS, withoutCommunityTools } from './community.js';
 import { DESIGN_NOTEBOOK_SKILL, KEEP_FILES_SKILL, SKILLS, skillIndex } from './skills.js';
 import {
+  ENTERPRISE_SUBSCRIPTION_ID,
   UPLOAD_PROBE,
   WORK_KIND_SPECS,
   WORK_KINDS,
@@ -48,7 +49,11 @@ function writes(tool: ToolDefinition): boolean {
  * when there is none it is said to be unidentified: naming it by anything else
  * the token carries is how a user identifier used to appear here as a connector.
  */
-function identity(caller: AgentCaller, connector: ConnectorIdentity | null): string {
+function identity(
+  caller: AgentCaller,
+  connector: ConnectorIdentity | null,
+  inEnterprise = false,
+): string {
   return [
     '## Who is acting',
     '',
@@ -56,7 +61,15 @@ function identity(caller: AgentCaller, connector: ConnectorIdentity | null): str
     connector
       ? `- **Connector**: ${connector.clientName} (\`${connector.clientId}\`)`
       : '- **Connector**: not identified',
-    `- **Subscription**: \`${caller.subscriptionId}\``,
+    ...(inEnterprise
+      ? [
+          // A member writes in a storage of their own inside the organization's
+          // subscription (#707): the storage is what the token carries.
+          `- **Subscription**: the enterprise subscription of the organization (\`${ENTERPRISE_SUBSCRIPTION_ID}\`)`,
+          `- **Storage**: \`${caller.subscriptionId}\`, this person's own. Everything you write lands`,
+          '  here, and no other member of the organization reaches it but through a share.',
+        ]
+      : [`- **Subscription**: \`${caller.subscriptionId}\``]),
     '',
     ...(connector
       ? [
@@ -227,10 +240,16 @@ function work(): string {
     '',
     'A write the plan does not cover is refused: if the person asked for it, add the',
     'intent with `add_intent` and go on; a write before the reads of its intent is',
-    'refused naming them. Close the session with `finish_work`, which is never refused:',
-    'a session closed with a step still open is kept as partial, and its answer lists',
-    'what was left, which you tell the person. A person holds at most three open',
-    'sessions, and one with no call for two hours ends by itself.',
+    'refused naming them. An intent that works as an agent profile makes its writes',
+    'as it: pass `profile` with each when another intent works as another profile.',
+    'Close the session with `finish_work`, which is never refused: a session closed',
+    'with a step still open is kept as partial, and its answer lists what was left,',
+    'which you tell the person.',
+    '',
+    'A session is the work of the assistant that opened it: never add an intent to a',
+    'session you did not open, since closing it closes every intent in it. A person',
+    'holds at most three open sessions; with three open, `begin_work` is refused naming',
+    'them, and one with no call for two hours ends by itself.',
     '',
     'The kinds of work, the skill each reads first and what it releases:',
     '',
@@ -294,11 +313,13 @@ export function whoAmI(
   uploadsOrigin: string | null = null,
   /** The tools this installation serves: without the community's where it is off. */
   catalogue: Catalogue = catalogueOf(true),
+  /** Whether the session is of a member's storage of the enterprise subscription (#707). */
+  inEnterprise = false,
 ): string {
   const community = catalogue.tools.some((tool) => COMMUNITY_TOOLS.has(tool.name));
   const said = [
     where(deployment),
-    identity(caller, connector),
+    identity(caller, connector, inEnterprise),
     list(connector, catalogue),
     reach(notebooks),
     path(),

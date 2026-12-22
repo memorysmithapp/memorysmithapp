@@ -1,6 +1,6 @@
 {
   "name": "@memorysmithapp/svc-access",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "private": true,
   "type": "module",
   "description": "Access bounded context: subscriptions and their lifecycle, members, roles, notebook ceilings, links and authorization.",
@@ -13,14 +13,18 @@
     "@aws-crypto/client-node": "^5.0.2",
     "@aws-sdk/client-cognito-identity-provider": "^3.1165.0",
     "@aws-sdk/client-dynamodb": "^3.1165.0",
+    "@aws-sdk/client-lambda": "^3.1165.0",
+    "@aws-sdk/client-s3": "^3.1165.0",
     "@aws-sdk/client-secrets-manager": "^3.1165.0",
+    "@aws-sdk/client-sesv2": "^3.1165.0",
     "@aws-sdk/lib-dynamodb": "^3.1165.0",
     "@memorysmithapp/contracts": "workspace:*",
     "@memorysmithapp/kernel": "workspace:*",
     "@memorysmithapp/observability": "workspace:*",
     "hono": "^4.13.27",
     "jose": "^6.0.13",
-    "nodemailer": "^10.3.1"
+    "nodemailer": "^10.3.1",
+    "postal-mime": "^4.2.1"
   },
   "exports": {
     "./adapters/cognito": "./src/adapters/outbound/cognito/CognitoAccountDirectory.ts",
@@ -39,7 +43,16 @@
     "./domain/ports": "./src/domain/ports/index.ts",
     "./domain/subscription": "./src/domain/subscription/Subscription.ts",
     "./application/shares": "./src/application/shares.ts",
-    "./domain/share": "./src/domain/share/Share.ts"
+    "./domain/share": "./src/domain/share/Share.ts",
+    "./application/free": "./src/application/free.ts",
+    "./adapters/memory-invitations": "./src/adapters/outbound/memory/InMemoryMemberInvitations.ts",
+    "./application/member-invitations": "./src/application/member-invitations.ts",
+    "./adapters/member-invitations": "./src/adapters/outbound/dynamodb/DynamoMemberInvitations.ts",
+    "./application/invitations": "./src/application/invitations.ts",
+    "./adapters/free": "./src/adapters/outbound/dynamodb/DynamoFreeSubscription.ts",
+    "./adapters/notices": "./src/adapters/outbound/mail/MailedPlatformNotices.ts",
+    "./application/enterprise": "./src/application/enterprise.ts",
+    "./adapters/enterprise": "./src/adapters/outbound/dynamodb/DynamoEnterprise.ts"
   },
   "devDependencies": {
     "@types/nodemailer": "^8.0.2"

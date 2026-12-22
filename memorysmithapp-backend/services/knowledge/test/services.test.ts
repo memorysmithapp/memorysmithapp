@@ -191,6 +191,7 @@ describe('NotebookContextComposer', () => {
       folders: [at(parentId, null, 'Negocio'), at(childId, parentId, 'Regras')],
       limits: new Map(),
       noteCounts: new Map([[childId.value, 26]]),
+      archivedCounts: new Map([[childId.value, 2]]),
       notebookNoteCount: 26,
       templatedFolderIds: new Set(),
       hasGuidance: false,
@@ -207,7 +208,8 @@ describe('NotebookContextComposer', () => {
     });
 
     expect(context).toContain('(0 notes here, 26 in subfolders)');
-    expect(context).toContain('Onde ficam as Regras. (26 notes)');
+    // And how many of them are archived, which only a folder with one says (RN-AGT-091).
+    expect(context).toContain('Onde ficam as Regras. (26 notes, 2 archived)');
   });
 
   it('says how much the notebook holds, the folders against their ceiling', () => {

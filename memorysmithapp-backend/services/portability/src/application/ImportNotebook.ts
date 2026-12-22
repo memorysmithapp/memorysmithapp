@@ -46,9 +46,13 @@ import {
   type Result,
 } from '@memorysmithapp/kernel';
 import {
-  type DocumentStyle,
+  type DocumentDashboard,
+  type DocumentFile,
   type DocumentHistory,
   type DocumentModel,
+  type DocumentRow,
+  type DocumentStyle,
+  type DocumentTable,
   type NotebookDocument,
   dashboardsCarried,
   dashboardsNamed,
@@ -56,7 +60,15 @@ import {
 } from '../domain/NotebookDocumentBuilder.js';
 import type { TransferStore } from '../domain/Transfer.js';
 import type { ParameterDeclaration, ParameterValue } from '../domain/NotebookModel.js';
-import { fillDocument, resolveValues } from '../domain/ParameterFilling.js';
+import {
+  fillDashboard,
+  fillFolder,
+  fillMarkdown,
+  fillNotebook,
+  fillTable,
+  resolveValues,
+  type FilledValues,
+} from '../domain/ParameterFilling.js';
 
 /**
  * The versions of the document format this build reads. `1.1` added the
@@ -90,6 +102,7 @@ export const READABLE_DOCUMENT_VERSIONS: readonly string[] = [
   '1.8',
   '1.9',
   '1.10',
+  '1.11',
 ];
 
 /**
@@ -133,15 +146,95 @@ export interface StagedEntry {
  * whole by whoever imports it.
  */
 export interface UploadedArchive {
-  /** The names of its entries, as its central directory says them. */
-  readonly entries: readonly string[];
-  /** One entry whole, as text: the document. */
+  /**
+   * The names of its entries, in the order of its central directory, read a
+   * piece at a time as they are asked for: never the whole directory at once.
+   */
+  names(): AsyncIterable<string>;
+  /** Which of `names` its central directory lists, by one reading of it. */
+  holds(names: ReadonlySet<string>): Promise<ReadonlySet<string>>;
+  /** One entry whole, as text, which nothing of an import reads any more (#728). */
   text(name: string): Promise<string>;
+  /**
+   * The bytes of one entry as they are read, inflated and never past the size
+   * the archive declares for it (#728). Each iteration reads the entry again
+   * from its start, which is how an import reads the document more than once.
+   */
+  stream(name: string): AsyncIterable<Uint8Array>;
   /**
    * Copies the bytes of one entry into an object at `key`, inside the store;
    * `null` when the archive has no such entry, or one it cannot read.
    */
   stage(name: string, key: string): Promise<StagedEntry | null>;
+}
+
+/**
+ * A document that does not match the format (RN-PRT-014): what the reader of
+ * the document throws, for a text that is not JSON, a piece the schema
+ * refuses or a part missing or of the wrong kind.
+ */
+export class MalformedDocument extends Error {}
+
+/** The kinds of piece the document is read in (#728). */
+export type DocumentPieceKind =
+  | 'notebook'
+  | 'folder'
+  | 'note'
+  | 'historyEntry'
+  | 'revision'
+  | 'file'
+  | 'table'
+  | 'row'
+  | 'dashboard'
+  | 'model';
+
+type DocumentFolder = NotebookDocument['folders'][number];
+type DocumentNote = NotebookDocument['notes'][number];
+type DocumentHistoryEntry = DocumentHistory['entries'][number];
+
+/**
+ * One piece of the document, validated against the published schema
+ * (RN-PRT-014), as the reader hands it over. A table is said at its start, by
+ * each of its rows and at its end, with its header and how many rows it
+ * carried (`null` for none at all); a part of the document that holds pieces
+ * of one kind says when it ends, so a reader that wants nothing after it
+ * stops there.
+ */
+export type DocumentPiece =
+  | { readonly kind: 'version'; readonly value: string }
+  | { readonly kind: 'notebook'; readonly value: NotebookDocument['notebook'] }
+  | { readonly kind: 'folder'; readonly value: DocumentFolder }
+  | { readonly kind: 'note'; readonly value: DocumentNote }
+  | { readonly kind: 'historyEntry'; readonly value: DocumentHistoryEntry }
+  | { readonly kind: 'revision'; readonly key: string; readonly value: string }
+  | { readonly kind: 'file'; readonly index: number; readonly value: DocumentFile }
+  | { readonly kind: 'tableStart'; readonly index: number }
+  | { readonly kind: 'row'; readonly table: number; readonly value: DocumentRow }
+  | {
+      readonly kind: 'table';
+      readonly index: number;
+      readonly value: Omit<DocumentTable, 'rows'>;
+      readonly rows: number | null;
+    }
+  | { readonly kind: 'dashboard'; readonly value: DocumentDashboard }
+  | { readonly kind: 'model'; readonly value: DocumentModel }
+  | { readonly kind: 'end'; readonly section: DocumentPieceKind };
+
+/**
+ * Reads the document as a stream of its pieces (#728), validating each
+ * against the published schema as it arrives. It is injected because the
+ * schema lives in the contracts package, which this layer may not import.
+ */
+export interface DocumentReader {
+  /**
+   * The pieces of the kinds `wanted`, as the chunks of the document arrive;
+   * the version is always said. Throws `MalformedDocument` when the document
+   * does not match the format.
+   */
+  read(
+    chunks: AsyncIterable<Uint8Array>,
+    wanted: ReadonlySet<DocumentPieceKind>,
+  ): AsyncIterable<DocumentPiece>;
 }
 
 /** Where an uploaded document is read from, and what happens to it after. */
@@ -229,6 +322,12 @@ export interface NotebookWriter {
     content: string;
     by: Authorship;
   }): Promise<Result<{ noteId: string }, DomainError>>;
+  /** Archives a note this import wrote, which the document says was (#740, RN-PRT-101). */
+  archiveNote(input: {
+    notebookId: string;
+    noteId: string;
+    by: Authorship;
+  }): Promise<Result<void, DomainError>>;
   /**
    * Keeps one file of the archive under the notebook it created (RN-PRT-025).
    *
@@ -388,6 +487,12 @@ export interface ImportSelection {
 
 /** How an import says where it got to, and whether it should still be running. */
 export interface ImportProgress {
+  /**
+   * The notebook the import created, said the moment it exists (#728), so a
+   * run that dies before it ends leaves the transfer knowing what to take
+   * down.
+   */
+  started?(notebookId: string): Promise<void>;
   /** Notes written so far, out of the notes the selection asked for. */
   wrote(written: number, total: number): Promise<void>;
   /** Answers true when somebody cancelled it: the notebook goes back down. */
@@ -479,11 +584,12 @@ export class ImportNotebook {
     private readonly uploads: UploadStore,
     private readonly writer: NotebookWriter,
     /**
-     * Parses and validates the document against the published schema. It is
-     * injected for the same reason the export's serialiser is: the schema
-     * lives in the contracts package, which this layer may not import.
+     * Reads and validates the document against the published schema, a piece
+     * at a time (#728). It is injected for the same reason the export's
+     * writer is: the schema lives in the contracts package, which this layer
+     * may not import.
      */
-    private readonly parse: (json: string) => NotebookDocument,
+    private readonly reader: DocumentReader,
     private readonly subscriptionId: string,
     /**
      * Where a reproduced entry is written (RN-PRT-023). Absent where no trail
@@ -498,6 +604,12 @@ export class ImportNotebook {
      * no model can be written; the notebook is then imported alone.
      */
     private readonly models: ModelRestorer | null = null,
+    /**
+     * How many characters of note bodies an import holds at once, waiting for
+     * the note before them in their folder (#728). A document written since
+     * #728 lists the notes in the order they are written, and holds none.
+     */
+    private readonly reorderBudget: number = REORDER_BUDGET_CHARS,
   ) {}
 
   /**
@@ -545,23 +657,21 @@ export class ImportNotebook {
         );
       }
       const selection = input.selection ?? null;
-      const document = await this.readDocument(archive, selection);
-      if (!document.ok) return document;
-      let written = document.value;
+      const indexed = await this.indexDocument(archive, selection);
+      if (!indexed.ok) return indexed;
+      let values: FilledValues | null = null;
       if (input.fill) {
-        // A notebook created from a model depends on no model (RN-PRT-088),
-        // and a snapshot carries none; this holds it even for one that did.
-        written = withoutModel(written);
         // The values were checked when the creation was asked for, and are
         // checked again here, against the declarations the version froze.
-        const values = resolveValues(input.fill.declarations, input.fill.values);
-        if (!values.ok) return values;
-        written = fillDocument(written, values.value);
+        const resolved = resolveValues(input.fill.declarations, input.fill.values);
+        if (!resolved.ok) return resolved;
+        values = resolved.value;
       }
       return await this.write(
-        archive,
+        new DocumentPasses(archive, indexed.value.entry, this.reader),
         input.uploadKey,
-        written,
+        indexed.value,
+        values,
         input.name,
         input.by,
         selection,
@@ -582,11 +692,29 @@ export class ImportNotebook {
     }
   }
 
-  private async readDocument(
+  /**
+   * The first reading of the document (#728): every piece of it validated
+   * against the schema, and what the writing needs to know before it starts
+   * kept — the notebook, its folders, where each note goes and how long it
+   * is, what each file, table and dashboard is — but no body, no row and no
+   * revision. A document refused is refused here, whole, before the first
+   * write (RN-PRT-014).
+   */
+  private async indexDocument(
     archive: UploadedArchive,
     selection: ImportSelection | null,
-  ): Promise<Result<NotebookDocument, DomainError>> {
-    const entry = archive.entries.find((name) => name.endsWith('.json'));
+  ): Promise<Result<DocumentIndex, DomainError>> {
+    // The first entry the directory lists as JSON, which an export writes first.
+    let entry: string | undefined;
+    try {
+      for await (const name of archive.names()) {
+        if (!name.endsWith('.json')) continue;
+        entry = name;
+        break;
+      }
+    } catch {
+      return notAnArchive();
+    }
     if (entry === undefined) {
       return err(
         DomainError.validation('That archive carries no notebook document', {
@@ -594,78 +722,162 @@ export class ImportNotebook {
         }),
       );
     }
-    let json: string;
+
+    const index: DocumentIndex = {
+      entry,
+      version: null,
+      notebook: null,
+      folders: [],
+      notes: [],
+      files: [],
+      tables: [],
+      dashboards: [],
+      history: null,
+      model: null,
+    };
+    const wantedNotes = selection ? new Set(selection.notes) : null;
+    /** The entries the document names for its files, looked up in the directory once it is read. */
+    const named = new Map<string, string>();
+    /**
+     * A folder holds one live note of each name (RN-KNW-042), and a document
+     * that says otherwise is refused here, whole, before anything is written:
+     * finding it on the second note of the pair would mean undoing a notebook
+     * half written (RN-PRT-014). The name is read by the same function
+     * Knowledge reads it with, so the two cannot disagree. Only among the
+     * notes the selection asked for: two notes of one name in one folder are
+     * a conflict a person resolves by leaving one out (RN-PRT-017).
+     */
+    const seen = new Set<string>();
+    let twin: string | null = null;
+    let missing: string | null = null;
+    let ordinal = 0;
+
     try {
-      json = await archive.text(entry);
-    } catch {
-      return err(
-        DomainError.validation('That file is not a .notebook archive', {
-          reason: IMPORT_REFUSALS.notAnArchive,
-        }),
-      );
+      for await (const piece of this.reader.read(readable(archive.stream(entry)), EVERY_PIECE)) {
+        switch (piece.kind) {
+          case 'version':
+            index.version = piece.value;
+            break;
+          case 'notebook':
+            index.notebook = piece.value;
+            break;
+          case 'folder':
+            index.folders.push(piece.value);
+            break;
+          case 'note': {
+            const note = piece.value;
+            const at = ordinal++;
+            if (wantedNotes && !wantedNotes.has(note.noteId)) break;
+            index.notes.push({
+              ordinal: at,
+              noteId: note.noteId,
+              folderId: note.folderId,
+              position: note.position,
+              ...(note.archived ? { archived: true } : {}),
+              chars: note.body.length,
+            });
+            const name = noteName(note.body);
+            if (name === null || twin !== null) break;
+            const key = JSON.stringify([note.folderId, name]);
+            if (seen.has(key)) twin = name;
+            seen.add(key);
+            break;
+          }
+          case 'file': {
+            const { bytes, ...file } = piece.value;
+            // Every file the document names an entry for is in the archive, or
+            // the archive is refused here, whole, before the first write:
+            // finding it missing at the file would mean undoing a notebook
+            // half written (RN-PRT-014, RN-PRT-092).
+            if (file.entry !== undefined && !named.has(file.entry))
+              named.set(file.entry, file.name);
+            index.files.push({ index: piece.index, file, embedded: bytes !== undefined });
+            break;
+          }
+          case 'table':
+            index.tables.push({ index: piece.index, header: piece.value, rows: piece.rows });
+            break;
+          case 'dashboard':
+            index.dashboards.push(piece.value);
+            break;
+          case 'historyEntry': {
+            const history = (index.history ??= {
+              entries: 0,
+              oldNotebookId: null,
+              fromPayload: null,
+            });
+            history.entries += 1;
+            const entryOf = piece.value;
+            if (history.oldNotebookId === null && entryOf.subject === 'NOTEBOOK') {
+              history.oldNotebookId = entryOf.subjectId;
+            }
+            const named = entryOf.payload['notebookId'];
+            if (history.fromPayload === null && typeof named === 'string') {
+              history.fromPayload = named;
+            }
+            break;
+          }
+          case 'revision':
+            index.history ??= { entries: 0, oldNotebookId: null, fromPayload: null };
+            break;
+          case 'model':
+            index.model = piece.value;
+            break;
+          default:
+            break;
+        }
+      }
+    } catch (error) {
+      if (error instanceof UnreadableEntry) return notAnArchive();
+      if (error instanceof MalformedDocument) {
+        return err(
+          DomainError.validation('That notebook document does not match the format', {
+            reason: IMPORT_REFUSALS.badFormat,
+          }),
+        );
+      }
+      throw error;
     }
 
-    let document: NotebookDocument;
-    try {
-      document = this.parse(json);
-    } catch {
-      return err(
-        DomainError.validation('That notebook document does not match the format', {
-          reason: IMPORT_REFUSALS.badFormat,
-        }),
-      );
-    }
-
-    if (!READABLE_DOCUMENT_VERSIONS.includes(document.documentVersion)) {
+    const version = index.version ?? '';
+    if (!READABLE_DOCUMENT_VERSIONS.includes(version)) {
       return err(
         DomainError.validation(
-          `This build reads notebook documents of version ${READABLE_DOCUMENT_VERSIONS.join(', ')}, and that one is ${document.documentVersion}`,
-          { reason: IMPORT_REFUSALS.unreadableVersion, version: document.documentVersion },
+          `This build reads notebook documents of version ${READABLE_DOCUMENT_VERSIONS.join(', ')}, and that one is ${version}`,
+          { reason: IMPORT_REFUSALS.unreadableVersion, version },
         ),
       );
     }
-
-    // Every file the document names an entry for is in the archive, or the
-    // archive is refused here, whole, before the first write: finding it
-    // missing at the file would mean undoing a notebook half written
-    // (RN-PRT-014, RN-PRT-092).
-    const held = new Set(archive.entries);
-    for (const file of document.files ?? []) {
-      if (file.entry !== undefined && !held.has(file.entry)) {
-        return err(
-          DomainError.validation(
-            `That archive names an entry for the file "${file.name}" that it does not hold`,
-            { reason: IMPORT_REFUSALS.badFormat, name: file.name },
-          ),
-        );
+    if (named.size > 0) {
+      let held: ReadonlySet<string>;
+      try {
+        held = await archive.holds(new Set(named.keys()));
+      } catch {
+        return notAnArchive();
+      }
+      for (const [name, file] of named) {
+        if (held.has(name)) continue;
+        missing = file;
+        break;
       }
     }
-
-    // A folder holds one live note of each name (RN-KNW-042), and a document
-    // that says otherwise is refused here, whole, before anything is written:
-    // finding it on the second note of the pair would mean undoing a notebook
-    // half written (RN-PRT-014). The name is read by the same function
-    // Knowledge reads it with, so the two cannot disagree.
-    // Only among the notes the selection asked for: two notes of one name in
-    // one folder are a conflict a person resolves by leaving one out, without
-    // editing the file (RN-PRT-017).
-    const seen = new Set<string>();
-    for (const note of document.notes) {
-      if (selection && !selection.notes.includes(note.noteId)) continue;
-      const name = noteName(note.body);
-      if (name === null) continue;
-      const key = JSON.stringify([note.folderId, name]);
-      if (seen.has(key)) {
-        return err(
-          DomainError.validation(
-            `That notebook document has two notes named "${name}" in one folder, and a folder holds one note of each name`,
-            { reason: IMPORT_REFUSALS.twinNames, name },
-          ),
-        );
-      }
-      seen.add(key);
+    if (missing !== null) {
+      return err(
+        DomainError.validation(
+          `That archive names an entry for the file "${missing}" that it does not hold`,
+          { reason: IMPORT_REFUSALS.badFormat, name: missing },
+        ),
+      );
     }
-    return ok(document);
+    if (twin !== null) {
+      return err(
+        DomainError.validation(
+          `That notebook document has two notes named "${twin}" in one folder, and a folder holds one note of each name`,
+          { reason: IMPORT_REFUSALS.twinNames, name: twin },
+        ),
+      );
+    }
+    return ok(index);
   }
 
   /**
@@ -674,31 +886,82 @@ export class ImportNotebook {
    * the authorship of whoever imported (INV-07), and the first
    * failure — a quota refusal included — takes the whole notebook back down,
    * because an import that stopped halfway is not a notebook anybody asked for.
+   *
+   * What grows with the notebook is read again from the document as it is
+   * written (#728): the notes, the rows of the tables, the files a `1.5`
+   * document carries inside it and the history, each a pass over the
+   * document that holds the piece at hand and nothing else.
    */
   private async write(
-    archive: UploadedArchive,
+    passes: DocumentPasses,
     uploadKey: string,
-    document: NotebookDocument,
+    index: DocumentIndex,
+    values: FilledValues | null,
     name: string | null,
     by: Authorship,
     selection: ImportSelection | null,
     progress: ImportProgress | undefined,
     fromModel?: string | undefined,
   ): Promise<Result<ImportJob, DomainError>> {
-    const chosen = plan(document, selection);
+    const notebook = index.notebook;
+    if (!notebook) throw new Error('unreachable: a document read whole carries its notebook');
+    const chosen = plan(index, selection);
+    // A notebook created from a model depends on no model (RN-PRT-088), and its
+    // text is filled in as each piece is written (#354).
+    const filled = values ? fillNotebook(notebook, values) : notebook;
     const created = await this.writer.createNotebook({
-      name: name ?? document.notebook.name,
-      description: document.notebook.description,
+      name: name ?? filled.name,
+      description: filled.description,
       by,
       ...(fromModel ? { fromModel: { name: fromModel } } : {}),
     });
     if (!created.ok) return created;
     const notebookId = created.value.notebookId;
+    await progress?.started?.(notebookId);
 
+    try {
+      return await this.writeInto(
+        notebookId,
+        passes,
+        uploadKey,
+        index,
+        values,
+        name,
+        by,
+        selection,
+        progress,
+        chosen,
+        filled,
+      );
+    } catch (error) {
+      // An import that stopped on something nobody foresaw leaves no notebook
+      // either: what was written of it goes back down before the error goes on.
+      await this.writer.deleteNotebook({ notebookId, by }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  private async writeInto(
+    notebookId: string,
+    passes: DocumentPasses,
+    uploadKey: string,
+    index: DocumentIndex,
+    values: FilledValues | null,
+    name: string | null,
+    by: Authorship,
+    selection: ImportSelection | null,
+    progress: ImportProgress | undefined,
+    chosen: Plan,
+    notebook: NotebookDocument['notebook'],
+  ): Promise<Result<ImportJob, DomainError>> {
     const undo = async (failure: Result<never, DomainError>) => {
       await this.writer.deleteNotebook({ notebookId, by });
       return failure;
     };
+    const cancelled = (): Result<never, DomainError> =>
+      err(
+        DomainError.validation('The import was cancelled', { reason: IMPORT_REFUSALS.cancelled }),
+      );
 
     /** A cancel takes the notebook down whole, exactly as a failure does. */
     const stopped = async (): Promise<boolean> => {
@@ -709,26 +972,22 @@ export class ImportNotebook {
 
     // The style comes with the notebook whatever the selection: it is how the
     // notes it holds are drawn, and no part of what a selection chooses (#493).
-    if (document.notebook.style) {
-      const styled = await this.writer.setStyle({
-        notebookId,
-        style: document.notebook.style,
-        by,
-      });
+    if (notebook.style) {
+      const styled = await this.writer.setStyle({ notebookId, style: notebook.style, by });
       if (!styled.ok) return undo(styled);
     }
 
     // Its own tags come with the notebook as its style does (#601): they say
     // what the notebook is, and no part of what a selection chooses.
-    if (document.notebook.tags && document.notebook.tags.length > 0) {
-      const tagged = await this.writer.setTags({ notebookId, tags: document.notebook.tags, by });
+    if (notebook.tags && notebook.tags.length > 0) {
+      const tagged = await this.writer.setTags({ notebookId, tags: notebook.tags, by });
       if (!tagged.ok) return undo(tagged);
     }
 
-    if (document.notebook.guidance !== null && chosen.guidance) {
+    if (notebook.guidance !== null && chosen.guidance) {
       const guidance = await this.writer.setGuidance({
         notebookId,
-        content: document.notebook.guidance,
+        content: notebook.guidance,
         by,
       });
       if (!guidance.ok) return undo(guidance);
@@ -736,7 +995,7 @@ export class ImportNotebook {
 
     // Its agent profiles travel with its Guidance, chosen with it (#586).
     if (chosen.guidance) {
-      for (const profile of document.notebook.agentProfiles ?? []) {
+      for (const profile of notebook.agentProfiles ?? []) {
         const declared = await this.writer.setAgentProfile({ notebookId, ...profile, by });
         if (!declared.ok) return undo(declared);
       }
@@ -745,10 +1004,11 @@ export class ImportNotebook {
     // The identifiers of the document are internal references, and this is the
     // map that resolves them to the ones this subscription mints (RN-PRT-013).
     const minted = new Map<string, string>();
-    for (const folder of orderedFolders(document)) {
+    for (const document of orderedFolders(index.folders)) {
       // A folder nothing selected, with nothing selected under it, is not
       // written at all.
-      if (!chosen.folders.has(folder.folderId)) continue;
+      if (!chosen.folders.has(document.folderId)) continue;
+      const folder = values ? fillFolder(document, values) : document;
       const parentFolderId =
         folder.parentFolderId === null ? null : (minted.get(folder.parentFolderId) ?? null);
       const written = await this.writer.createFolder({
@@ -783,47 +1043,21 @@ export class ImportNotebook {
       }
     }
 
-    const notes = [...document.notes]
-      .filter((note) => chosen.notes.has(note.noteId))
-      .sort(byPosition);
-    let written = 0;
-    for (const note of notes) {
-      if (await stopped()) {
-        return err(
-          DomainError.validation('The import was cancelled', {
-            reason: IMPORT_REFUSALS.cancelled,
-          }),
-        );
-      }
-      const folderId = minted.get(note.folderId);
-      if (folderId === undefined) {
-        return undo(
-          err(
-            DomainError.validation('A note points at a folder the document does not carry', {
-              reason: IMPORT_REFUSALS.danglingFolder,
-            }),
-          ),
-        );
-      }
-      // The body is written as it was, so the name, the links and the facets
-      // of the imported notebook are read from it by the same rules (#96, #97).
-      const wrote = await this.writer.createNote({
-        notebookId,
-        folderId,
-        content: note.body,
-        by,
-      });
-      if (!wrote.ok) return undo(wrote);
-      minted.set(note.noteId, wrote.value.noteId);
-      written += 1;
-      await progress?.wrote(written, notes.length);
-    }
+    // The notes, each folder's in the order a person reads them (#728).
+    const notes = await this.writeNotes(
+      passes,
+      index,
+      values,
+      notebookId,
+      minted,
+      by,
+      progress,
+      stopped,
+    );
+    if (notes === 'cancelled') return cancelled();
+    if (!notes.ok) return undo(notes);
 
-    if (await stopped()) {
-      return err(
-        DomainError.validation('The import was cancelled', { reason: IMPORT_REFUSALS.cancelled }),
-      );
-    }
+    if (await stopped()) return cancelled();
 
     /**
      * The files, before the history and after the notes: a note that
@@ -836,82 +1070,35 @@ export class ImportNotebook {
      * #176).
      */
     const wantedFiles = selection?.files;
-    let staging = 0;
-    for (const file of (document.files ?? []).filter(
-      (file) => wantedFiles === undefined || wantedFiles.includes(file.name),
-    )) {
-      if (await stopped()) {
-        return err(
-          DomainError.validation('The import was cancelled', {
-            reason: IMPORT_REFUSALS.cancelled,
-          }),
-        );
-      }
-      const keep =
-        file.entry !== undefined && file.sha256 !== undefined
-          ? await this.keepEntry(archive, uploadKey, (staging += 1), {
-              notebookId,
-              name: file.name,
-              description: file.description,
-              mimeType: file.mimeType,
-              tags: file.tags,
-              path: file.path,
-              entry: file.entry,
-              sha256: file.sha256,
-              by,
-            })
-          : // A file of a document up to `1.5` carries its bytes base64, and
-            // is kept as it always was (RN-PRT-092).
-            await this.writer.keepFile({
-              notebookId,
-              name: file.name,
-              description: file.description,
-              mimeType: file.mimeType,
-              tags: file.tags,
-              path: file.path,
-              bytes: new Uint8Array(Buffer.from(file.bytes ?? '', 'base64')),
-              by,
-            });
-      if (!keep.ok) return undo(keep);
-    }
+    const files = index.files.filter(
+      (each) => wantedFiles === undefined || wantedFiles.includes(each.file.name),
+    );
+    const keptFiles = await this.keepFiles(passes, uploadKey, files, notebookId, by, stopped);
+    if (keptFiles === 'cancelled') return cancelled();
+    if (!keptFiles.ok) return undo(keptFiles);
 
     // The tables, after the files: a note that shows one is already written
     // by the time it arrives (#366, RN-PRT-057).
+    const offeredTables = index.tables.map((each) => ({
+      ...(values ? fillTable(each.header, values) : each.header),
+      index: each.index,
+      ...(each.rows !== null ? { rows: each.rows } : {}),
+    }));
     const tables = selection?.tables
-      ? tablesChosen(document.tables ?? [], selection.tables)
-      : (document.tables ?? []);
-    for (const table of tables) {
-      if (await stopped()) {
-        return err(
-          DomainError.validation('The import was cancelled', { reason: IMPORT_REFUSALS.cancelled }),
-        );
-      }
-      const created = await this.writer.createTable({
-        notebookId,
-        name: table.name,
-        description: table.description,
-        schema: table.schema,
-        key: table.key,
-        by,
-      });
-      if (!created.ok) return undo(created);
-      const rows = table.rows ?? [];
-      for (let index = 0; index < rows.length; index += 50) {
-        const wrote = await this.writer.insertRows({
-          notebookId,
-          table: table.name,
-          rows: rows.slice(index, index + 50),
-          by,
-        });
-        if (!wrote.ok) return undo(wrote);
-      }
-    }
+      ? tablesChosen(offeredTables, selection.tables)
+      : offeredTables;
+    const wroteTables = await this.writeTables(passes, tables, notebookId, by, stopped);
+    if (wroteTables === 'cancelled') return cancelled();
+    if (!wroteTables.ok) return undo(wroteTables);
 
     // The dashboards last: each one is checked against the tables it draws
     // from, and goes only when all of them came (#368, RN-PRT-072).
+    const dashboards = values
+      ? index.dashboards.map((dashboard) => fillDashboard(dashboard, values))
+      : index.dashboards;
     const offered = selection?.dashboards
-      ? dashboardsNamed(document.dashboards ?? [], selection.dashboards)
-      : (document.dashboards ?? []);
+      ? dashboardsNamed(dashboards, selection.dashboards)
+      : dashboards;
     for (const dashboard of dashboardsCarried(offered, tables)) {
       const created = await this.writer.createDashboard({
         notebookId,
@@ -923,17 +1110,29 @@ export class ImportNotebook {
       if (!created.ok) return undo(created);
     }
 
-    if (chosen.history && document.history && this.trail) {
-      const replayed = await this.replay(document.history, notebookId, minted);
+    // The notes the document says are archived, once everything else is there
+    // (RN-PRT-101): a dashboard over `system-notes` is checked against what the
+    // notes declare, and an archived note is no row of it.
+    for (const note of index.notes) {
+      const noteId = note.archived ? minted.get(note.noteId) : undefined;
+      if (noteId === undefined) continue;
+      if (await stopped()) return cancelled();
+      const archived = await this.writer.archiveNote({ notebookId, noteId, by });
+      if (!archived.ok) return undo(archived);
+    }
+
+    if (chosen.history && index.history && this.trail) {
+      const replayed = await this.replay(passes, index.history, notebookId, minted);
       if (!replayed.ok) return undo(replayed);
     }
 
-    // The model last, once the notebook it describes is whole (#397).
-    if (document.model && this.models) {
+    // The model last, once the notebook it describes is whole (#397). A
+    // notebook created from a model depends on no model (RN-PRT-088).
+    if (index.model && this.models && !values) {
       const restored = await this.models.restore({
         notebookId,
-        notebookName: name ?? document.notebook.name,
-        model: document.model,
+        notebookName: name ?? notebook.name,
+        model: index.model,
       });
       if (!restored.ok) return undo(restored);
     }
@@ -945,12 +1144,244 @@ export class ImportNotebook {
       notebookId,
       status: 'imported',
       folderCount: chosen.folders.size,
-      noteCount: notes.length,
-      guidance: document.notebook.guidance !== null && chosen.guidance,
+      noteCount: index.notes.length,
+      guidance: notebook.guidance !== null && chosen.guidance,
       templateCount: [...chosen.templates].filter((folderId) =>
-        document.folders.some((folder) => folder.folderId === folderId && folder.template !== null),
+        index.folders.some((folder) => folder.folderId === folderId && folder.template !== null),
       ).length,
     });
+  }
+
+  /**
+   * Writes the notes the selection asked for, each folder's in the order a
+   * person reads them, which is the order a folder keeps them in once each is
+   * written after the one before it (#728).
+   *
+   * A document written since #728 lists them in that order, and is read
+   * once, straight through. One written before lists them in the order they
+   * were created: a note that arrives before the one it follows in its folder
+   * is held, up to a budget of characters, the nearest to being written kept
+   * first, and the document is read again from the top for whatever did not
+   * fit. Every reading writes at least the first note left of each folder,
+   * so it ends; and what is held is never more than the budget.
+   */
+  private async writeNotes(
+    passes: DocumentPasses,
+    index: DocumentIndex,
+    values: FilledValues | null,
+    notebookId: string,
+    minted: Map<string, string>,
+    by: Authorship,
+    progress: ImportProgress | undefined,
+    stopped: () => Promise<boolean>,
+  ): Promise<Result<void, DomainError> | 'cancelled'> {
+    const total = index.notes.length;
+    if (total === 0) return ok(undefined);
+
+    // Where each note goes in its folder, by its position and then by where
+    // the document lists it, as the notes were always written (RN-PRT-013).
+    const byOrdinal = new Map<number, IndexedNote & { rank: number }>();
+    const queues = new Map<string, number>();
+    const sizes = new Map<string, number>();
+    for (const note of [...index.notes].sort(byPositionThenOrdinal)) {
+      const rank = sizes.get(note.folderId) ?? 0;
+      sizes.set(note.folderId, rank + 1);
+      byOrdinal.set(note.ordinal, { ...note, rank });
+      queues.set(note.folderId, 0);
+    }
+
+    let written = 0;
+    const done = new Set<number>();
+    const write = async (
+      note: IndexedNote & { rank: number },
+      body: string,
+    ): Promise<Result<void, DomainError> | 'cancelled'> => {
+      if (await stopped()) return 'cancelled';
+      const folderId = minted.get(note.folderId);
+      if (folderId === undefined) {
+        return err(
+          DomainError.validation('A note points at a folder the document does not carry', {
+            reason: IMPORT_REFUSALS.danglingFolder,
+          }),
+        );
+      }
+      // The body is written as it was, so the name, the links and the facets
+      // of the imported notebook are read from it by the same rules (#96, #97).
+      const wrote = await this.writer.createNote({
+        notebookId,
+        folderId,
+        content: values ? fillMarkdown(body, values) : body,
+        by,
+      });
+      if (!wrote.ok) return wrote;
+      minted.set(note.noteId, wrote.value.noteId);
+      done.add(note.ordinal);
+      queues.set(note.folderId, note.rank + 1);
+      written += 1;
+      await progress?.wrote(written, total);
+      return ok(undefined);
+    };
+
+    while (written < total) {
+      const before = written;
+      const held = new HeldNotes(this.reorderBudget);
+      let ordinal = 0;
+      for await (const piece of passes.read(NOTES)) {
+        if (piece.kind === 'end') break;
+        if (piece.kind !== 'note') continue;
+        const note = byOrdinal.get(ordinal++);
+        if (!note || done.has(note.ordinal)) continue;
+        if (queues.get(note.folderId) !== note.rank) {
+          held.offer(note, piece.value.body, note.rank - (queues.get(note.folderId) ?? 0));
+          continue;
+        }
+        let next: { note: IndexedNote & { rank: number }; body: string } | undefined = {
+          note,
+          body: piece.value.body,
+        };
+        // The note, and then each held note that follows it in its folder.
+        while (next) {
+          const result = await write(next.note, next.body);
+          if (result !== 'cancelled' && result.ok) {
+            next = held.take(next.note.folderId, next.note.rank + 1);
+          } else {
+            return result;
+          }
+        }
+      }
+      if (written === before) {
+        throw new Error('unreachable: every reading of the notes writes at least one');
+      }
+    }
+    return ok(undefined);
+  }
+
+  /** Keeps the files chosen, in the order the document lists them. */
+  private async keepFiles(
+    passes: DocumentPasses,
+    uploadKey: string,
+    files: readonly IndexedFile[],
+    notebookId: string,
+    by: Authorship,
+    stopped: () => Promise<boolean>,
+  ): Promise<Result<void, DomainError> | 'cancelled'> {
+    let staging = 0;
+    const keep = async (
+      file: Omit<DocumentFile, 'bytes'>,
+      bytes: string | undefined,
+    ): Promise<Result<void, DomainError> | 'cancelled'> => {
+      if (await stopped()) return 'cancelled';
+      return file.entry !== undefined && file.sha256 !== undefined
+        ? this.keepEntry(passes.archive, uploadKey, (staging += 1), {
+            notebookId,
+            name: file.name,
+            description: file.description,
+            mimeType: file.mimeType,
+            tags: file.tags,
+            path: file.path,
+            entry: file.entry,
+            sha256: file.sha256,
+            by,
+          })
+        : // A file of a document up to `1.5` carries its bytes base64, and
+          // is kept as it always was (RN-PRT-092).
+          this.writer.keepFile({
+            notebookId,
+            name: file.name,
+            description: file.description,
+            mimeType: file.mimeType,
+            tags: file.tags,
+            path: file.path,
+            bytes: new Uint8Array(Buffer.from(bytes ?? '', 'base64')),
+            by,
+          });
+    };
+
+    // A document up to `1.5` carries the bytes of its files inside it, which
+    // are read again from it, one file at a time, as each is kept.
+    if (!files.some((each) => each.embedded)) {
+      for (const each of files) {
+        const kept = await keep(each.file, undefined);
+        if (kept === 'cancelled' || !kept.ok) return kept;
+      }
+      return ok(undefined);
+    }
+    const wanted = new Set(files.map((each) => each.index));
+    for await (const piece of passes.read(FILES)) {
+      if (piece.kind === 'end') break;
+      if (piece.kind !== 'file' || !wanted.has(piece.index)) continue;
+      const { bytes, ...file } = piece.value;
+      const kept = await keep(file, bytes);
+      if (kept === 'cancelled' || !kept.ok) return kept;
+    }
+    return ok(undefined);
+  }
+
+  /**
+   * Creates the tables chosen, in the order the document lists them, and
+   * writes the rows each carries in calls of up to 50 as they are read (#366,
+   * #728): the rows of a table are never held together.
+   */
+  private async writeTables(
+    passes: DocumentPasses,
+    tables: ReadonlyArray<Omit<DocumentTable, 'rows'> & { index: number; rows?: number }>,
+    notebookId: string,
+    by: Authorship,
+    stopped: () => Promise<boolean>,
+  ): Promise<Result<void, DomainError> | 'cancelled'> {
+    const create = async (
+      table: Omit<DocumentTable, 'rows'>,
+    ): Promise<Result<void, DomainError> | 'cancelled'> => {
+      if (await stopped()) return 'cancelled';
+      return this.writer.createTable({
+        notebookId,
+        name: table.name,
+        description: table.description,
+        schema: table.schema,
+        key: table.key,
+        by,
+      });
+    };
+    if (!tables.some((table) => (table.rows ?? 0) > 0)) {
+      for (const table of tables) {
+        const created = await create(table);
+        if (created === 'cancelled' || !created.ok) return created;
+      }
+      return ok(undefined);
+    }
+
+    const byIndex = new Map(tables.map((table) => [table.index, table]));
+    let rows: DocumentRow[] = [];
+    let into: string | null = null;
+    const flush = async (): Promise<Result<void, DomainError>> => {
+      if (rows.length === 0 || into === null) return ok(undefined);
+      const batch = rows;
+      rows = [];
+      return this.writer.insertRows({ notebookId, table: into, rows: batch, by });
+    };
+    for await (const piece of passes.read(TABLES)) {
+      if (piece.kind === 'end') break;
+      if (piece.kind === 'tableStart') {
+        const table = byIndex.get(piece.index);
+        into = null;
+        if (!table) continue;
+        const created = await create(table);
+        if (created === 'cancelled' || !created.ok) return created;
+        into = table.rows !== undefined ? table.name : null;
+      } else if (piece.kind === 'row') {
+        if (into === null) continue;
+        rows.push(piece.value);
+        if (rows.length >= ROWS_PER_CALL) {
+          const wrote = await flush();
+          if (!wrote.ok) return wrote;
+        }
+      } else if (piece.kind === 'table') {
+        const wrote = await flush();
+        if (!wrote.ok) return wrote;
+        into = null;
+      }
+    }
+    return ok(undefined);
   }
 
   /**
@@ -1031,9 +1462,18 @@ export class ImportNotebook {
    *     body did not travel keeps saying who wrote and when, and points at
    *     nothing — the archive of a purged notebook may well carry entries whose
    *     bytes were already gone.
+   *
+   * Every notebook an entry names becomes the notebook this import created,
+   * and an entry that names any other is left out: the trail files an entry
+   * under the notebook it names, and an archive may name any notebook of this
+   * subscription. Nothing already in the trail is touched (INV-06).
+   *
+   * The revisions are stored as they are read, and the entries appended in
+   * batches as they are read after them (#728): neither is held whole.
    */
   private async replay(
-    history: DocumentHistory,
+    passes: DocumentPasses,
+    history: IndexedHistory,
     notebookId: string,
     minted: Map<string, string>,
   ): Promise<Result<void, DomainError>> {
@@ -1041,10 +1481,12 @@ export class ImportNotebook {
       string,
       { contentId: string; versionId: string; sha256: string; bytes: number }
     >();
-    for (const [key, body] of Object.entries(history.revisions)) {
-      const written = await this.writer.storeRevision({ content: body });
+    for await (const piece of passes.read(REVISIONS)) {
+      if (piece.kind === 'end' && piece.section === 'revision') break;
+      if (piece.kind !== 'revision') continue;
+      const written = await this.writer.storeRevision({ content: piece.value });
       if (!written.ok) return written;
-      stored.set(key, written.value);
+      stored.set(piece.key, written.value);
     }
 
     /**
@@ -1052,12 +1494,22 @@ export class ImportNotebook {
      * document carries no identifier of its own — nothing derived is stored
      * (RN-PRT-010) — so it is read from the entries that are about it.
      */
-    const oldNotebookId = history.entries.find((entry) => entry.subject === 'NOTEBOOK')?.subjectId;
+    const oldNotebookId = history.oldNotebookId ?? history.fromPayload ?? undefined;
     const address = new Map(minted);
     if (oldNotebookId) address.set(oldNotebookId, notebookId);
 
-    const reproduced = [];
-    for (const entry of history.entries) {
+    let reproduced: Parameters<TrailWriter['append']>[0][number][] = [];
+    const append = async (): Promise<void> => {
+      if (reproduced.length === 0) return;
+      const batch = reproduced;
+      reproduced = [];
+      await this.trail?.append(batch);
+    };
+    for await (const piece of passes.read(ENTRIES)) {
+      if (piece.kind === 'end' && piece.section === 'historyEntry') break;
+      if (piece.kind !== 'historyEntry') continue;
+      const entry = piece.value;
+      if (!namesOnly(entry, oldNotebookId)) continue;
       const subjectId = address.get(entry.subjectId);
       // Something the selection left out, or an entry about something this
       // document does not carry at all.
@@ -1081,11 +1533,246 @@ export class ImportNotebook {
         payload: readdress(entry.payload, address),
         importedBy: this.transferId,
       });
+      if (reproduced.length >= ENTRIES_PER_APPEND) await append();
     }
-
-    if (reproduced.length > 0) await this.trail?.append(reproduced);
+    await append();
     return ok(undefined);
   }
+}
+
+/** How many rows go in one call, as an agent writes them (#366). */
+const ROWS_PER_CALL = 50;
+
+/** How many entries of the history are appended to the trail at once (#728). */
+const ENTRIES_PER_APPEND = 100;
+
+/**
+ * How many characters of note bodies an import holds while they wait for the
+ * note before them in their folder (#728): a few tens of megabytes at most,
+ * whatever the size of the document.
+ */
+export const REORDER_BUDGET_CHARS = 16 * 1024 * 1024;
+
+const EVERY_PIECE: ReadonlySet<DocumentPieceKind> = new Set<DocumentPieceKind>([
+  'notebook',
+  'folder',
+  'note',
+  'historyEntry',
+  'revision',
+  'file',
+  'table',
+  'row',
+  'dashboard',
+  'model',
+]);
+const NOTES: ReadonlySet<DocumentPieceKind> = new Set<DocumentPieceKind>(['note']);
+const FILES: ReadonlySet<DocumentPieceKind> = new Set<DocumentPieceKind>(['file']);
+const TABLES: ReadonlySet<DocumentPieceKind> = new Set<DocumentPieceKind>(['table', 'row']);
+const REVISIONS: ReadonlySet<DocumentPieceKind> = new Set<DocumentPieceKind>(['revision']);
+const ENTRIES: ReadonlySet<DocumentPieceKind> = new Set<DocumentPieceKind>(['historyEntry']);
+
+/** The refusal of an archive whose directory or document cannot be read (RN-PRT-014). */
+function notAnArchive(): Result<never, DomainError> {
+  return err(
+    DomainError.validation('That file is not a .notebook archive', {
+      reason: IMPORT_REFUSALS.notAnArchive,
+    }),
+  );
+}
+
+/** A failure reading the bytes of the document out of the archive, rather than of what they say. */
+class UnreadableEntry extends Error {}
+
+/** The bytes of an entry, a failure to read them told apart from what they say. */
+async function* readable(chunks: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+  const iterator = chunks[Symbol.asyncIterator]();
+  try {
+    for (;;) {
+      let next: IteratorResult<Uint8Array>;
+      try {
+        next = await iterator.next();
+      } catch (error) {
+        throw new UnreadableEntry('The entry could not be read', { cause: error });
+      }
+      if (next.done) return;
+      yield next.value;
+    }
+  } finally {
+    await iterator.return?.();
+  }
+}
+
+/** The readings of the document an import makes after the first, each from its start. */
+class DocumentPasses {
+  constructor(
+    readonly archive: UploadedArchive,
+    private readonly entry: string,
+    private readonly reader: DocumentReader,
+  ) {}
+
+  read(wanted: ReadonlySet<DocumentPieceKind>): AsyncIterable<DocumentPiece> {
+    return this.reader.read(this.archive.stream(this.entry), wanted);
+  }
+}
+
+/** What the first reading of the document keeps (#728). */
+interface DocumentIndex {
+  readonly entry: string;
+  version: string | null;
+  notebook: NotebookDocument['notebook'] | null;
+  readonly folders: DocumentFolder[];
+  /** The notes the selection asked for, without their bodies. */
+  readonly notes: IndexedNote[];
+  readonly files: IndexedFile[];
+  readonly tables: Array<{
+    readonly index: number;
+    readonly header: Omit<DocumentTable, 'rows'>;
+    readonly rows: number | null;
+  }>;
+  readonly dashboards: DocumentDashboard[];
+  history: IndexedHistory | null;
+  model: DocumentModel | null;
+}
+
+interface IndexedNote {
+  /** Where the document lists it, counting every note it carries. */
+  readonly ordinal: number;
+  readonly noteId: string;
+  readonly folderId: string;
+  readonly position: string;
+  /** Set only on a note the document says is archived (#740). */
+  readonly archived?: true;
+  /** How long its body is, which is what holding it costs. */
+  readonly chars: number;
+}
+
+interface IndexedFile {
+  readonly index: number;
+  readonly file: Omit<DocumentFile, 'bytes'>;
+  /** Whether its bytes are inside the document, as up to `1.5`. */
+  readonly embedded: boolean;
+}
+
+interface IndexedHistory {
+  entries: number;
+  /** The subject of the first entry about a notebook. */
+  oldNotebookId: string | null;
+  /** The first notebook an entry's payload names, when none is about one. */
+  fromPayload: string | null;
+}
+
+function byPositionThenOrdinal(a: IndexedNote, b: IndexedNote): number {
+  return a.position < b.position ? -1 : a.position > b.position ? 1 : a.ordinal - b.ordinal;
+}
+
+/**
+ * The notes an import holds while each waits for the one before it in its
+ * folder (#728), within a budget of characters. When one more does not fit,
+ * the farthest from being written go first, so what stays is what the next
+ * notes written need.
+ */
+class HeldNotes {
+  private readonly held = new Map<
+    string,
+    { note: IndexedNote & { rank: number }; body: string; chars: number }
+  >();
+  /** A max-heap of what is held, by distance; an entry taken meanwhile is skipped. */
+  private readonly heap: Array<{ key: string; distance: number }> = [];
+  private chars = 0;
+
+  constructor(private readonly budget: number) {}
+
+  offer(note: IndexedNote & { rank: number }, body: string, distance: number): void {
+    const key = `${note.folderId}#${note.rank}`;
+    while (this.chars + body.length > this.budget && this.heap.length > 0) {
+      const top = this.heap[0] as { key: string; distance: number };
+      if (!this.held.has(top.key)) {
+        this.pop();
+        continue;
+      }
+      if (top.distance <= distance) break;
+      this.pop();
+      this.release(top.key);
+    }
+    if (this.chars + body.length > this.budget) return;
+    this.held.set(key, { note, body, chars: body.length });
+    this.chars += body.length;
+    this.push({ key, distance });
+  }
+
+  /** The note held at `rank` in its folder, no longer held, if it is. */
+  take(
+    folderId: string,
+    rank: number,
+  ): { note: IndexedNote & { rank: number }; body: string } | undefined {
+    const key = `${folderId}#${rank}`;
+    const found = this.held.get(key);
+    if (!found) return undefined;
+    this.release(key);
+    return { note: found.note, body: found.body };
+  }
+
+  private release(key: string): void {
+    const found = this.held.get(key);
+    if (!found) return;
+    this.held.delete(key);
+    this.chars -= found.chars;
+  }
+
+  private push(item: { key: string; distance: number }): void {
+    const heap = this.heap;
+    heap.push(item);
+    let at = heap.length - 1;
+    while (at > 0) {
+      const parent = (at - 1) >> 1;
+      if ((heap[parent] as { distance: number }).distance >= item.distance) break;
+      heap[at] = heap[parent] as { key: string; distance: number };
+      at = parent;
+    }
+    heap[at] = item;
+  }
+
+  private pop(): void {
+    const heap = this.heap;
+    const last = heap.pop();
+    if (!last || heap.length === 0) return;
+    let at = 0;
+    for (;;) {
+      const left = 2 * at + 1;
+      if (left >= heap.length) break;
+      const right = left + 1;
+      const child =
+        right < heap.length &&
+        (heap[right] as { distance: number }).distance >
+          (heap[left] as { distance: number }).distance
+          ? right
+          : left;
+      if ((heap[child] as { distance: number }).distance <= last.distance) break;
+      heap[at] = heap[child] as { key: string; distance: number };
+      at = child;
+    }
+    heap[at] = last;
+  }
+}
+
+/**
+ * Whether every notebook an entry names is the archive's own: its subject, when
+ * it is about a notebook, and every field of its payload that holds one
+ * (`notebookId`, and `fromNotebookId` and `toNotebookId` of a move), which is
+ * where the trail reads the notebook it files an entry under.
+ */
+function namesOnly(
+  entry: { subject: string; subjectId: string; payload: Record<string, unknown> },
+  own: string | undefined,
+): boolean {
+  if (entry.subject === 'NOTEBOOK' && entry.subjectId !== own) return false;
+  return Object.entries(entry.payload).every(
+    ([key, value]) =>
+      !(key === 'notebookId' || key.endsWith('NotebookId')) ||
+      value === null ||
+      value === undefined ||
+      value === own,
+  );
 }
 
 /**
@@ -1105,37 +1792,33 @@ function readdress(
   return mapped;
 }
 
+interface Plan {
+  guidance: boolean;
+  history: boolean;
+  folders: Set<string>;
+  templates: Set<string>;
+}
+
 /**
  * What the selection resolves to, over the document (RN-PRT-017).
  *
  * A folder that holds something selected is written even when it was not
  * selected itself, **as a path**: its name and its description, and no Template
  * of its own. So the set of folders is the closure of the selection upwards,
- * and the set of Templates is not.
+ * and the set of Templates is not. The notes are those the first reading kept,
+ * which are the ones the selection asked for.
  */
-function plan(
-  document: NotebookDocument,
-  selection: ImportSelection | null,
-): {
-  guidance: boolean;
-  history: boolean;
-  folders: Set<string>;
-  templates: Set<string>;
-  notes: Set<string>;
-} {
+function plan(index: DocumentIndex, selection: ImportSelection | null): Plan {
   if (!selection) {
     return {
       guidance: true,
       history: true,
-      folders: new Set(document.folders.map((folder) => folder.folderId)),
-      templates: new Set(document.folders.map((folder) => folder.folderId)),
-      notes: new Set(document.notes.map((note) => note.noteId)),
+      folders: new Set(index.folders.map((folder) => folder.folderId)),
+      templates: new Set(index.folders.map((folder) => folder.folderId)),
     };
   }
 
-  const parentOf = new Map(
-    document.folders.map((folder) => [folder.folderId, folder.parentFolderId]),
-  );
+  const parentOf = new Map(index.folders.map((folder) => [folder.folderId, folder.parentFolderId]));
   const folders = new Set<string>();
   const withAncestors = (folderId: string | null): void => {
     let at = folderId;
@@ -1153,10 +1836,7 @@ function plan(
    * to be written (#156).
    */
   for (const folderId of selection.templates) withAncestors(folderId);
-  const notes = new Set(selection.notes);
-  for (const note of document.notes) {
-    if (notes.has(note.noteId)) withAncestors(note.folderId);
-  }
+  for (const note of index.notes) withAncestors(note.folderId);
   // A Template is only ever written on a folder that is being written.
   const templates = new Set(selection.templates.filter((folderId) => folders.has(folderId)));
 
@@ -1165,18 +1845,17 @@ function plan(
     history: selection.history ?? false,
     folders,
     templates,
-    notes,
   };
 }
 
 /** Parents before children, and siblings in the order the document states. */
-function orderedFolders(document: NotebookDocument): NotebookDocument['folders'] {
-  const byParent = new Map<string | null, NotebookDocument['folders'][number][]>();
-  for (const folder of document.folders) {
+function orderedFolders(folders: readonly DocumentFolder[]): DocumentFolder[] {
+  const byParent = new Map<string | null, DocumentFolder[]>();
+  for (const folder of folders) {
     byParent.set(folder.parentFolderId, [...(byParent.get(folder.parentFolderId) ?? []), folder]);
   }
 
-  const ordered: NotebookDocument['folders'][number][] = [];
+  const ordered: DocumentFolder[] = [];
   const walk = (parentFolderId: string | null): void => {
     for (const folder of [...(byParent.get(parentFolderId) ?? [])].sort(byPosition)) {
       ordered.push(folder);
@@ -1189,10 +1868,4 @@ function orderedFolders(document: NotebookDocument): NotebookDocument['folders']
 
 function byPosition(a: { position: string }, b: { position: string }): number {
   return a.position < b.position ? -1 : a.position > b.position ? 1 : 0;
-}
-
-/** The document without the model it may carry. */
-function withoutModel(document: NotebookDocument): NotebookDocument {
-  const { model: _model, ...rest } = document;
-  return rest;
 }

@@ -4,9 +4,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { completeSignIn, readableFailure } from '../../shared/auth/oauth';
+import {
+  callbackFailure,
+  completeSignIn,
+  SignInFailed,
+  type SignInFailure,
+} from '../../shared/auth/oauth';
 import { clearHandover, clearSignedOut } from './LoginPage';
 import { authConfig, useLiveSession } from '../../shared/auth/session';
+import { reportSignInFailure } from '../../shared/auth/sign-in-report';
+import { loadedRuntimeConfig } from '../../shared/config/runtime-config';
 import { BrandHeading } from '../../shared/components/BrandMark';
 import { Button } from '../../shared/components/Button';
 
@@ -15,7 +22,7 @@ export function AuthCallbackPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const load = useLiveSession((state) => state.load);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<SignInFailure | null>(null);
   const exchanged = useRef(false);
 
   useEffect(() => {
@@ -25,9 +32,16 @@ export function AuthCallbackPage() {
     exchanged.current = true;
 
     const code = params.get('code');
-    const error = params.get('error_description') ?? params.get('error');
-    if (error) {
-      setFailure(readableFailure(error));
+    const error = params.get('error');
+    const description = params.get('error_description');
+    // A failure at the provider leaves no trace anywhere else, so the core is
+    // told, without waiting and without changing what the person sees (#735).
+    const tell = (failure: SignInFailure): void =>
+      reportSignInFailure(loadedRuntimeConfig()?.apiOrigin, failure.kind, error, description);
+    const refused = callbackFailure(error, description);
+    if (refused) {
+      tell(refused);
+      setFailure(refused);
       return;
     }
     if (!code) {
@@ -45,15 +59,39 @@ export function AuthCallbackPage() {
         void navigate('/', { replace: true });
       })
       .catch((reason: unknown) => {
-        setFailure(reason instanceof Error ? reason.message : String(reason));
+        const failed: SignInFailure =
+          reason instanceof SignInFailed
+            ? reason.failure
+            : {
+                kind: 'provider',
+                message: reason instanceof Error ? reason.message : String(reason),
+              };
+        tell(failed);
+        setFailure(failed);
       });
   }, [load, navigate, params]);
+
+  // The failures the product knows read in the person's language (#730).
+  const textOf = (shown: SignInFailure): string => {
+    switch (shown.kind) {
+      case 'declined':
+        return t('auth.declined');
+      case 'notStarted':
+        return t('auth.notStarted');
+      case 'codeRefused':
+        return t('auth.codeRefused');
+      case 'unavailable':
+        return t('auth.unavailable');
+      case 'provider':
+        return shown.message;
+    }
+  };
 
   return (
     <div className="login-screen">
       <div className="login-card">
         <BrandHeading />
-        <p className="login-note">{failure ?? t('auth.completing')}</p>
+        <p className="login-note">{failure ? textOf(failure) : t('auth.completing')}</p>
         {failure ? (
           <Button variant="primary" onClick={() => void navigate('/login')}>
             {t('auth.tryAgain')}

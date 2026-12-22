@@ -970,6 +970,54 @@ test.describe('the tools', () => {
     expect(refused.text).toContain('CONFLICT');
   });
 
+  test('[tool:archive_note] [tool:unarchive_note] sets two notes aside, is given nothing of them, and brings one back (#740)', async ({
+    agent,
+    notebook,
+  }) => {
+    const where = { notebook: notebook.notebookId };
+    const plans: string[] = [];
+    for (const name of ['Plan B', 'Plan C']) {
+      const created = parsed<{ noteId: string }>(
+        await callTool(agent, 'create_note', {
+          ...where,
+          folder: notebook.folderId,
+          content: `---\nname: ${name}\n---\n\nSetasidehypothesis.\n`,
+        }),
+      );
+      plans.push(created.noteId);
+    }
+    const [first = '', second = ''] = plans;
+    const archived = parsed<{ archived: Array<{ noteId: string }>; refused?: unknown }>(
+      await callTool(agent, 'archive_note', { ...where, notes: plans }),
+    );
+    expect(archived.archived.map((note) => note.noteId)).toEqual(plans);
+    expect(archived.refused).toBeUndefined();
+
+    // Named and marked, and nothing of what it says (RN-KNW-121).
+    const listed = parsed<{ notes: Array<{ noteId: string; archived?: boolean }> }>(
+      await callTool(agent, 'list_notes', { ...where, folder: notebook.folderId }),
+    );
+    expect(
+      listed.notes
+        .filter((note) => note.archived)
+        .map((note) => note.noteId)
+        .sort(),
+    ).toEqual([...plans].sort());
+    const refused = await callTool(agent, 'read_note', { ...where, note: first });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('archived');
+    expect(refused.text).not.toContain('Setasidehypothesis');
+    const found = await callTool(agent, 'search_notes', { ...where, query: 'Setasidehypothesis' });
+    for (const plan of plans) expect(found.text).not.toContain(plan);
+
+    await callTool(agent, 'unarchive_note', { ...where, notes: [first] });
+    expect((await callTool(agent, 'read_note', { ...where, note: first })).text).toContain(
+      'Setasidehypothesis',
+    );
+    expect((await callTool(agent, 'read_note', { ...where, note: second })).isError).toBe(true);
+    for (const plan of plans) await callTool(agent, 'delete_note', { ...where, note: plan });
+  });
+
   test('[tool:create_note] [tool:list_notes] [tool:read_note] [tool:update_note] [tool:delete_note] writes a note, edits it on the revision it read, and deletes it', async ({
     agent,
     notebook,
@@ -1685,6 +1733,39 @@ test.describe('every write runs in a Work session (#577)', () => {
     expect(finished.text).toContain(`# Work session \`${session}\`: partial`);
     expect(finished.text).toContain('[ ] Write the notes');
   });
+
+  test('records every read made at once, and the write that waits on them goes through (#712)', async ({
+    agent,
+    notebook,
+  }) => {
+    const session = await begin(agent, 'write-notes', [notebook.notebookId]);
+    const reads: Array<[string, Record<string, string>]> = [
+      ['get_skill', { name: 'write-notes' }],
+      ['get_notebook_context', { notebook: notebook.notebookId }],
+      ['get_template', { notebook: notebook.notebookId, folder: notebook.folderId }],
+      ['get_skill', { name: 'keep-files' }],
+      ['get_skill', { name: 'keep-tables' }],
+      ['get_skill', { name: 'build-dashboards' }],
+      ['get_skill', { name: 'design-notebook' }],
+      ['get_skill', { name: 'derive-model' }],
+    ];
+    const answers = await Promise.all(
+      reads.map(([tool, args]) => callRaw(agent, tool, { ...args, session })),
+    );
+    for (const answer of answers) {
+      expect(answer.isError, answer.text).toBe(false);
+      expect(answer.text).not.toContain('did not record this read');
+    }
+    const written = await callRaw(agent, 'create_note', {
+      notebook: notebook.notebookId,
+      folder: notebook.folderId,
+      content: note('Read at once'),
+      session,
+    });
+    expect(written.isError, written.text).toBe(false);
+    const finished = await callRaw(agent, 'finish_work', { session, summary: 'Read, then wrote.' });
+    expect(finished.text).toContain(`# Work session \`${session}\`: done`);
+  });
 });
 
 test.describe('the agent profiles of a notebook (#586)', () => {
@@ -1757,7 +1838,7 @@ test.describe('the agent profiles of a notebook (#586)', () => {
     });
     const session = sessionOf(begun) ?? '';
     expect(session, begun.text).not.toBe('');
-    expect(begun.text).toContain('Works as the agent profile **Smith**.');
+    expect(begun.text).toContain('Works as the agent profile **Smith**: pass `profile: "Smith"`');
     expect(begun.text).toContain('## You work as Smith');
     expect(begun.text).toContain('Reads the findings and writes opinions');
 
@@ -1818,5 +1899,63 @@ test.describe('the agent profiles of a notebook (#586)', () => {
     expect(chosen.text).toContain('## You work as Alfred');
     const session = sessionOf(chosen);
     if (session) await callRaw(agent, 'finish_work', { session, summary: 'Chose Alfred.' });
+  });
+
+  test('two intents of one session as Smith and as Alfred: each write is recorded as the profile that made it (#710)', async ({
+    agent,
+    notebook,
+  }) => {
+    await declare(agent, notebook.notebookId, 'Smith');
+    await declare(agent, notebook.notebookId, 'Alfred');
+    await finishWork(agent);
+    const intent = (profile: string) => ({
+      kind: 'write-notes' as const,
+      description: `Write as ${profile}`,
+      notebooks: [notebook.notebookId],
+      profile,
+    });
+    const begun = await beginWork(agent, intent('Smith'));
+    const session = sessionOf(begun) ?? '';
+    expect(session, begun.text).not.toBe('');
+    const added = await callRaw(agent, 'add_intent', { ...intent('Alfred'), session });
+    expect(added.isError, added.text).toBe(false);
+    for (const [tool, args] of [
+      ['get_notebook_context', { notebook: notebook.notebookId }],
+      ['get_skill', { name: 'write-notes' }],
+    ] as const) {
+      expect((await callRaw(agent, tool, { ...args, session })).isError).toBe(false);
+    }
+    const write = (name: string, profile?: string) =>
+      callRaw(agent, 'create_note', {
+        notebook: notebook.notebookId,
+        folder: notebook.folderId,
+        content: `---\nname: ${name} ${Date.now()}\n---\n\nWritten as a profile.\n`,
+        session,
+        ...(profile ? { profile } : {}),
+      });
+
+    const unnamed = await write('Nobody');
+    expect(unnamed.isError).toBe(true);
+    expect(unnamed.text).toContain('`profile: "Smith"` or `profile: "Alfred"`');
+
+    const byAlfred = parsed<{ noteId: string }>(await write('By Alfred', 'Alfred'));
+    parsed<{ noteId: string }>(await write('By Smith', 'smith'));
+    const finished = await callRaw(agent, 'finish_work', { session, summary: 'Both wrote.' });
+    expect(finished.text).toContain(`# Work session \`${session}\`: done`);
+    expect(finished.text).toContain('`write-notes` as Smith: `create_note`');
+    expect(finished.text).toContain('`write-notes` as Alfred: `create_note`');
+
+    const created = await eventually(
+      'the trail records the note as made by Alfred',
+      async () =>
+        parsed<Array<{ type: string; agentProfile?: string | null }>>(
+          await callTool(agent, 'note_history', {
+            notebook: notebook.notebookId,
+            note: byAlfred.noteId,
+          }),
+        ).find((entry) => entry.type === 'NoteCreated'),
+      (entry) => entry !== undefined,
+    );
+    expect(created?.agentProfile).toBe('Alfred');
   });
 });

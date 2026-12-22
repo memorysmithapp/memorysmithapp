@@ -8,6 +8,12 @@ import {
   RecordEvents,
 } from '../src/application/index.js';
 import { AuditEventConsumer } from '../src/adapters/inbound/event-consumer.js';
+import {
+  type AuditRequest,
+  type AuditUseCases,
+  createAuditRoutes,
+} from '../src/adapters/inbound/routes.js';
+import { Hono } from 'hono';
 import type { RevisionReader } from '../src/domain/index.js';
 import type { ContentRef } from '@memorysmithapp/kernel';
 
@@ -409,6 +415,60 @@ describe('History and activity', () => {
     const timeline = await trail.timelineOf('NOTE', NOTE);
     expect(timeline[0]?.changedContent).toBe(false);
     expect(Instant.fromISO('2026-03-02T10:00:00.000Z').ok).toBe(true);
+  });
+});
+
+describe('the activity of a notebook, as its route answers it', () => {
+  async function activityAs(audit: Pick<AuditRequest, 'canRead' | 'guest'>) {
+    const trail = new InMemoryAuditTrail();
+    await new AuditEventConsumer(new RecordEvents(trail, trail)).consume([
+      {
+        ...envelope({
+          eventId: '01JBQ2X000000000000000000S',
+          type: 'NotebookShared',
+          at: '2026-03-01T10:00:00.000Z',
+        }),
+        subject: 'NOTEBOOK',
+        subjectId: NOTEBOOK,
+        payload: {
+          notebookId: NOTEBOOK,
+          granteeUserId: 'user-guest',
+          granteeEmail: 'guest@example.com',
+          profile: 'reader',
+          pendingProfile: null,
+        },
+      },
+    ]);
+    const useCases = {
+      notebookActivity: () => new GetNotebookActivity(trail),
+    } as unknown as AuditUseCases;
+    const app = new Hono<{ Variables: { audit: AuditRequest } }>();
+    app.use('*', async (c, next) => {
+      c.set('audit', {
+        subscription: {} as AuditRequest['subscription'],
+        holdsNote: async () => false,
+        ...audit,
+      });
+      await next();
+    });
+    app.route('/', createAuditRoutes(useCases));
+    return app.request(`/notebooks/${NOTEBOOK}/activity`);
+  }
+
+  it('says no address a payload carries, and keeps what the connector reads', async () => {
+    const answered = await activityAs({ canRead: async () => true, guest: true });
+    expect(answered.status).toBe(200);
+    const body = (await answered.json()) as { entries: Array<{ payload: object }> };
+    expect(body.entries.map((entry) => entry.payload)).toEqual([{ profile: 'reader' }]);
+    expect(JSON.stringify(body)).not.toContain('guest@example.com');
+  });
+
+  it('answers a guest who no longer reads the notebook as missing, and its own people still', async () => {
+    const guest = await activityAs({ canRead: async () => false, guest: true });
+    expect(guest.status).toBe(404);
+    // A deleted notebook reads to nobody, and its trail still reads to the subscription.
+    const own = await activityAs({ canRead: async () => false, guest: false });
+    expect(own.status).toBe(200);
   });
 });
 

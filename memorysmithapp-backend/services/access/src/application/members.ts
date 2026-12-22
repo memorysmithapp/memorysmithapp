@@ -53,16 +53,19 @@ export async function requireOwner(
   return ok(subscription);
 }
 
+/**
+ * The members of the subscription, with their addresses, to its owner alone
+ * (RN-ACC-006): a member reaches the notebooks, never who else holds them.
+ */
 export class ListMembers {
   constructor(private readonly subscriptions: SubscriptionRepository) {}
 
   async execute(input: {
     context: SubscriptionContext;
   }): Promise<Result<Subscription['members'], DomainError>> {
-    const subscription = await this.subscriptions.find();
-    if (!subscription) return err(DomainError.notFound('Subscription not found'));
-    void input;
-    return ok(subscription.members);
+    const owned = await requireOwner(this.subscriptions, input.context.userId);
+    if (!owned.ok) return owned;
+    return ok(owned.value.members);
   }
 }
 

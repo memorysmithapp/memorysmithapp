@@ -57,6 +57,7 @@ interface GraphFile {
     name: string;
     folderId: string;
     facets: Record<string, string[]>;
+    archived: boolean;
   }[];
   edges: [number, number][];
   /**
@@ -135,6 +136,8 @@ interface GraphNode extends SimulationNodeDatum {
   kind: 'note' | 'value' | ResourceKind;
   /** What this note says about itself; empty on any other node. */
   facets: Record<string, string[]>;
+  /** An archived note, drawn muted (#740); absent on any other node. */
+  archived?: boolean;
   /** Which colour slot a value or a resource node wears (#502); absent on a note. */
   slot?: number;
   degree: number;
@@ -460,6 +463,7 @@ export function GraphPage() {
             name: note.name,
             folderId: note.folderId,
             facets: note.facets ?? {},
+            archived: note.archived === true,
           })),
           edges: graph.edges,
           files: kept.map((file) => ({
@@ -758,6 +762,7 @@ export function GraphPage() {
       folder: folderNameOf(n.id),
       kind: 'note' as const,
       facets: n.facets,
+      archived: n.archived,
       degree: 0,
       radius: 3,
     }));
@@ -1025,7 +1030,9 @@ export function GraphPage() {
         // Whatever the pointer is on is never dimmed: it is about to be named,
         // and a name over a faded dot reads as a mistake.
         const dimmed = focus && node !== focus && node !== hovered && !neighborSet?.has(node);
-        ctx.globalAlpha = dimmed ? 0.15 : 1;
+        // An archived note stays on the drawing, muted, until it is the one named.
+        const muted = node.archived && node !== focus && node !== hovered;
+        ctx.globalAlpha = dimmed ? 0.15 : muted ? 0.35 : 1;
         ctx.fillStyle = nodeFill(node);
         ctx.beginPath();
         ctx.arc(node.x ?? 0, node.y ?? 0, node.radius, 0, Math.PI * 2);
@@ -1081,10 +1088,11 @@ export function GraphPage() {
         // The focused node names the folder it lives in, which is what makes
         // two nodes carrying one name distinguishable without clicking
         // either of them (RN-DSC-047).
-        const label =
-          node === focus && node.kind === 'note' && node.folder
-            ? `${node.name} · ${node.folder}`
-            : node.name;
+        const label = [
+          node.name,
+          ...(node === focus && node.kind === 'note' && node.folder ? [node.folder] : []),
+          ...(node.archived ? [t('note.archived')] : []),
+        ].join(' · ');
         const lx = (node.x ?? 0) + node.radius + 3 / k;
         const ly = node.y ?? 0;
         const box = {

@@ -275,6 +275,7 @@ function withSlotReadModel(
     noteCounts: new Map(
       notebook.folders.all().map((folder) => [folder.id.value, notebook.noteCountOf(folder.id)]),
     ),
+    archivedCounts: archivedCountsOf(db, sub, notebook.id),
     notebookNoteCount: notebook.noteCount,
     templatedFolderIds,
     hasGuidance: db.slots.has(guidanceKey(sub, notebook.id)),
@@ -285,6 +286,21 @@ function withSlotReadModel(
     style: notebook.style,
     tags: notebook.tags,
   });
+}
+
+/** How many notes of each folder are archived, which the relay counts in DynamoDB. */
+function archivedCountsOf(
+  db: InMemoryDatabase,
+  sub: SubscriptionContext,
+  notebook: NotebookId,
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const [key, { note }] of db.notes) {
+    if (!key.startsWith(`${notebookKey(sub, notebook)}#NOTE#`)) continue;
+    if (note.isDeleted || !note.isArchived) continue;
+    counts.set(note.folderId.value, (counts.get(note.folderId.value) ?? 0) + 1);
+  }
+  return counts;
 }
 
 export class InMemoryNotebookRepository implements NotebookRepository {
@@ -672,9 +688,11 @@ export class InMemoryFileStore implements FileStore {
     versionId: string;
     mimeType: string;
     sha256: string;
-  }): Promise<ContentRef | 'mismatch' | null> {
+    bytes: number;
+  }): Promise<ContentRef | 'mismatch' | 'size-mismatch' | null> {
     const whole = this.uploads.get(`${input.key}@${input.versionId}`);
     if (!whole) return null;
+    if (whole.byteLength !== input.bytes) return 'size-mismatch';
     if (createHash('sha256').update(whole).digest('hex') !== input.sha256) return 'mismatch';
     return this.put(whole, input.mimeType);
   }
@@ -964,6 +982,39 @@ export class InMemoryWorkSessionRepository implements WorkSessionRepository {
       version: snapshot.version + 1,
     });
     return ok(undefined);
+  }
+
+  /** As DynamoDB does it: on the item as it stands, bumping its version, never refused by one. */
+  async addRead(session: WorkSession, read: string, at: Instant): Promise<void> {
+    const key = this.key(session.sessionId);
+    const stored = this.sessions.get(key);
+    if (!stored || stored.finishedAt || stored.reads.includes(read)) return;
+    this.sessions.set(key, {
+      ...stored,
+      reads: [...stored.reads, read],
+      lastCallAt: at,
+      version: stored.version + 1,
+    });
+  }
+
+  async addRan(session: WorkSession, intents: readonly number[], tool: string): Promise<void> {
+    const key = this.key(session.sessionId);
+    const stored = this.sessions.get(key);
+    if (!stored) return;
+    const credited = stored.intents.map((intent, at) =>
+      intents.includes(at) && !intent.ran.includes(tool)
+        ? { ...intent, ran: [...intent.ran, tool] }
+        : intent,
+    );
+    if (credited.every((intent, at) => intent === stored.intents[at])) return;
+    this.sessions.set(key, { ...stored, intents: credited, version: stored.version + 1 });
+  }
+
+  async touch(session: WorkSession, at: Instant): Promise<void> {
+    const key = this.key(session.sessionId);
+    const stored = this.sessions.get(key);
+    if (!stored || stored.finishedAt || stored.lastCallAt.epochMillis >= at.epochMillis) return;
+    this.sessions.set(key, { ...stored, lastCallAt: at });
   }
 
   async unclosedOf(userId: string): Promise<WorkSession[]> {

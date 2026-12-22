@@ -33,6 +33,7 @@ import { CfnOutput, Duration, Stack, type StackProps } from 'aws-cdk-lib';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import type { Construct } from 'constructs';
 import {
+  edgeSecretName,
   GITHUB_ISSUER,
   physicalName,
   stackId,
@@ -150,8 +151,25 @@ export class InstallationDeliveryStack extends Stack {
         ],
       }),
     );
+    // The edge secret of the WAF, which `deliver` writes once (#709).
+    this.role.addToPolicy(edgeSecretStatement(arn, environment));
     new CfnOutput(this, 'RoleArn', { value: this.role.roleArn });
   }
+}
+
+/**
+ * What a delivery may do with the parameter that holds the edge secret of the
+ * WAF (#709, ADR-040): read whether it exists, and write it the first time,
+ * tagged; that one name and no other.
+ */
+function edgeSecretStatement(
+  arn: (service: string, resource: string) => string,
+  environment: EnvironmentConfig,
+): iam.PolicyStatement {
+  return new iam.PolicyStatement({
+    actions: ['ssm:GetParameter', 'ssm:PutParameter', 'ssm:AddTagsToResource'],
+    resources: [arn('ssm', `parameter/${edgeSecretName(environment)}`)],
+  });
 }
 
 export class GithubDeliveryStack extends Stack {
@@ -208,6 +226,27 @@ export class GithubDeliveryStack extends Stack {
           resources: [arn('ses', `identity/${environment.hostedZoneName ?? ''}`)],
         }),
       );
+      // The client secrets of Google and Microsoft (#705), which `deliver`
+      // carries from the GitHub environment into Secrets Manager, and no other
+      // secret: only names of this environment, which Secrets Manager suffixes.
+      role.addToPolicy(
+        new iam.PolicyStatement({
+          actions: [
+            'secretsmanager:GetSecretValue',
+            'secretsmanager:CreateSecret',
+            'secretsmanager:PutSecretValue',
+            'secretsmanager:TagResource',
+          ],
+          resources: [
+            arn(
+              'secretsmanager',
+              `secret:${physicalName(environment, 'memorysmith-*-client-secret')}-*`,
+            ),
+          ],
+        }),
+      );
+      // The edge secret of the WAF, which `deliver` writes once (#709).
+      role.addToPolicy(edgeSecretStatement(arn, environment));
       return role;
     };
 
@@ -263,6 +302,14 @@ export class GithubDeliveryStack extends Stack {
     if (production && props.production) {
       followReprojection(production, props.production);
       forgetVersions(production, props.production);
+      // After its delivery, whether a client of the pool admits the password,
+      // which fails the release (#705): it reads the clients, and nothing else.
+      production.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ['cognito-idp:DescribeUserPoolClient'],
+          resources: [arn('cognito-idp', 'userpool/*')],
+        }),
+      );
     }
     if (!staging || !props.staging) return;
     // Staging runs the same function, so it validates what production runs.

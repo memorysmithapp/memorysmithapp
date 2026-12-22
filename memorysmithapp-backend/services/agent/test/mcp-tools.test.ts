@@ -365,6 +365,9 @@ describe('The tool catalog is the public contract', () => {
       'reorder_note',
       // A note changes folder keeping its history (#265).
       'move_note',
+      // Setting notes aside, and bringing them back (#740).
+      'archive_note',
+      'unarchive_note',
       'delete_note',
       'search_notes',
       'related_notes',
@@ -453,6 +456,8 @@ describe('The tool catalog is the public contract', () => {
       'update_note',
       'reorder_note',
       'move_note',
+      'archive_note',
+      'unarchive_note',
       'delete_note',
       'declare_model',
       'create_notebook_from_model',
@@ -585,6 +590,25 @@ describe('whoami answers who is acting and how to write here', () => {
     expect(answer).not.toMatch(/Connector\*\*: user-1/);
   });
 
+  it('names the enterprise subscription, and says the member writes in their own storage (#707)', async () => {
+    const member = gateways({
+      access: {
+        connector: async () => ({ clientId: 'https://claude.ai/mcp', clientName: 'Claude' }),
+        inEnterprise: async () => true,
+      },
+    });
+    const answer = (await member.call('whoami', {}, caller)).content[0]?.text ?? '';
+    expect(answer).toContain(
+      '- **Subscription**: the enterprise subscription of the organization (`00000000000000000000000ENT`)',
+    );
+    expect(answer).toContain(`- **Storage**: \`${caller.subscriptionId}\`, this person's own.`);
+    expect(answer).toContain('no other member of the organization reaches it but through a share');
+
+    const alone = (await gateways().call('whoami', {}, caller)).content[0]?.text ?? '';
+    expect(alone).not.toContain('enterprise subscription');
+    expect(alone).toContain(`- **Subscription**: \`${caller.subscriptionId}\``);
+  });
+
   it('falls back to the identifier when the token carries no e-mail', async () => {
     const result = await gateways().call('whoami', {}, caller);
     expect(result.content[0]?.text ?? '').toContain('user-1');
@@ -651,7 +675,7 @@ describe('an agent working from a stale list of tools is told so (#261, RN-AGT-0
     expect(answer).toContain('## Your list of tools');
     expect(answer).toContain(`\`${CATALOG_VERSION}\``);
     expect(answer).toContain(
-      '`update_note(notebook, note, content, baseRevision, message?, context?, session)`',
+      '`update_note(notebook, note, content, baseRevision, message?, context?, session, profile?)`',
     );
     expect(CATALOG_VERSION).toMatch(/^[0-9a-f]{8}$/);
   });
@@ -2194,7 +2218,7 @@ describe('a note moves to another folder, keeping its history (#265, RN-AGT-049)
     const tool = TOOL_CATALOG.find((each) => each.name === 'move_note');
     expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     expect(tool && toolSignature(tool)).toBe(
-      'move_note(notebook, note, folder, after?, context?, session)',
+      'move_note(notebook, note, folder, after?, context?, session, profile?)',
     );
     // What it keeps, and the one way it must never be done.
     expect(tool?.description).toContain('whole history');
@@ -2733,7 +2757,7 @@ describe('a folder changes after it exists (#278, RN-AGT-051)', () => {
     const tool = TOOL_CATALOG.find((each) => each.name === 'update_folder');
     expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     expect(tool && toolSignature(tool)).toBe(
-      'update_folder(notebook, folder, name?, description?, parent?, session)',
+      'update_folder(notebook, folder, name?, description?, parent?, session, profile?)',
     );
     expect(tool?.description).toContain('every link keeps working');
     expect(tool?.description).toContain('A name a sibling folder holds is refused');
@@ -2822,7 +2846,7 @@ describe('a notebook is renamed from the connector (#578, RN-AGT-074)', () => {
   it('declares a write that destroys nothing, taking the notebook and its new name', () => {
     const tool = TOOL_CATALOG.find((each) => each.name === 'update_notebook');
     expect(tool?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
-    expect(tool && toolSignature(tool)).toBe('update_notebook(notebook, name, session)');
+    expect(tool && toolSignature(tool)).toBe('update_notebook(notebook, name, session, profile?)');
     expect(tool?.description).toContain('every link keeps working');
     expect(tool?.description).toContain('Only the owner of the subscription');
     expect(tool?.description).toContain('ALREADY_EXISTS');
@@ -3038,6 +3062,37 @@ describe('a write says where the page will not show what was typed (#291, RN-AGT
     };
     expect(body.notice).toBe(UNNAMED_NOTE_NOTICE);
     expect((body.notices ?? []).map((each) => each.code)).not.toContain('name-missing');
+  });
+
+  it('does not read an archived note in the sweep (#740)', async () => {
+    const read: string[] = [];
+    await gateways({
+      knowledge: {
+        recentNotes: async () => [
+          {
+            noteId: '01JBQ2X00000000000000000N2',
+            name: 'Aside',
+            updatedAt: '2026-03-22',
+            archived: true,
+          },
+          { noteId: '01JBQ2X00000000000000000N1', name: 'Fine', updatedAt: '2026-03-21' },
+        ],
+        readNote: async (_caller: unknown, _notebook: string, noteId: string) => {
+          read.push(noteId);
+          return {
+            noteId,
+            name: 'Fine',
+            content: '---\nname: Fine\n---\n',
+            revision: 'v1',
+            updatedAt: '2026-03-21T10:00:00.000Z',
+          };
+        },
+      },
+      discovery: {
+        checkNotebook: async () => ({ pending: [], orphans: [], unshownFiles: [] }),
+      },
+    }).call('check_notebook', { notebook: '01JBQ2X00000000000000000V1' }, caller);
+    expect(read).toEqual(['01JBQ2X00000000000000000N1']);
   });
 
   it('lists the notices of the notebook in the sweep, the most recent notes first, and no hints', async () => {
@@ -4380,7 +4435,7 @@ describe('every write runs in a Work session (#577, RN-AGT-075)', () => {
       },
       {
         session: OWN,
-        call: { phase: 'done', tool: 'create_note', notebook: NOTEBOOK, folder: FOLDER },
+        call: { phase: 'done', tool: 'create_note', notebook: NOTEBOOK, folder: FOLDER, intent: 0 },
       },
     ]);
   });
@@ -4396,6 +4451,7 @@ describe('every write runs in a Work session (#577, RN-AGT-075)', () => {
     expect(calls.at(-1)?.call).toEqual({
       phase: 'done',
       tool: 'create_notebook',
+      intent: 0,
       createdNotebook: '01JBQ2X00000000000000000V2',
     });
   });
@@ -4783,7 +4839,7 @@ describe('the agent profiles of a notebook (#586, RN-AGT-082, RN-AGT-083)', () =
           caller,
         )
       ).content[0]?.text ?? '';
-    expect(said).toContain('Works as the agent profile **Smith**.');
+    expect(said).toContain('Works as the agent profile **Smith**: pass `profile: "Smith"`');
     expect(said).toContain('## You work as Smith');
     expect(said).toContain('A financial auditor.');
     expect(said).toContain('[x] Read the agent profile the intent works as');
@@ -4831,5 +4887,238 @@ describe('the agent profiles of a notebook (#586, RN-AGT-082, RN-AGT-083)', () =
       caller,
     );
     expect(seen).toMatchObject({ workSession: OWN, agentProfile: 'Smith' });
+  });
+
+  it('asks the gate for the intent of the profile a write names, and credits its step to it (#710)', async () => {
+    const recorded: Array<Record<string, unknown>> = [];
+    let seen: AgentCaller | null = null;
+    const adapter = gateways({
+      inSession: false,
+      work: {
+        record: async (_who: AgentCaller, session: string, call: Record<string, unknown>) => {
+          recorded.push(call);
+          return {
+            sessionId: session,
+            intent: 1,
+            profile: call['phase'] === 'check' ? 'Sommelier' : null,
+          };
+        },
+      },
+      knowledge: {
+        createNote: async (who: AgentCaller) => {
+          seen = who;
+          return {
+            noteId: '01JBQ2X00000000000000000N2',
+            name: 'Nova',
+            content: '# Nova',
+            revision: 'v1',
+            updatedAt: 'now',
+          };
+        },
+      },
+    });
+    await adapter.call(
+      'create_note',
+      {
+        notebook: NOTEBOOK,
+        folder: '01JBQ2X00000000000000000F1',
+        content: '---\nname: Nova\n---\n',
+        session: OWN,
+        profile: 'sommelier',
+      },
+      caller,
+    );
+    expect(recorded).toEqual([
+      expect.objectContaining({ phase: 'check', tool: 'create_note', profile: 'sommelier' }),
+      expect.objectContaining({
+        phase: 'done',
+        tool: 'create_note',
+        profile: 'Sommelier',
+        intent: 1,
+      }),
+    ]);
+    expect(seen).toMatchObject({ workSession: OWN, agentProfile: 'Sommelier' });
+  });
+
+  it('answers a write that names no profile, among intents of several, with the profiles to name (#710)', async () => {
+    const adapter = gateways({
+      inSession: false,
+      work: {
+        record: async () => {
+          throw new GatewayError('PRECONDITION_FAILED', 'create_note is released by several.', {
+            reason: 'profile-required',
+            tool: 'create_note',
+            profiles: ['Enologo', 'Sommelier'],
+          });
+        },
+      },
+    });
+    const said =
+      (
+        await adapter.call(
+          'create_note',
+          { notebook: NOTEBOOK, folder: '01JBQ2X00000000000000000F1', content: 'x', session: OWN },
+          caller,
+        )
+      ).content[0]?.text ?? '';
+    expect(said).toContain('`profile: "Enologo"` or `profile: "Sommelier"`');
+    expect(said).toContain('Nothing was done.');
+  });
+
+  it('takes the profile on every write (#710)', () => {
+    for (const tool of TOOL_CATALOG.filter((each) => SESSION_WRITES.has(each.name))) {
+      const { names, required } = argumentsOf(tool);
+      expect(names, tool.name).toContain('profile');
+      expect(required.has('profile'), tool.name).toBe(false);
+    }
+  });
+
+  it('says a session is the work of the assistant that opened it (#711)', () => {
+    const addIntent = TOOL_CATALOG.find((each) => each.name === 'add_intent');
+    expect(addIntent?.description).toContain('Never add one to a session you did not open');
+    expect(serverInstructions(PRODUCTION_DEFAULT)).toContain(
+      'never add an intent to one you did\nnot open',
+    );
+  });
+});
+
+describe('a note links to a dashboard of its notebook (§5.10, #721)', () => {
+  const notebook = '01JBQ2X00000000000000000V1';
+  const from = { noteId: '01JBQ2X00000000000000000N2', name: 'Índice', folderId: 'F1' };
+  const cellar = { name: 'Painel da Adega' };
+  let listed = 0;
+  const knowledge = (extra: Record<string, unknown> = {}) => ({
+    listDashboards: async () => {
+      listed++;
+      return [cellar];
+    },
+    ...extra,
+  });
+
+  it('answers a link to a dashboard the notebook keeps as the dashboard’s, and one it does not keep as pending', async () => {
+    const answer = await gateways({
+      knowledge: knowledge({
+        readNote: async () => ({
+          noteId: from.noteId,
+          name: from.name,
+          content: '[[dashboard:painel da adega]] [[dashboard:Painel da Vinícola]] [[Safra]]',
+          revision: 'v1',
+          updatedAt: '2026-12-20T10:00:00.000Z',
+          links: [
+            {
+              target: 'dashboard:painel da adega',
+              resolvedBy: 'pending',
+              notes: [],
+              dashboard: 'painel da adega',
+            },
+            {
+              target: 'dashboard:Painel da Vinícola',
+              resolvedBy: 'pending',
+              notes: [],
+              dashboard: 'Painel da Vinícola',
+            },
+            { target: 'Safra', resolvedBy: 'pending', notes: [] },
+          ],
+        }),
+      }),
+    }).call('read_note', { notebook, note: from.noteId }, caller);
+
+    const body = JSON.parse(answer.content[0]?.text ?? '{}') as {
+      links: Array<{ target: string; resolvedBy: string; dashboard?: string }>;
+    };
+    expect(body.links).toEqual([
+      // Under the name the dashboard carries, case folded to compare it.
+      {
+        target: 'dashboard:painel da adega',
+        resolvedBy: 'dashboard',
+        notes: [],
+        dashboard: 'Painel da Adega',
+      },
+      {
+        target: 'dashboard:Painel da Vinícola',
+        resolvedBy: 'pending',
+        notes: [],
+        dashboard: 'Painel da Vinícola',
+      },
+      { target: 'Safra', resolvedBy: 'pending', notes: [] },
+    ]);
+  });
+
+  it('reads no dashboard for a note that links to none', async () => {
+    listed = 0;
+    await gateways({ knowledge: knowledge() }).call(
+      'read_note',
+      { notebook, note: from.noteId },
+      caller,
+    );
+    await gateways({
+      knowledge: knowledge(),
+      discovery: {
+        checkNotebook: async () => ({ pending: [], orphans: [], unshownFiles: [] }),
+      },
+    }).call('check_notebook', { notebook }, caller);
+    expect(listed).toBe(0);
+  });
+
+  it('leaves out of check_notebook a link to a dashboard the notebook keeps, and says what a near miss meant', async () => {
+    const answer = await gateways({
+      knowledge: knowledge(),
+      discovery: {
+        checkNotebook: async () => ({
+          pending: [
+            {
+              target: 'dashboard:PAINEL DA ADEGA',
+              dashboard: 'PAINEL DA ADEGA',
+              from: [from],
+              likelyMeant: null,
+            },
+            {
+              target: 'dashboard:Painel-da-Adega',
+              dashboard: 'Painel-da-Adega',
+              from: [from],
+              likelyMeant: null,
+            },
+            { target: 'Safra 2026', from: [from], likelyMeant: null },
+          ],
+          orphans: [],
+          unshownFiles: [],
+        }),
+      },
+    }).call('check_notebook', { notebook }, caller);
+
+    const body = JSON.parse(answer.content[0]?.text ?? '{}') as {
+      pending: Array<{ target: string; dashboard?: string; likelyMeant: unknown }>;
+    };
+    expect(body.pending).toEqual([
+      {
+        target: 'dashboard:Painel-da-Adega',
+        dashboard: 'Painel-da-Adega',
+        from: [from],
+        likelyMeant: { name: 'Painel da Adega', kind: 'dashboard', noteId: null },
+      },
+      { target: 'Safra 2026', from: [from], likelyMeant: null },
+    ]);
+  });
+
+  it('hints, on a write, a link to a dashboard the notebook does not keep', async () => {
+    const content =
+      '---\nname: Índice\naliases: [I]\ntags: [a]\n---\n\n# Índice\n\n' +
+      'See [[dashboard:Painel da Adega]] and [[dashboard:Painel da Vinícola]].\n';
+    const answer = await gateways({
+      knowledge: knowledge({
+        createNote: async () => ({
+          noteId: from.noteId,
+          name: from.name,
+          content,
+          revision: 'v1',
+          updatedAt: '2026-12-20T10:00:00.000Z',
+        }),
+      }),
+    }).call('create_note', { notebook, folder: '01JBQ2X00000000000000000F1', content }, caller);
+
+    const body = JSON.parse(answer.content[0]?.text ?? '{}') as {
+      notices: Array<{ code: string; line: number }>;
+    };
+    expect(body.notices.map((each) => [each.code, each.line])).toEqual([['dashboard-pending', 9]]);
   });
 });

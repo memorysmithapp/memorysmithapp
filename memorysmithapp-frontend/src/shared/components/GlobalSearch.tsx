@@ -10,6 +10,7 @@ import {
   searchNotes,
 } from '../api/source';
 import type { SearchHit } from '../types/api';
+import { ArchivedMark } from './ArchivedMark';
 import { ApiError } from '../api/error-mapper';
 import { highlightOf, type SearchHighlightState } from '../../features/note/search-highlight';
 import { queryKeys } from '../api/query-keys';
@@ -47,6 +48,8 @@ interface Hit {
   to: string;
   /** What the page it opens carries: the terms a note highlights. */
   state?: SearchHighlightState;
+  /** An archived note, found after the others and marked as one (RN-DSC-079). */
+  archived?: boolean;
 }
 
 /**
@@ -189,6 +192,7 @@ export function GlobalSearch() {
         {
           key: hit.note.noteId,
           name: note.name ?? t('note.unnamed'),
+          archived: note.archived,
           detail: `${note.folderPath}${hit.section ? ` · ${hit.section}` : ''}`,
           excerpt: passage ? highlight(passage, debounced) : undefined,
           to: note.address,
@@ -356,7 +360,10 @@ export function GlobalSearch() {
                     <li key={hit.key}>
                       <Link to={hit.to} {...(hit.state ? { state: hit.state } : {})}>
                         {group.icon}
-                        <span className="global-search-name">{hit.name}</span>
+                        <span className={`global-search-name${hit.archived ? ' is-archived' : ''}`}>
+                          {hit.archived ? <ArchivedMark /> : null}
+                          {hit.name}
+                        </span>
                         {hit.detail ? (
                           <span className="global-search-detail">{hit.detail}</span>
                         ) : null}

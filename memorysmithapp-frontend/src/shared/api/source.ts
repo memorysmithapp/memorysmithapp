@@ -263,6 +263,18 @@ export function wikilinkUrl(notebookId: string, target: string): string | null {
   return linkTargetAddress(notebookId, target);
 }
 
+/** The name of a note of a notebook the page already loaded, or null when it is not known. */
+export function loadedNoteName(notebookId: string, noteId: string): string | null {
+  const find = (folders: NotebookStructure['folders']): string | null => {
+    for (const folder of folders) {
+      const name = folder.notes.find((note) => note.id === noteId)?.name ?? find(folder.children);
+      if (name) return name;
+    }
+    return null;
+  };
+  return find(loaded.get(notebookId)?.folders ?? []);
+}
+
 /**
  * The names of the folders from the root down to the one that holds a note, in
  * the structure the page already loaded. It is what tells two notes of one
@@ -525,9 +537,16 @@ export {
   listNotebookShares,
   listNotifications,
   listOwnShares,
+  cancelInvitation,
+  listNotebookInvitations,
+  listOwnInvitations,
+  resendInvitation,
   revokeShare,
   shareNotebook,
 } from './backend';
+
+// The members of the enterprise subscription, to a member of it (#707).
+export { listEnterpriseMemberFaces, listEnterpriseMembers } from './backend';
 
 // Notebook models (#353, #354, #359), and a blank notebook beside them: straight
 // to the API, as sharing is.

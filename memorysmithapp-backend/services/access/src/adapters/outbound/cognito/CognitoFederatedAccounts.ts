@@ -8,10 +8,13 @@
  * a password of MemorySmith.
  */
 
+import { randomBytes } from 'node:crypto';
 import {
   AdminCreateUserCommand,
   AdminGetUserCommand,
   AdminLinkProviderForUserCommand,
+  AdminListGroupsForUserCommand,
+  AdminSetUserPasswordCommand,
   AdminUpdateUserAttributesCommand,
   CognitoIdentityProviderClient,
   type AttributeType,
@@ -34,7 +37,23 @@ export function linkedProvidersOf(identities: string | undefined): string[] {
   }
 }
 
-function accountOf(username: string, attributes: AttributeType[] | undefined): PoolAccount {
+/** The group of the platform administrator, which the identity stack declares. */
+const PLATFORM_GROUP = 'platform-admin';
+
+/**
+ * A password nobody knows, which is how the pool takes one away: it has no
+ * call that removes a password, and one drawn here and forgotten at once is
+ * a password nobody can type. It meets any policy the pool may hold.
+ */
+export function unknowablePassword(): string {
+  return `${randomBytes(48).toString('base64url')}aA1!`;
+}
+
+function accountOf(
+  username: string,
+  attributes: AttributeType[] | undefined,
+  platformAdministrator = false,
+): PoolAccount {
   const sub = attribute(attributes, 'sub');
   const user = UserId.create(sub ?? '');
   if (!user.ok) throw new Error(`The account ${username} of the pool carries no sub`);
@@ -44,6 +63,7 @@ function accountOf(username: string, attributes: AttributeType[] | undefined): P
     name: attribute(attributes, 'name')?.trim() || null,
     linkedProviders: linkedProvidersOf(attribute(attributes, 'identities')),
     emailVerified: attribute(attributes, 'email_verified') === 'true',
+    platformAdministrator,
   };
 }
 
@@ -58,7 +78,8 @@ export class CognitoFederatedAccounts implements FederatedAccounts {
       const found = await this.cognito.send(
         new AdminGetUserCommand({ UserPoolId: this.userPoolId, Username: email.value }),
       );
-      return accountOf(found.Username ?? email.value, found.UserAttributes);
+      const username = found.Username ?? email.value;
+      return accountOf(username, found.UserAttributes, await this.inPlatformGroup(username));
     } catch (error) {
       if ((error as { name?: string })?.name === 'UserNotFoundException') return null;
       throw error;
@@ -96,6 +117,24 @@ export class CognitoFederatedAccounts implements FederatedAccounts {
         },
       }),
     );
+  }
+
+  async retirePassword(account: PoolAccount): Promise<void> {
+    await this.cognito.send(
+      new AdminSetUserPasswordCommand({
+        UserPoolId: this.userPoolId,
+        Username: account.username,
+        Password: unknowablePassword(),
+        Permanent: true,
+      }),
+    );
+  }
+
+  private async inPlatformGroup(username: string): Promise<boolean> {
+    const groups = await this.cognito.send(
+      new AdminListGroupsForUserCommand({ UserPoolId: this.userPoolId, Username: username }),
+    );
+    return (groups.Groups ?? []).some((group) => group.GroupName === PLATFORM_GROUP);
   }
 
   async setName(account: PoolAccount, name: string): Promise<void> {

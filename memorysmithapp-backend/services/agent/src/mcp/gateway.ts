@@ -152,6 +152,8 @@ export interface NoteListing {
   readonly name: string | null;
   readonly folderId: string;
   readonly position: string;
+  /** Set only on an archived note (#740): its name is given, its content is not. */
+  readonly archived?: true;
 }
 
 /**
@@ -163,6 +165,8 @@ export interface NoteReference {
   readonly noteId: string;
   readonly name: string | null;
   readonly folderId: string;
+  /** Set only on an archived note (#740): its name is given, its content is not. */
+  readonly archived?: true;
 }
 
 /**
@@ -173,6 +177,11 @@ export interface NotebookCheck {
   /** Every name linked to that no note carries yet, with the notes that link to it. */
   readonly pending: ReadonlyArray<{
     readonly target: string;
+    /**
+     * The dashboard the target names, `[[dashboard:Name]]`, when the notebook
+     * keeps no dashboard of that name (§5.10, #721); absent for any other.
+     */
+    readonly dashboard?: string;
     readonly from: readonly NoteReference[];
     /**
      * What the link most likely meant, when it almost reaches a note or a file
@@ -181,7 +190,7 @@ export interface NotebookCheck {
      */
     readonly likelyMeant: {
       readonly name: string;
-      readonly kind: 'note' | 'file';
+      readonly kind: 'note' | 'file' | 'dashboard';
       readonly noteId: string | null;
     } | null;
   }>;
@@ -229,8 +238,11 @@ export interface MovedNote {
   readonly folderId: string;
   readonly folder?: string[];
   readonly position: string;
-  readonly revision: string;
+  /** Absent for an archived note, which an agent does not write. */
+  readonly revision?: string;
   readonly updatedAt: string;
+  /** Set only on an archived note (#740): its name is given, its content is not. */
+  readonly archived?: true;
   /** The context of the destination it declared had changed (RN-KNW-061). */
   readonly contextChanged?: ContextChanged;
 }
@@ -266,8 +278,21 @@ export interface NoteLink {
    * is not nothing either, and telling an agent its picture does not exist is
    * how a notebook gets written twice (#166).
    */
-  readonly resolvedBy: 'name' | 'alias' | 'attachment' | 'pending';
-  readonly notes: Array<{ noteId: string; name: string | null; folder: string[] }>;
+  readonly resolvedBy: 'name' | 'alias' | 'attachment' | 'dashboard' | 'pending';
+  readonly notes: Array<{
+    noteId: string;
+    name: string | null;
+    folder: string[];
+    /** Set only on an archived note (#740). */
+    archived?: true;
+  }>;
+  /**
+   * The dashboard a target no note answers names, `[[dashboard:Name]]`
+   * (§5.10, #721): `resolvedBy` is `dashboard` when the notebook keeps it,
+   * under the name it carries, and `pending` when it keeps none. Absent for
+   * any other target.
+   */
+  readonly dashboard?: string;
 }
 
 export interface SearchHit {
@@ -284,6 +309,8 @@ export interface RelatedNode {
   readonly name: string;
   readonly folderId: string;
   readonly depth: number;
+  /** Set only on an archived note (#740): its name is given, its content is not. */
+  readonly archived?: true;
   readonly children: RelatedNode[];
 }
 
@@ -327,6 +354,11 @@ export interface FolderListing {
 export interface AccessGateway {
   /** The connector behind this session, or null when none was recorded. */
   connector(caller: AgentCaller): Promise<ConnectorIdentity | null>;
+  /**
+   * Whether the subscription of this session is a member's storage of the
+   * enterprise subscription (#707), which `whoami` says. Absent, it is not.
+   */
+  inEnterprise?(caller: AgentCaller): Promise<boolean>;
 }
 
 /** Everything a tool can ask of the Knowledge context. */
@@ -438,6 +470,11 @@ export interface KnowledgeGateway {
   /** Issues the next number of a folder (RN-AGT-036). */
   nextNumber(caller: AgentCaller, notebookId: string, folderId: string): Promise<number>;
   deleteNote(caller: AgentCaller, notebookId: string, noteId: string): Promise<void>;
+  /** Archives a note, or brings an archived one back, and answers it as it is now (#740). */
+  setArchived(
+    caller: AgentCaller,
+    input: { notebookId: string; noteId: string; archived: boolean },
+  ): Promise<NoteListing>;
   /**
    * What a notebook keeps beside its notes (#166). The bytes travel inline,
    * base64: an agent that must perform an HTTP PUT of its own is an agent that
@@ -604,6 +641,8 @@ export interface KnowledgeGateway {
       updatedAt: string;
       /** What had changed of the context the live revision declared (RN-KNW-062). */
       staleContext?: readonly string[];
+      /** Set only on an archived note (#740), which the sweep does not read. */
+      archived?: true;
     }>
   >;
   /**

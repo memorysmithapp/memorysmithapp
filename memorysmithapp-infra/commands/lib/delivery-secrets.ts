@@ -15,6 +15,9 @@ import {
   type SecretsManagerClient,
 } from '@aws-sdk/client-secrets-manager';
 
+import { GetParameterCommand, PutParameterCommand, type SSMClient } from '@aws-sdk/client-ssm';
+import { randomBytes } from 'node:crypto';
+
 type Client = Pick<SecretsManagerClient, 'send'>;
 
 const missing = (error: unknown): boolean =>
@@ -58,4 +61,41 @@ export async function ensureSecret(
     }),
   );
   return created.VersionId ?? null;
+}
+
+/**
+ * The value CloudFront adds to every request it forwards to an HTTP API where
+ * the WAF is in front (#709, ADR-040): written once, at random, into a
+ * parameter of type String, and never again, so a delivery that finds it
+ * leaves it as it is and the core, the connector and their distributions keep
+ * agreeing. Nobody supplies it, and it never leaves the account.
+ */
+export async function ensureEdgeSecret(
+  client: Pick<SSMClient, 'send'>,
+  name: string,
+  tags: Record<string, string> = {},
+): Promise<'kept' | 'written'> {
+  try {
+    await client.send(new GetParameterCommand({ Name: name }));
+    return 'kept';
+  } catch (error) {
+    if ((error as { name?: string })?.name !== 'ParameterNotFound') throw error;
+  }
+  try {
+    await client.send(
+      new PutParameterCommand({
+        Name: name,
+        Type: 'String',
+        Value: randomBytes(32).toString('base64url'),
+        Overwrite: false,
+        Description:
+          'Written by deliver: what CloudFront adds to every request to an HTTP API behind the WAF (#709); never edit it by hand.',
+        Tags: Object.entries(tags).map(([Key, Value]) => ({ Key, Value })),
+      }),
+    );
+  } catch (error) {
+    // Another delivery wrote it first, which is as good.
+    if ((error as { name?: string })?.name !== 'ParameterAlreadyExists') throw error;
+  }
+  return 'written';
 }

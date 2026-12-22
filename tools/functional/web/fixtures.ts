@@ -62,6 +62,10 @@ export interface Words {
   readonly notFound: string;
   readonly version: string;
   readonly tryAgain: string;
+  /** What the callback says when the provider did not authorize the sign-in (#730). */
+  readonly signInDeclined: string;
+  /** What the callback says when the provider could not finish the sign-in (#733). */
+  readonly signInUnavailable: string;
   readonly deleteSlot: string;
   /** The delete control of a Template, which names what it deletes (#230). */
   readonly deleteTemplate: string;
@@ -133,6 +137,10 @@ export interface Words {
   /** The two entries of the user menu that lead to the person (#168). */
   readonly profileMenu: string;
   readonly passwordMenu: string;
+  readonly membersMenu: string;
+  readonly invitationsMenu: string;
+  readonly receiveNoOther: string;
+  readonly receivesNoOther: string;
   /** The source of a picture that is drawn here and asks nothing of anybody. */
   readonly initials: string;
   /** What the password screen says before it changes anything. */
@@ -203,6 +211,8 @@ export const WORDS: Record<AppLocale, Words> = {
     notFound: 'Not found.',
     version: 'MemorySmith.app',
     tryAgain: 'Try again',
+    signInDeclined: 'The sign-in was not authorized at the provider.',
+    signInUnavailable: 'The sign-in provider could not finish the sign-in.',
     deleteSlot: 'Delete',
     deleteTemplate: 'Delete the Template',
     deleteSlotForGood: 'Delete for good',
@@ -250,6 +260,10 @@ export const WORDS: Record<AppLocale, Words> = {
     aboutConnector: 'Connecting your AI assistant',
     profileMenu: 'Your profile',
     passwordMenu: 'Change your password',
+    membersMenu: 'Members',
+    invitationsMenu: 'Invitations',
+    receiveNoOther: 'Receive no other invitation',
+    receivesNoOther: 'Done. This e-mail receives no other invitation from MemorySmith.',
     initials: 'Your initials',
     endsOtherSessions: 'Changing your password ends every other session',
     cancel: 'Cancel',
@@ -311,6 +325,8 @@ export const WORDS: Record<AppLocale, Words> = {
     notFound: 'Não encontrado.',
     version: 'MemorySmith.app',
     tryAgain: 'Tentar de novo',
+    signInDeclined: 'A entrada não foi autorizada no provedor.',
+    signInUnavailable: 'O provedor de entrada não conseguiu concluir a entrada.',
     deleteSlot: 'Apagar',
     deleteTemplate: 'Apagar o Modelo de nota',
     deleteSlotForGood: 'Apagar de vez',
@@ -358,6 +374,10 @@ export const WORDS: Record<AppLocale, Words> = {
     aboutConnector: 'Conectando seu assistente de IA',
     profileMenu: 'Seu perfil',
     passwordMenu: 'Trocar a senha',
+    membersMenu: 'Membros',
+    invitationsMenu: 'Convites',
+    receiveNoOther: 'Não receber mais convites',
+    receivesNoOther: 'Pronto. Este e-mail não recebe mais convites do MemorySmith.',
     initials: 'Suas iniciais',
     endsOtherSessions: 'Trocar a senha encerra todas as outras sessões',
     cancel: 'Cancelar',

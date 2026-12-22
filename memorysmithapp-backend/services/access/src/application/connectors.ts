@@ -22,7 +22,11 @@ import {
   type UserId,
   ulid,
 } from '@memorysmithapp/kernel';
-import type { Connection, ConnectorBindingRepository } from '../domain/ports/index.js';
+import type {
+  Connection,
+  ConnectorBindingRepository,
+  UnexpectedAddresses,
+} from '../domain/ports/index.js';
 import { ACCESS_LIMITS } from '../domain/values.js';
 
 /** What a session presents: the app client of its token, and the token itself. */
@@ -63,7 +67,11 @@ async function agentBehind(
  * under it, and disconnecting it ends them all.
  */
 export class BindConnector {
-  constructor(private readonly bindings: ConnectorBindingRepository) {}
+  constructor(
+    private readonly bindings: ConnectorBindingRepository,
+    /** The refresh token validity of the installation's app clients (`SESSION_DAYS`, #707). */
+    private readonly refreshTokenDays: number = ACCESS_LIMITS.connectorRefreshTokenDays,
+  ) {}
 
   async execute(input: {
     user: UserId;
@@ -71,6 +79,8 @@ export class BindConnector {
     tokenExpiresAt: Instant;
     agent: AgentIdentity;
     refreshTokenHash: string | null;
+    /** Where the person allowed it, when no known assistant is there (RN-AGT-090). */
+    unexpectedAddresses?: UnexpectedAddresses | null;
     now?: Instant;
   }): Promise<Result<void, DomainError>> {
     const now = input.now ?? Instant.now();
@@ -90,12 +100,13 @@ export class BindConnector {
       connectedAt: now,
       lastUsedAt: now,
       revokedAt: null,
+      unexpectedAddresses: input.unexpectedAddresses ?? null,
     });
     if (input.refreshTokenHash) {
       await this.bindings.bindRefreshToken(
         input.refreshTokenHash,
         input.agent,
-        now.plusDays(ACCESS_LIMITS.connectorRefreshTokenDays),
+        now.plusDays(this.refreshTokenDays),
         connectionId,
       );
     }
@@ -119,7 +130,10 @@ export const DISCONNECTED =
  * existed gets one on its first renewal.
  */
 export class RebindConnector {
-  constructor(private readonly bindings: ConnectorBindingRepository) {}
+  constructor(
+    private readonly bindings: ConnectorBindingRepository,
+    private readonly refreshTokenDays: number = ACCESS_LIMITS.connectorRefreshTokenDays,
+  ) {}
 
   async execute(input: {
     user: UserId;
@@ -151,6 +165,9 @@ export class RebindConnector {
         connectedAt: now,
         lastUsedAt: now,
         revokedAt: null,
+        // A token bound before connections existed was allowed before the
+        // list of known assistants, so nothing is known of its addresses.
+        unexpectedAddresses: null,
       });
     }
 
@@ -171,7 +188,7 @@ export class RebindConnector {
       await this.bindings.bindRefreshToken(
         next,
         agent,
-        now.plusDays(ACCESS_LIMITS.connectorRefreshTokenDays),
+        now.plusDays(this.refreshTokenDays),
         connectionId,
       );
     }

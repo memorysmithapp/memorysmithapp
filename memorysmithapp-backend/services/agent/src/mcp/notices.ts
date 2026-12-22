@@ -4,6 +4,7 @@ import {
   type NoticeSeverity,
 } from '@memorysmithapp/markdown-renderer/diagnose';
 import { tableColumnsOf } from '@memorysmithapp/contracts';
+import { dashboardKept, type KeptDashboards } from './dashboard-links.js';
 
 /** A table's name as it is compared: after NFC, with case folded (§5.9). */
 const nameKey = (name: string): string => name.normalize('NFC').toLowerCase();
@@ -11,6 +12,15 @@ const nameKey = (name: string): string => name.normalize('NFC').toLowerCase();
 /** Whether a note holds a `table` block, so its notices need the notebook's tables. */
 export function namesATable(content: string): boolean {
   return /^[ \t>]*(?:[-*+][ \t]+)?(?:`{3,}|~{3,})table[ \t]*$/m.test(content);
+}
+
+/**
+ * Whether a note may link to a dashboard, `[[dashboard:Name]]` (§5.10), so its
+ * notices need the notebook's dashboards. A false yes costs one read; the
+ * renderer decides what the note links to.
+ */
+export function mayLinkADashboard(content: string): boolean {
+  return content.includes('[[dashboard:');
 }
 
 /**
@@ -28,9 +38,12 @@ export function namesATable(content: string): boolean {
  *
  * Diagrams are not read here: Mermaid needs a document to read some diagrams
  * and would weigh on every call, and the page itself tells a diagram it cannot
- * draw. Links are not read either: the answer of a write already says which
- * of its links reach nothing (`links`), and `check_notebook` says it of the
- * whole notebook.
+ * draw. Links to notes are not read either: `check_notebook` says which links
+ * of the notebook reach nothing. A link to a dashboard is, when the
+ * notebook's dashboards are given: one it does not keep is the hint
+ * `dashboard-pending` (§5.10, #721). No note is known here, so a note named
+ * `dashboard:Name`, which a link reaches before the dashboard, is not told
+ * apart; `read_note` and `check_notebook` do.
  */
 export interface NoteNotice {
   readonly code: Notice['code'];
@@ -47,6 +60,7 @@ export async function noticesOf(
   content: string,
   severities: readonly NoticeSeverity[] = ['notice', 'hint'],
   tables?: ReadonlyArray<{ name: string; schema: Readonly<Record<string, unknown>> }>,
+  dashboards?: KeptDashboards,
 ): Promise<NoteNotice[]> {
   // With the tables of the notebook, a `table` block is checked against them;
   // without them, nothing is known of them and no block is pending (§7.13).
@@ -59,6 +73,7 @@ export async function noticesOf(
   const found = await diagnose(content, {
     diagrams: false,
     ...(tables ? { tables: (name: string) => kept.get(nameKey(name)) ?? null } : {}),
+    ...(dashboards ? { dashboardAddress: (name: string) => dashboardKept(dashboards, name) } : {}),
   });
   return found
     .filter((notice) => severities.includes(notice.severity))

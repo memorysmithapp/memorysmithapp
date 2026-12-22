@@ -22,8 +22,6 @@ import {
   fileTypeOf,
   opensInBrowser,
   RESERVED_FRONTMATTER_KEYS,
-  NOTEBOOK_DOCUMENT_ENTRY,
-  notebookDocumentSchema,
   WORK_KIND_SPECS,
   WORK_NOTEBOOKLESS,
   WORK_PROFILE_STEP,
@@ -32,7 +30,12 @@ import {
   WORK_SESSION_INTENT_LIMIT,
   WORK_SESSION_OPEN_LIMIT,
 } from '@memorysmithapp/contracts';
-import type { NotebookDocument } from '@memorysmithapp/svc-portability/domain';
+import type { DocumentWriter } from '@memorysmithapp/svc-portability/application';
+import type { DocumentReader } from '@memorysmithapp/svc-portability/application/import';
+import {
+  notebookDocumentReader,
+  notebookDocumentWriter,
+} from '@memorysmithapp/svc-portability/adapters/document-stream';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { S3Client } from '@aws-sdk/client-s3';
 import { Role, SubscriptionContext } from '@memorysmithapp/kernel';
@@ -46,6 +49,7 @@ import {
   DynamoShareRepository,
 } from '@memorysmithapp/svc-access/adapters/dynamodb';
 import { NULL_OUTBOX_SINK } from '@memorysmithapp/svc-access/adapters/items';
+import { DynamoEnterprise } from '@memorysmithapp/svc-access/adapters/enterprise';
 import {
   CachedRequestContext,
   ResolveRequestContext,
@@ -71,7 +75,7 @@ import { DynamoStorageMeter } from '@memorysmithapp/svc-knowledge/adapters/stora
 import type { StorageState } from '@memorysmithapp/svc-knowledge/domain';
 import { DynamoAuditTrail } from '@memorysmithapp/svc-audit/adapters/trail';
 import { S3RevisionReader } from '@memorysmithapp/svc-audit/adapters/content';
-import { notebookHistoryOf } from '@memorysmithapp/svc-audit/domain';
+import { HISTORY_LIMIT, notebookHistoryOf } from '@memorysmithapp/svc-audit/domain';
 import {
   DynamoContentIndex,
   DynamoFacetIndex,
@@ -115,6 +119,8 @@ export function buildAccess(infra: Infrastructure, context: SubscriptionContext 
   const links = new DynamoUserLinkRepository(infra.db, infra.accessTable);
   const onboarding = new DynamoOnboarding(infra.db, infra.accessTable, NULL_OUTBOX_SINK);
   const platform = new DynamoPlatformAdmin(infra.db, infra.accessTable, NULL_OUTBOX_SINK);
+  // The enterprise subscription, whose status governs every member's storage (#707).
+  const enterprise = new DynamoEnterprise(infra.db, infra.accessTable, NULL_OUTBOX_SINK);
 
   // Subscription-scoped repositories only exist when there IS a subscription.
   const scoped = context
@@ -133,7 +139,7 @@ export function buildAccess(infra: Infrastructure, context: SubscriptionContext 
       }
     : null;
 
-  return { links, onboarding, platform, scoped };
+  return { links, onboarding, platform, enterprise, scoped };
 }
 
 /**
@@ -141,28 +147,21 @@ export function buildAccess(infra: Infrastructure, context: SubscriptionContext 
  * takes a SubscriptionContext, so a platform session has nothing to pass.
  */
 /**
- * The one entry of a `.notebook` archive, validated against the schema the
- * contracts package publishes before a byte of it is written (RN-PRT-011).
+ * The one entry of a `.notebook` archive, written piece by piece, each piece
+ * validated against the schema the contracts package publishes before it is
+ * written (RN-PRT-011, #728).
  *
- * It lives here because the schema is zod and neither `domain/` nor
- * `application/` may import it — and because the version of the specification
- * the build implements is a fact of the composition root, not of the export.
+ * It is named here because the version of the specification the build
+ * implements is a fact of the composition root, not of the export.
  */
-export function serializeNotebookDocument(document: unknown): { entry: string; content: string } {
-  return {
-    entry: NOTEBOOK_DOCUMENT_ENTRY,
-    content: JSON.stringify(notebookDocumentSchema.parse(document), null, 2),
-  };
-}
+export const serializeNotebookDocument: DocumentWriter = notebookDocumentWriter;
 
 /**
- * Reads a notebook document, validated against the published schema. The mirror
- * of `serializeNotebookDocument`, and here for the same reason: the schema is zod
- * and neither `domain/` nor `application/` may import it (RN-PRT-014).
+ * Reads a notebook document a piece at a time, each validated against the
+ * published schema as it arrives (RN-PRT-014, #728). The mirror of
+ * `serializeNotebookDocument`.
  */
-export function parseNotebookDocument(json: string): NotebookDocument {
-  return notebookDocumentSchema.parse(JSON.parse(json)) as NotebookDocument;
-}
+export const parseNotebookDocument: DocumentReader = notebookDocumentReader;
 
 /**
  * The history of a model notebook as Audit summarizes its trail (#446): who
@@ -171,7 +170,7 @@ export function parseNotebookDocument(json: string): NotebookDocument {
 export function modelHistoryFrom(
   trail: Pick<DynamoAuditTrail, 'activityOf'>,
 ): ModelReading['history'] {
-  return async (notebookId) => {
+  return async (notebookId, since = null) => {
     const { changes, truncated } = notebookHistoryOf(
       (await trail.activityOf(notebookId, null, null)).map((event) => ({
         occurredAt: event.occurredAt.toISOString(),
@@ -183,6 +182,8 @@ export function modelHistoryFrom(
         agentProfile: event.authorship.agentProfile,
         at: event.authorship.at.toISOString(),
       })),
+      HISTORY_LIMIT,
+      since,
     );
     return { changes, truncated };
   };
@@ -377,9 +378,9 @@ export function buildSubscriptionUsage(
   if (!context) return { execute: async () => noSubscription() };
   return new SubscriptionUsageReport({
     resolve: async () => {
-      const { scoped } = buildAccess(infra, context);
+      const { scoped, enterprise } = buildAccess(infra, context);
       if (!scoped) return noSubscription();
-      return new ResolveRequestContext(scoped.subscriptions).execute(context);
+      return new ResolveRequestContext(scoped.subscriptions, enterprise).execute(context);
     },
     knowledge: (ctx) =>
       new ReadStorageUsage({
@@ -430,7 +431,7 @@ export function buildAuthorizer(
   const access = buildAccess(infra, context);
   if (!access.scoped) throw new Error('unreachable: a context was provided');
   return new CachedRequestContext(
-    new ResolveRequestContext(access.scoped.subscriptions),
+    new ResolveRequestContext(access.scoped.subscriptions, access.enterprise),
     ACCESS_LIMITS.authorizerCacheSeconds,
   );
 }
@@ -444,7 +445,25 @@ export function buildConnectorBindings(
   infra: Infrastructure,
   context: SubscriptionContext,
 ): DynamoConnectorBindingRepository {
-  return new DynamoConnectorBindingRepository(context, infra.db, infra.accessTable);
+  return new DynamoConnectorBindingRepository(
+    context,
+    infra.db,
+    infra.accessTable,
+    sessionDaysOf(process.env['SESSION_DAYS']),
+  );
+}
+
+/**
+ * The refresh token validity of the app clients, in days, which the delivery
+ * passes as `SESSION_DAYS` (#707): a connector stays bound to its refresh
+ * token exactly as long. Anything else than a whole number from 1 to 365,
+ * nothing included, is the 30 days of a pool that declares none.
+ */
+export function sessionDaysOf(given: string | undefined): number {
+  const days = Number(given);
+  return Number.isInteger(days) && days >= 1 && days <= 365
+    ? days
+    : ACCESS_LIMITS.connectorRefreshTokenDays;
 }
 
 /** The role the session holds in the subscription, owner above every member. */
@@ -464,7 +483,16 @@ export function buildShares(infra: Infrastructure) {
     shares: new DynamoShareRepository(infra.db, infra.accessTable, NULL_OUTBOX_SINK),
     notebooks: new KnowledgeSharedNotebooks(
       (context) => buildKnowledge(infra, context).notebooks,
-      async (id) => (await platform.findById(id))?.status.name ?? null,
+      // A member's storage grants nothing while its enterprise subscription
+      // grants nothing, and neither does a share of it (#707, RN-SUB-033).
+      async (id) => {
+        const found = await platform.findById(id);
+        if (!found?.enterpriseId) return found?.status.name ?? null;
+        const enterprise = await platform.findById(found.enterpriseId);
+        return enterprise && !enterprise.grantsOperationalAccess
+          ? enterprise.status.name
+          : found.status.name;
+      },
       // Whether a notebook is a model, and its licence (#355, #357).
       (context) => modelLicencesOf(buildModels(infra, context)),
     ),

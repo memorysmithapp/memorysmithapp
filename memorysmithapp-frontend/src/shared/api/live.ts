@@ -1,4 +1,5 @@
 import { useWriteStatus } from '../store/write-status';
+import { freeLimitActive, freeLimitReached, useFreeLimit } from './free-limit';
 
 /**
  * How what is on the screen follows what somebody else wrote (#206).
@@ -19,7 +20,9 @@ export const LIVE_MS = 30_000;
 /** Whether a read may land now, which is never while a write is pending. */
 export function mayRefetch(): boolean {
   const { state } = useWriteStatus.getState();
-  return state !== 'unsaved' && state !== 'saving';
+  // Past the daily limit of the free subscription every read is refused until
+  // the day turns, so none is asked again on its own (#705).
+  return state !== 'unsaved' && state !== 'saving' && !freeLimitActive();
 }
 
 /**
@@ -29,5 +32,6 @@ export function mayRefetch(): boolean {
  */
 export function useLiveInterval(paused = false): number | false {
   const pending = useWriteStatus((s) => s.state === 'unsaved' || s.state === 'saving');
-  return pending || paused ? false : LIVE_MS;
+  const limited = freeLimitReached(useFreeLimit((s) => s.reachedOn));
+  return pending || paused || limited ? false : LIVE_MS;
 }

@@ -4,10 +4,27 @@
  * The project's own environments keep theirs as they were.
  */
 
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { Template } from 'aws-cdk-lib/assertions';
 import { environmentOf } from '../config/environments.js';
+import { CATALOG_QUERY_STRINGS } from '../stacks/api.stack.js';
 import { appFor, stacksOf } from './stacks.js';
+
+/** The public route of the catalog, whose query strings its edge has to key on. */
+const CATALOG_ROUTE = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '..',
+  '..',
+  'memorysmithapp-backend',
+  'services',
+  'portability',
+  'src',
+  'adapters',
+  'catalog-http.ts',
+);
 
 function variablesOf(template: Template, description: RegExp): Record<string, unknown> {
   const functions = template.findResources('AWS::Lambda::Function');
@@ -42,6 +59,38 @@ describe('the community catalog of an environment', () => {
     expect(core['COMMUNITY']).toBe('on');
     expect(core['CATALOG_DISTRIBUTION_ID']).toBeDefined();
     expect(variablesOf(Template.fromStack(agent), /MCP server/)['COMMUNITY']).toBe('on');
+  });
+
+  it('keeps a copy apart for every query string the public route reads', () => {
+    const read = [
+      ...readFileSync(CATALOG_ROUTE, 'utf8').matchAll(/c\.req\.quer(?:y|ies)\('([^']+)'\)/g),
+    ].map((match) => match[1]);
+    expect(read.length).toBeGreaterThan(0);
+    expect([...CATALOG_QUERY_STRINGS].sort()).toEqual([...new Set(read)].sort());
+
+    const template = Template.fromStack(stacksOf(appFor('staging')).api);
+    const policies = Object.values(template.findResources('AWS::CloudFront::CachePolicy')).map(
+      (resource) =>
+        (
+          resource as {
+            Properties: {
+              CachePolicyConfig: {
+                Comment?: string;
+                ParametersInCacheKeyAndForwardedToOrigin: {
+                  QueryStringsConfig: { QueryStringBehavior: string; QueryStrings?: string[] };
+                };
+              };
+            };
+          }
+        ).Properties.CachePolicyConfig,
+    );
+    const catalog = policies.find((policy) => /catalog/.test(policy.Comment ?? ''));
+    expect(catalog).toBeDefined();
+    const queries = catalog!.ParametersInCacheKeyAndForwardedToOrigin.QueryStringsConfig;
+    expect(queries.QueryStringBehavior).toBe('whitelist');
+    expect([...(queries.QueryStrings ?? [])].sort()).toEqual(
+      ['cursor', 'language', 'limit', 'q', 'tag'].sort(),
+    );
   });
 
   it('leaves out the edge, the public route and its function where it is off', () => {

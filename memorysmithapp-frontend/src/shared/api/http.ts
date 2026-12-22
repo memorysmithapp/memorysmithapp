@@ -7,6 +7,7 @@
 import { apiErrorFrom, ApiError } from './error-mapper';
 import { readTokens, type AuthConfig } from '../auth/oauth';
 import { renew } from '../auth/renewal';
+import { useFreeLimit } from './free-limit';
 
 export interface HttpConfig {
   readonly origin: string;
@@ -123,6 +124,22 @@ export async function publicRequest<T>(path: string): Promise<T> {
   return payload as T;
 }
 
+/** A write anybody makes, with no session, whose answer holds nothing (#741). */
+export async function publicPost(path: string, body: unknown): Promise<void> {
+  if (!config) throw new ApiError('INTERNAL', 'The API client was not configured', 0);
+  let response: Response;
+  try {
+    response = await fetch(`${config.origin}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError('OFFLINE', 'The application could not reach the server', 0);
+  }
+  if (!response.ok) throw apiErrorFrom(response.status, await response.json().catch(() => null));
+}
+
 /**
  * Passes an error through, ending the session first when it is the one error
  * no screen can recover from.
@@ -135,6 +152,9 @@ export async function publicRequest<T>(path: string): Promise<T> {
  */
 function unauthenticated(error: ApiError): ApiError {
   if (error.code === 'UNAUTHENTICATED') config?.onUnauthenticated?.();
+  // The free subscription's limit for the day (#705): the shell says so, and
+  // the reads of the screen stop asking until the day turns.
+  if (error.code === 'FREE_DAILY_LIMIT') useFreeLimit.getState().mark();
   return error;
 }
 

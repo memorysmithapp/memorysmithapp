@@ -42,7 +42,16 @@ import { createInflateRaw } from 'node:zlib';
 import type { ArchiveStore } from '../application/ExportNotebook.js';
 import type { StagedEntry, UploadedArchive, UploadStore } from '../application/ImportNotebook.js';
 import type { PartStore } from '../application/Uploads.js';
-import { DEFLATED, STORED, dataStartOf, readDirectory, readText, type RangeSource } from './zip.js';
+import {
+  DEFLATED,
+  STORED,
+  dataStartOf,
+  entryBytes,
+  DirectoryLookup,
+  type ZipDirectoryEntry,
+  readText,
+  type RangeSource,
+} from './zip.js';
 import { dispositionNamed } from '@memorysmithapp/kernel';
 
 /**
@@ -60,6 +69,34 @@ export const ARCHIVE_PART_BYTES = 8 * 1024 * 1024;
  */
 export const COPY_PART_BYTES = 1024 * 1024 * 1024;
 const COPY_OBJECT_MAX_BYTES = 5 * 1024 * 1024 * 1024;
+
+/**
+ * The most a deflated file entry of an import is inflated to: the largest
+ * storage quota a plan has, 2 GiB (RN-SUB-019). A file is refused only for the
+ * room the plan has left (RN-PRT-027), and no plan has room past its quota, so
+ * no file an import may keep is larger. The quota itself is asked when the
+ * staged file is kept; this bounds what is written to the stage before it.
+ */
+export const MAX_STAGED_ENTRY_BYTES = 2 * 1024 * 1024 * 1024;
+
+/** An entry that inflates past what it may: the archive cannot be read, and is refused as such. */
+class EntryTooLarge extends Error {}
+
+/**
+ * The chunks of an inflating entry, passed on as they come and counted: past
+ * `ceiling` bytes it stops, and the inflate and what feeds it stop with it.
+ */
+async function* atMost(
+  chunks: AsyncIterable<Uint8Array>,
+  ceiling: number,
+): AsyncGenerator<Uint8Array> {
+  let total = 0;
+  for await (const chunk of chunks) {
+    total += chunk.byteLength;
+    if (total > ceiling) throw new EntryTooLarge('an entry inflates past the size it declares');
+    yield chunk;
+  }
+}
 
 /**
  * Writes an object from a stream of chunks, in parts of at least
@@ -254,12 +291,22 @@ export class S3ArchiveStore implements ArchiveStore {
    * never overwritten, so this version IS the object, and deleting it destroys
    * the bytes without listing versions and without leaving a delete marker
    * (RN-PRT-020).
+   *
+   * A temporary archive, the copy of a model an import reads, wears the
+   * lifecycle tag as every upload of an import does (#729): the import deletes
+   * it, and the bucket rule expires the revision the delete leaves behind.
    */
   async write(
     key: string,
     archive: AsyncIterable<Uint8Array>,
+    options: { readonly temporary?: boolean } = {},
   ): Promise<{ versionId: string | null; bytes: number }> {
-    return writeInParts(this.s3, this.bucket, key, archive, { contentType: 'application/zip' });
+    return writeInParts(this.s3, this.bucket, key, archive, {
+      contentType: 'application/zip',
+      ...(options.temporary
+        ? { tagging: `${UPLOAD_LIFECYCLE_TAG.key}=${UPLOAD_LIFECYCLE_TAG.value}` }
+        : {}),
+    });
   }
 
   /**
@@ -393,23 +440,57 @@ export class S3UploadStore implements UploadStore {
       },
     };
 
-    let directory: Awaited<ReturnType<typeof readDirectory>>;
+    // The central directory is read a piece at a time, as entries are asked
+    // for, and never held whole.
+    let directory: DirectoryLookup;
     try {
-      directory = await readDirectory(source);
+      directory = await DirectoryLookup.of(source);
     } catch {
       return 'not-an-archive';
     }
-    const byName = new Map(directory.map((entry) => [entry.name, entry]));
+    const named = async (name: string): Promise<ZipDirectoryEntry> => {
+      const entry = await directory.entry(name);
+      if (!entry) throw new Error(`no entry ${name}`);
+      return entry;
+    };
+    const starts = new Map<string, number>();
 
     return {
-      entries: directory.map((entry) => entry.name),
-      text: async (name) => {
-        const entry = byName.get(name);
-        if (!entry) throw new Error(`no entry ${name}`);
-        return readText(source, entry);
+      names: () => directory.names(),
+      holds: (names) => directory.holds(names),
+      text: async (name) => readText(source, await named(name)),
+      // One ranged read of the whole entry, its body inflated as it arrives:
+      // the document is never held whole (#728). Each reading starts again.
+      stream: (name) => {
+        const s3 = this.s3;
+        const bucket = this.bucket;
+        return {
+          async *[Symbol.asyncIterator]() {
+            const entry = await named(name);
+            // Where its bytes start is read from its local header once.
+            const start = starts.get(name) ?? (await dataStartOf(source, entry));
+            starts.set(name, start);
+            if (entry.compressedSize === 0) return;
+            const found = await s3.send(
+              new GetObjectCommand({
+                Bucket: bucket,
+                Key: key,
+                ...(versionId ? { VersionId: versionId } : {}),
+                Range: `bytes=${start}-${start + entry.compressedSize - 1}`,
+              }),
+            );
+            const body = found.Body as (Readable & AsyncIterable<Uint8Array>) | undefined;
+            if (!body) throw new Error(`no body for the entry ${name}`);
+            try {
+              yield* entryBytes(body, entry);
+            } finally {
+              body.destroy();
+            }
+          },
+        };
       },
       stage: async (name, target): Promise<StagedEntry | null> => {
-        const entry = byName.get(name);
+        const entry = await directory.entry(name);
         if (!entry) return null;
         let start: number;
         try {
@@ -445,7 +526,10 @@ export class S3UploadStore implements UploadStore {
         if (entry.method === DEFLATED) {
           // Not what an export writes, and what a person who zipped the
           // archive again may have: inflated as it is read, written in parts.
+          // Never past the size its central directory declares, nor past the
+          // largest file a plan can keep, refused before a byte is written.
           if (entry.compressedSize === 0) return null;
+          if (entry.uncompressedSize > MAX_STAGED_ENTRY_BYTES) return null;
           const found = await this.s3.send(
             new GetObjectCommand({
               Bucket: this.bucket,
@@ -456,14 +540,23 @@ export class S3UploadStore implements UploadStore {
           );
           const body = found.Body as Readable | undefined;
           if (!body) return null;
-          const written = await writeInParts(
-            this.s3,
-            this.bucket,
-            target,
-            body.pipe(createInflateRaw()),
-            options,
-          );
-          return stagedAt(target, written.versionId ?? undefined, written.bytes);
+          const inflating = body.pipe(createInflateRaw());
+          try {
+            const written = await writeInParts(
+              this.s3,
+              this.bucket,
+              target,
+              atMost(inflating, entry.uncompressedSize),
+              options,
+            );
+            return stagedAt(target, written.versionId ?? undefined, written.bytes);
+          } catch (error) {
+            if (error instanceof EntryTooLarge) return null;
+            throw error;
+          } finally {
+            inflating.destroy();
+            body.destroy();
+          }
         }
         return null;
       },
@@ -585,7 +678,18 @@ export class S3PartStore implements PartStore {
     return started.UploadId;
   }
 
-  async signPart(key: string, multipartId: string, part: number, seconds: number): Promise<string> {
+  /**
+   * The length is signed with the address: S3 refuses a PUT whose body is
+   * longer or shorter than it, so a part cannot carry more than the declared
+   * size leaves for it, whatever the client sends.
+   */
+  async signPart(
+    key: string,
+    multipartId: string,
+    part: number,
+    bytes: number,
+    seconds: number,
+  ): Promise<string> {
     const signed = await getSignedUrl(
       this.signer,
       new UploadPartCommand({
@@ -593,6 +697,7 @@ export class S3PartStore implements PartStore {
         Key: key,
         UploadId: multipartId,
         PartNumber: part,
+        ContentLength: bytes,
       }),
       { expiresIn: seconds },
     );
@@ -631,7 +736,15 @@ export class S3PartStore implements PartStore {
     return listed;
   }
 
-  async completeMultipart(key: string, multipartId: string): Promise<string> {
+  /**
+   * Joins the parts, then reads back the size of the revision it wrote: the
+   * finish holds the whole to the size declared at the start, and only the
+   * store knows what the parts added up to.
+   */
+  async completeMultipart(
+    key: string,
+    multipartId: string,
+  ): Promise<{ versionId: string; bytes: number }> {
     const parts: Array<{ PartNumber: number; ETag: string }> = [];
     let marker: string | undefined;
     do {
@@ -661,7 +774,13 @@ export class S3PartStore implements PartStore {
     if (!completed.VersionId) {
       throw new Error(`Bucket ${this.bucket} returned no VersionId: versioning must be enabled`);
     }
-    return completed.VersionId;
+    const head = await this.s3.send(
+      new HeadObjectCommand({ Bucket: this.bucket, Key: key, VersionId: completed.VersionId }),
+    );
+    if (head.ContentLength === undefined) {
+      throw new Error(`Bucket ${this.bucket} answered no size for the joined upload`);
+    }
+    return { versionId: completed.VersionId, bytes: head.ContentLength };
   }
 
   async abortMultipart(key: string, multipartId: string): Promise<void> {

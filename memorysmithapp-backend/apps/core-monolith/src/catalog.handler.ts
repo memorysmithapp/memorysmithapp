@@ -13,7 +13,12 @@ import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { S3Client } from '@aws-sdk/client-s3';
 import { Hono } from 'hono';
 import { handle } from 'hono/aws-lambda';
-import { DEPLOYMENT_HEADERS, deploymentFromVariables } from '@memorysmithapp/contracts';
+import {
+  DEPLOYMENT_HEADERS,
+  deploymentFromVariables,
+  EDGE_SECRET_VARIABLE,
+  guardedByEdge,
+} from '@memorysmithapp/contracts';
 import { operationErrorHandler, operationLog } from '@memorysmithapp/observability/hono';
 import { DynamoCatalogStore } from '@memorysmithapp/svc-portability/adapters/catalog';
 import { createPublicCatalogRoutes } from '@memorysmithapp/svc-portability/adapters/catalog-http';
@@ -61,4 +66,5 @@ app.route(
   ),
 );
 
-export const handler = handle(app);
+// Only the catalog's own edge reaches it where the WAF is in front (#709).
+export const handler = guardedByEdge(handle(app), process.env[EDGE_SECRET_VARIABLE]);

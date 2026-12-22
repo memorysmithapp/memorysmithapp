@@ -94,6 +94,8 @@ export class Notebook {
    * the way it keeps the counters (ADR-010): read model, never maintained here.
    */
   private _contentChangedAt: Instant | null = null;
+  /** Archived notes per folder (#740), read model like the note counts. */
+  private _archivedCounts: ReadonlyMap<string, number> = new Map();
 
   static create(input: {
     id: NotebookId;
@@ -147,6 +149,8 @@ export class Notebook {
     folders: Folder[];
     limits: Map<string, NotebookRoleLimit>;
     noteCounts: Map<string, number>;
+    /** How many of them are archived (#740), counted by the relay as they are. */
+    archivedCounts?: Map<string, number> | undefined;
     notebookNoteCount: number;
     templatedFolderIds: ReadonlySet<string>;
     hasGuidance: boolean;
@@ -180,6 +184,7 @@ export class Notebook {
       [...(input.tags ?? [])],
     );
     notebook._contentChangedAt = input.contentChangedAt ?? null;
+    notebook._archivedCounts = input.archivedCounts ?? new Map();
     return notebook;
   }
 
@@ -244,6 +249,11 @@ export class Notebook {
 
   noteCountOf(folderId: FolderId): number {
     return this._noteCounts.get(folderId.value) ?? 0;
+  }
+
+  /** How many notes of the folder are archived (RN-KNW-120). */
+  archivedCountOf(folderId: FolderId): number {
+    return this._archivedCounts.get(folderId.value) ?? 0;
   }
 
   /** The notebook-wide counter, kept in its own item so it is not a bottleneck. */

@@ -105,6 +105,13 @@ export function ConnectionsDialog({ open, onClose }: { open: boolean; onClose: (
                     date: when.format(new Date(connection.lastUsedAt)),
                   })}
                 </span>
+                {/* Allowed at addresses no assistant MemorySmith knows has
+                    (#708, RN-AGT-090): the person typed the word for it. */}
+                {connection.unexpectedAddresses ? (
+                  <span className="connections-unexpected">
+                    {t('connections.unexpected', connection.unexpectedAddresses)}
+                  </span>
+                ) : null}
               </div>
               <Button variant="quiet" onClick={() => setAsking(connection)}>
                 {t('connections.disconnect')}

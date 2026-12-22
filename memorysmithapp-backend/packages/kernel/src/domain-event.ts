@@ -124,6 +124,9 @@ export const KNOWLEDGE_EVENT_TYPES = [
   'NoteUpdated',
   'NoteReordered',
   'NoteMoved',
+  // Set aside and brought back (#740): a state of the note, never a revision.
+  'NoteArchived',
+  'NoteUnarchived',
   'NoteDeleted',
   /**
    * RETIRED in 0.6.0 with restoring, which lost its object when deleting
@@ -137,10 +140,15 @@ export const KNOWLEDGE_EVENT_TYPES = [
 export const DISCOVERY_EVENT_TYPES = ['NoteLinksResolved', 'NoteIndexed', 'LinkBroken'] as const;
 
 /**
- * A model notebook published to the community catalog, and withdrawn from it:
- * what anybody on the internet reads, so the trail says who decided it.
+ * A model notebook published to the community catalog, and withdrawn from it,
+ * by its owner or by the operator of the installation (RN-PRT-100): what
+ * anybody on the internet reads, so the trail says who decided it.
  */
-export const PORTABILITY_EVENT_TYPES = ['ModelPublished', 'ModelWithdrawn'] as const;
+export const PORTABILITY_EVENT_TYPES = [
+  'ModelPublished',
+  'ModelWithdrawn',
+  'ModelWithdrawnByOperator',
+] as const;
 
 export const DOMAIN_EVENT_TYPES = [
   ...ACCESS_EVENT_TYPES,

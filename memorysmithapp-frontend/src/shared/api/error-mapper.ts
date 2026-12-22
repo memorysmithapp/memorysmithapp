@@ -14,7 +14,9 @@ export type ErrorCode =
   | 'LIMIT_EXCEEDED'
   | 'INTERNAL'
   | 'OFFLINE'
-  | 'UNAUTHENTICATED';
+  | 'UNAUTHENTICATED'
+  /** A person of the free subscription past its daily limit of requests (#705). */
+  | 'FREE_DAILY_LIMIT';
 
 export class ApiError extends Error {
   constructor(
@@ -33,9 +35,44 @@ export class ApiError extends Error {
   }
 }
 
+/** The content of an archived note, which an agent is not given (RN-KNW-121). */
+export function isArchivedRefusal(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  return (error.details as { code?: unknown } | null | undefined)?.code === 'ARCHIVED';
+}
+
+/** Why a `403` refused: the one refusal that is allowed to say why. */
+function reasonOf(error: ApiError): string | null {
+  const details = error.details as { reason?: unknown } | null | undefined;
+  return typeof details?.reason === 'string' ? details.reason : null;
+}
+
+/**
+ * A write refused because the free subscription keeps nothing (#705). The
+ * session reads that subscription, so its existence is no secret and the API
+ * answers `403` with the reason.
+ */
+export function isFreeRefusal(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.code === 'FORBIDDEN' &&
+    error.status === 403 &&
+    reasonOf(error) === 'free'
+  );
+}
+
+/** The daily limit of requests of the free subscription, reached (#705). */
+export function isFreeDailyLimit(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'FREE_DAILY_LIMIT';
+}
+
 /** The i18n key each code maps to. The message itself lives in the locales. */
 export function messageKeyOf(error: unknown): string {
   if (!(error instanceof ApiError)) return 'errors.unexpected';
+  if (isFreeRefusal(error)) return 'free.errors.readOnly';
+  if (error.code === 'FORBIDDEN' && error.status === 403 && reasonOf(error) === 'edition') {
+    return 'free.errors.edition';
+  }
   switch (error.code) {
     case 'VALIDATION':
       return 'errors.validation';
@@ -54,6 +91,8 @@ export function messageKeyOf(error: unknown): string {
       return 'errors.unauthenticated';
     case 'OFFLINE':
       return 'errors.offline';
+    case 'FREE_DAILY_LIMIT':
+      return 'free.errors.dailyLimit';
     default:
       return 'errors.unexpected';
   }

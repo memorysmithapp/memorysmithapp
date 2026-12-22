@@ -34,6 +34,9 @@ const OPENING_FENCE = new RegExp(`^(${CONTAINER})(\`{3,}|~{3,})(.*?)\r?$`);
 /** A closing fence: a run and nothing after it but whitespace. */
 const CLOSING_FENCE = new RegExp(`^${CONTAINER}(\`{3,}|~{3,})[ \t]*\r?$`);
 
+const BACKTICK = 0x60;
+const BACKSLASH = 0x5c;
+
 interface OpenFence {
   readonly char: string;
   readonly length: number;
@@ -73,7 +76,8 @@ export function codeRanges(markdown: string): Array<[number, number]> {
       if (fence && !(run[0] === '`' && info.includes('`'))) {
         open = { char: run[0] ?? '`', length: run.length, start: at + prefix.length };
       } else {
-        ranges.push(...codeSpans(line, at));
+        // One by one: a line of many spans holds more than a call takes arguments.
+        for (const span of codeSpans(line, at)) ranges.push(span);
       }
     }
     at = end + 1;
@@ -95,23 +99,47 @@ export function codeRanges(markdown: string): Array<[number, number]> {
  * later would erase every link in between, which is the expensive mistake.
  */
 function codeSpans(line: string, offset: number): Array<[number, number]> {
-  const runs = [...line.matchAll(/`+/g)].map((match) => {
-    const index = match.index ?? 0;
-    return { index, length: match[0].length };
-  });
-  const spans: Array<[number, number]> = [];
+  const runs: Array<{ index: number; length: number }> = [];
+  for (let at = line.indexOf('`'); at !== -1;) {
+    let end = at + 1;
+    while (line.charCodeAt(end) === BACKTICK) end += 1;
+    runs.push({ index: at, length: end - at });
+    at = line.indexOf('`', end);
+  }
 
+  // Where each length of run stands, so the run that closes another is found
+  // by moving forward through the runs of its length, never by reading the
+  // rest of the line again from every run.
+  const byLength = new Map<number, number[]>();
+  runs.forEach((run, index) => {
+    const held = byLength.get(run.length);
+    if (held) held.push(index);
+    else byLength.set(run.length, [index]);
+  });
+  const passed = new Map<number, number>();
+  const nextOfLength = (length: number, after: number): number => {
+    const indices = byLength.get(length);
+    if (!indices) return -1;
+    let cursor = passed.get(length) ?? 0;
+    while (cursor < indices.length && (indices[cursor] ?? Infinity) <= after) cursor += 1;
+    passed.set(length, cursor);
+    return indices[cursor] ?? -1;
+  };
+
+  const spans: Array<[number, number]> = [];
   for (let i = 0; i < runs.length; i++) {
     const run = runs[i];
     if (!run) continue;
     // A backslash in front escapes ONE backtick, and the rest of the run may
     // still open a span.
-    const escaped = /(^|[^\\])(\\\\)*\\$/.test(line.slice(0, run.index));
+    let backslashes = 0;
+    while (line.charCodeAt(run.index - 1 - backslashes) === BACKSLASH) backslashes += 1;
+    const escaped = backslashes % 2 === 1;
     const start = escaped ? run.index + 1 : run.index;
     const length = escaped ? run.length - 1 : run.length;
     if (length === 0) continue;
 
-    const close = runs.findIndex((other, j) => j > i && other.length === length);
+    const close = nextOfLength(length, i);
     if (close === -1) continue;
     const closing = runs[close];
     if (!closing) continue;

@@ -1,6 +1,6 @@
 {
   "name": "@memorysmithapp/infra",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "private": true,
   "type": "module",
   "description": "All CDK for MemorySmith: stacks, constructs, IAM policies and the pipeline, and the commands that deliver it.",
@@ -20,7 +20,8 @@
     "publish-release": "tsx commands/publish-release.ts",
     "activate-cost-tags": "tsx commands/activate-cost-tags.ts",
     "destroy-staging": "tsx commands/destroy-staging.ts",
-    "destroy-installation": "tsx commands/destroy-installation.ts"
+    "destroy-installation": "tsx commands/destroy-installation.ts",
+    "check-sign-in": "tsx commands/check-sign-in.ts"
   },
   "dependencies": {
     "@aws-sdk/client-cloudformation": "^3.1165.0",

@@ -11,7 +11,12 @@ import {
   HttpKnowledgeGateway,
   HttpWorkGateway,
 } from '../adapters/http-gateways.js';
-import { deploymentFromVariables, type Deployment } from '@memorysmithapp/contracts';
+import {
+  deploymentFromVariables,
+  EDGE_SECRET_VARIABLE,
+  edgeHeaders,
+  type Deployment,
+} from '@memorysmithapp/contracts';
 import { McpToolAdapter } from '../mcp/tools.js';
 import { SERVICE_VERSION } from '../mcp/environment.js';
 import { communityOf } from '../config.js';
@@ -25,6 +30,15 @@ function internalApiOrigin(env: NodeJS.ProcessEnv): string {
   return origin;
 }
 
+/**
+ * What every call to the core carries: where the WAF is in front, the core is
+ * at the address API Gateway gave it and refuses a request without the header
+ * of its distribution, which this function was given too (#709, ADR-040).
+ */
+function coreHeaders(env: NodeJS.ProcessEnv): Record<string, string> {
+  return edgeHeaders(env[EDGE_SECRET_VARIABLE]);
+}
+
 /** The deployment this function runs in, as the infrastructure declared it (23.3). */
 export function deploymentOf(env: NodeJS.ProcessEnv = process.env): Deployment {
   return deploymentFromVariables(env, SERVICE_VERSION);
@@ -32,13 +46,14 @@ export function deploymentOf(env: NodeJS.ProcessEnv = process.env): Deployment {
 
 export function buildToolAdapter(env: NodeJS.ProcessEnv = process.env): McpToolAdapter {
   const origin = internalApiOrigin(env);
+  const headers = coreHeaders(env);
   return new McpToolAdapter(
     {
-      access: new HttpAccessGateway(origin),
-      knowledge: new HttpKnowledgeGateway(origin),
-      discovery: new HttpDiscoveryGateway(origin),
-      audit: new HttpAuditGateway(origin),
-      work: new HttpWorkGateway(origin),
+      access: new HttpAccessGateway(origin, headers),
+      knowledge: new HttpKnowledgeGateway(origin, headers),
+      discovery: new HttpDiscoveryGateway(origin, headers),
+      audit: new HttpAuditGateway(origin, headers),
+      work: new HttpWorkGateway(origin, headers),
     },
     deploymentOf(env),
     (env['UPLOADS_ORIGIN'] ?? '').replace(/\/$/, '') || null,
@@ -51,5 +66,5 @@ export function buildConnectorBinder(
   sign: RequestSigner,
   env: NodeJS.ProcessEnv = process.env,
 ): HttpConnectorBinder {
-  return new HttpConnectorBinder(internalApiOrigin(env), sign);
+  return new HttpConnectorBinder(internalApiOrigin(env), sign, fetch, coreHeaders(env));
 }

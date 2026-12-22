@@ -12,12 +12,16 @@
  */
 
 import { Hono, type Context, type Next } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { etag } from 'hono/etag';
 import { DomainError, httpStatusFor, ok } from '@memorysmithapp/kernel';
 import {
   DEPLOYMENT_HEADERS,
   type Deployment,
   type HealthDto,
+  SIGN_IN_FAILURE_MAX_BYTES,
+  INVITATION_REFUSALS_ROUTE,
+  SIGN_IN_FAILURES_ROUTE,
   WORK_PROFILE_HEADER,
   WORK_SESSION_HEADER,
   CONNECTION_REVOKED,
@@ -54,12 +58,21 @@ import {
 import type { NotebookWriter } from '@memorysmithapp/svc-portability/application/import';
 import type { FileKeeper } from '@memorysmithapp/svc-portability/application/uploads';
 import {
+  createPlatformCatalogRoutes,
   createPublicCatalogRoutes,
+  type PlatformCaller,
+  type PlatformCatalogUseCases,
   type PublicCatalogUseCases,
 } from '@memorysmithapp/svc-portability/adapters/catalog-http';
 import { annotate, type Channel, webClientOf } from '@memorysmithapp/observability';
 import { operationErrorHandler, operationLog } from '@memorysmithapp/observability/hono';
+import { signInFailureFieldsOf } from './sign-in-failures.js';
 import { connectorRouteOf, targetsOf, WRITE_METHODS } from './work-gate.js';
+import {
+  freeWriteRefusal,
+  isFreeSubscription,
+  type DailyLimitRefusal,
+} from '@memorysmithapp/svc-access/application/free';
 import { isCommunityPath } from './catalog.js';
 
 export interface AppDependencies {
@@ -78,11 +91,21 @@ export interface AppDependencies {
    */
   readonly publicCatalog: PublicCatalogUseCases;
   /**
+   * What the platform administrator does to the catalog (RN-PRT-100):
+   * withdrawing a published model, through the routes of the platform.
+   */
+  readonly platformCatalog: PlatformCatalogUseCases;
+  /**
    * Whether this installation keeps a community catalog. Off, every path of the
    * community answers 404 before it reaches a route, whoever asks; absent, it
    * is on.
    */
   readonly community?: boolean;
+  /**
+   * Records that an address wants no other invitation, by the token of its
+   * message (#741); absent where no person invites.
+   */
+  readonly refuseInvitations?: (token: unknown) => Promise<void>;
   /** The display name of an account, which the catalog shows of an author (#357). */
   readonly nameOf: (email: string) => Promise<string | null>;
   /** Stage 1 of authorization, for the routes that need a notebook decision. */
@@ -118,6 +141,15 @@ export interface AppDependencies {
     noteId: string,
   ) => Promise<boolean>;
   /**
+   * Why the content of a note is not given to an agent, or null when it is: an
+   * archived note is refused (RN-KNW-121), and only Knowledge knows it is one.
+   */
+  readonly archivedNoteRefusal: (
+    request: KnowledgeRequest,
+    notebookId: string,
+    noteId: string,
+  ) => Promise<DomainError | null>;
+  /**
    * What an import writes a notebook with. It is built here, per request, because
    * it joins two contexts that may not import each other.
    */
@@ -149,6 +181,11 @@ export interface AppDependencies {
     session: AccessRequest,
     path: string,
   ) => Promise<DomainError | null>;
+  /**
+   * Counts a request of a person of the free subscription, answering why it
+   * may not run today, or null (#705, RN-SUB-028). Absent, nothing is counted.
+   */
+  readonly countFreeRequest?: (session: AccessRequest) => Promise<DailyLimitRefusal | null>;
 }
 
 /** The notebook a Knowledge, Discovery or Audit path addresses, when it addresses one. */
@@ -160,6 +197,7 @@ type Variables = {
   audit: AuditRequest;
   discovery: DiscoveryRequest;
   portability: PortabilityRequest;
+  platformCaller: PlatformCaller;
 };
 
 function fail(c: Context, error: DomainError): Response {
@@ -211,6 +249,46 @@ async function disconnectedAnswer(
   if (!refused) return null;
   c.header('WWW-Authenticate', 'Bearer error="invalid_token", error_description="disconnected"');
   return c.json({ code: CONNECTION_REVOKED, message: refused.message }, 401);
+}
+
+/**
+ * A request past the daily limit of the free subscription, answered 429 until
+ * the day turns (#705, RN-SUB-028), or null when it may run.
+ */
+async function dailyLimitAnswer(
+  c: Context,
+  deps: AppDependencies,
+  session: AccessRequest,
+): Promise<Response | null> {
+  if (!deps.countFreeRequest || !session.context) return null;
+  if (!isFreeSubscription(session.context.subscriptionId.value)) return null;
+  const refused = await deps.countFreeRequest(session);
+  if (!refused) return null;
+  const seconds = Math.max(1, Math.ceil((Date.parse(refused.retryAt) - Date.now()) / 1000));
+  c.header('Retry-After', String(seconds));
+  return c.json(
+    { code: refused.code, message: refused.message, details: { retryAt: refused.retryAt } },
+    429,
+  );
+}
+
+/**
+ * The routes that carry a read in the body of a POST, the only ones of that
+ * method a person of the free subscription reaches (RN-SUB-027): a Work
+ * session or a print reads nothing new and keeps something, and is refused.
+ */
+const FREE_READS: ReadonlySet<string> = new Set([
+  'POST /knowledge/notebooks/:v/tables/:t/query',
+  'POST /knowledge/notebooks/:v/dashboards/:d/data',
+  'POST /discovery/notebooks/:v/search',
+  'POST /portability/transfers/:t/download',
+]);
+
+/** Whether a request would keep something, by the map of every route that writes (#623). */
+function keepsSomething(method: string, path: string): boolean {
+  if (!WRITE_METHODS.has(method)) return false;
+  const route = connectorRouteOf(method, path)?.route;
+  return !route || !FREE_READS.has(`${route.method} ${route.path}`);
 }
 
 /** The methods that only read; every other one may change something. */
@@ -266,6 +344,9 @@ async function connectorWriteRefusal(
       ctx: request.ctx,
       sessionId,
       write: { tools: route?.tools ?? [], ...target },
+      // The profile the write is made as, which picks its intent when the
+      // intents that release it work as different ones (#710).
+      profile: c.req.header(WORK_PROFILE_HEADER)?.trim() || null,
     });
     if (!checked.ok) return checked.error;
   }
@@ -330,6 +411,40 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
   );
 
   /**
+   * A sign-in that failed at the provider, told by the callback of the
+   * interface (#735). Anybody may send it, since the sign-in failed and there
+   * is no session: it reads a small body, writes what has a shape on the line
+   * of this request, and answers the same whatever it held.
+   */
+  app.post(
+    SIGN_IN_FAILURES_ROUTE,
+    bodyLimit({
+      maxSize: SIGN_IN_FAILURE_MAX_BYTES,
+      onError: (c) => c.body(null, 413),
+    }),
+    async (c) => {
+      const report: unknown = await c.req.json().catch(() => null);
+      annotate(signInFailureFieldsOf(report, c.req.header('user-agent')));
+      return c.body(null, 204);
+    },
+  );
+
+  /**
+   * An address that asks for no other invitation (#741, RN-SUB-040). It has no
+   * account, so there is no session: the token of the message it received says
+   * which address it is, and the answer is the same whatever the token held.
+   */
+  app.post(
+    INVITATION_REFUSALS_ROUTE,
+    bodyLimit({ maxSize: 512, onError: (c) => c.body(null, 413) }),
+    async (c) => {
+      const body = (await c.req.json().catch(() => null)) as { token?: unknown } | null;
+      await deps.refuseInvitations?.(body?.token);
+      return c.body(null, 204);
+    },
+  );
+
+  /**
    * The preflight. The HTTP API is what adds the CORS headers, but the default
    * route captures every method, so OPTIONS still reaches us and has to be
    * answered: a 404 here fails the preflight, and with it every browser call
@@ -369,6 +484,8 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
     annotateCaller(deps, session.value);
     const disconnected = await disconnectedAnswer(c, deps, session.value);
     if (disconnected) return disconnected;
+    const limited = await dailyLimitAnswer(c, deps, session.value);
+    if (limited) return limited;
     // A connector's token acts on no account (#646): a write here is refused
     // whatever its session, and the platform is not there for it even when
     // its person administers it. The binding of the proxy never reaches this
@@ -401,6 +518,8 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
       annotateCaller(deps, session.value);
       const disconnected = await disconnectedAnswer(c, deps, session.value);
       if (disconnected) return disconnected;
+      const limited = await dailyLimitAnswer(c, deps, session.value);
+      if (limited) return limited;
       c.set('access', session.value);
 
       const found = await deps.resolveContext(session.value);
@@ -462,17 +581,34 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
       const request =
         (addressed ? await deps.openSharedNotebook(resolved.value, addressed) : null) ??
         resolved.value;
+      // The free subscription keeps nothing of a person (#705, RN-SUB-027):
+      // whatever the role and whoever sends it, a write that would land in it
+      // is refused. A notebook shared with the person lands where it lives.
+      if (
+        isFreeSubscription(request.subscription.subscriptionId.value) &&
+        keepsSomething(c.req.method, c.req.path)
+      ) {
+        return fail(c, freeWriteRefusal());
+      }
       c.set('knowledge', request);
       const canRead = (notebookId: string): Promise<boolean> =>
         deps.canReadNotebook(request, notebookId);
+      // A connector asks, whether its token is bound to a person or not: a
+      // person's own session always has an authorship with no agent.
+      const forAgent = !authorship.ok || authorship.value.agent !== null;
+      const contentRefusal = async (notebookId: string, noteId: string) =>
+        forAgent ? deps.archivedNoteRefusal(request, notebookId, noteId) : null;
       c.set('audit', {
         subscription: request.subscription,
         canRead,
+        // A request opened through a share is a guest's (RN-ACC-026).
+        guest: request.ctx.share !== undefined,
         // The whole chain in one question: the notebook the caller addressed,
         // and the note that notebook holds at this instant.
         holdsNote: async (notebookId: string, noteId: string) =>
           (await canRead(notebookId)) &&
           (await deps.notebookHoldsNote(request, notebookId, noteId)),
+        contentRefusal,
         timelineSources: async () =>
           deps.timelineSourcesFor ? deps.timelineSourcesFor(request) : [],
       });
@@ -481,6 +617,7 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
         // Discovery holds no notebook, so whether the caller may read one is
         // answered by the context that owns it.
         canRead,
+        forAgent,
         // The person and the connector of an agent's request, which is what
         // records an agent's activity for the graph (#495, RN-AGT-001).
         agent:
@@ -504,6 +641,7 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
         canRead: async (notebookId: string) =>
           (await canRead(notebookId)) ||
           (await deps.openSharedNotebook(resolved.value, notebookId)) !== null,
+        contentRefusal,
         authorship: resolved.value.authorship,
         write: deps.notebookWriterFor(resolved.value),
         files: deps.fileKeeperFor(resolved.value),
@@ -522,6 +660,24 @@ export function createApp(deps: AppDependencies): Hono<{ Variables: Variables }>
     },
   );
 
+  /**
+   * The platform administrator withdraws a published model (RN-PRT-100). It is
+   * a route of the platform, behind the session of Access, whose session
+   * carries no subscription (INV-12): the catalog entry names the one the
+   * withdrawal writes in, and a connector's token never reaches it (#646).
+   */
+  app.use(
+    '/access/platform/catalog/*',
+    async (c: Context<{ Variables: Variables }>, next: Next) => {
+      const session = c.get('access');
+      c.set('platformCaller', {
+        userId: session.profile.userId,
+        isPlatformAdmin: session.profile.isPlatformAdmin,
+      });
+      await next();
+    },
+  );
+  app.route('/access/platform/catalog', createPlatformCatalogRoutes(deps.platformCatalog));
   app.route('/access', createAccessRoutes(deps.accessUseCases));
   app.route('/knowledge', createKnowledgeRoutes(deps.knowledgeUseCases));
   app.route('/discovery', createDiscoveryRoutes(deps.discoveryUseCases));
