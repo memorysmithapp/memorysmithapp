@@ -35,7 +35,12 @@ import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { unmarshall } from '@aws-sdk/util-dynamodb';
 import { parseArgs } from 'node:util';
 import { readCosts, readsByMemberAccount } from './lib/cost-explorer.js';
-import { declaredAccounts, declaredEnvironment, stackIdOf } from './lib/environments.js';
+import {
+  declaredAccounts,
+  declaredEnvironment,
+  physicalNameOf,
+  stackIdOf,
+} from './lib/environments.js';
 import { accountRefusal } from './lib/maintenance.js';
 import {
   costLines,
@@ -207,7 +212,7 @@ async function readPeople(): Promise<{
   });
 
   const access = await scan({
-    TableName: `mv-access-${environment}`,
+    TableName: physicalNameOf(environment, 'mv-access'),
     FilterExpression: 'entity IN (:subscription, :connector, :shared)',
     ExpressionAttributeValues: {
       ':subscription': { S: 'SUBSCRIPTION' },
@@ -215,8 +220,8 @@ async function readPeople(): Promise<{
       ':shared': { S: 'SHARED' },
     },
     ProjectionExpression:
-      'PK, SK, entity, subscriptionId, ownerId, #status, quota, clientName, expiresAt, #state, granteeUserId',
-    ExpressionAttributeNames: { '#status': 'status', '#state': 'state' },
+      'PK, SK, entity, subscriptionId, ownerId, #status, quota, #type, enterpriseId, clientName, expiresAt, #state, granteeUserId',
+    ExpressionAttributeNames: { '#status': 'status', '#state': 'state', '#type': 'type' },
   });
   const subscriptions = access
     .filter((item) => item['entity'] === 'SUBSCRIPTION' && item['SK'] === 'META')
@@ -225,6 +230,8 @@ async function readPeople(): Promise<{
       ownerId: String(item['ownerId']),
       status: String(item['status']),
       quota: String(item['quota']),
+      ...(item['type'] ? { type: String(item['type']) } : {}),
+      ...(item['enterpriseId'] ? { enterpriseId: String(item['enterpriseId']) } : {}),
     }));
   const connectors = access
     .filter((item) => item['entity'] === 'CONNECTOR_BINDING' && item['expiresAt'])
@@ -240,7 +247,7 @@ async function readPeople(): Promise<{
   // The keys alone: a notebook's name is the customer's.
   const notebooks = (
     await scan({
-      TableName: `mv-knowledge-${environment}`,
+      TableName: physicalNameOf(environment, 'mv-knowledge'),
       FilterExpression: 'entity = :notebook',
       ExpressionAttributeValues: { ':notebook': { S: 'NOTEBOOK' } },
       ProjectionExpression: 'PK',
@@ -250,7 +257,7 @@ async function readPeople(): Promise<{
   // Who wrote when, and through what: the payload, which names notes, is never read.
   const events = (
     await scan({
-      TableName: `mv-audit-${environment}`,
+      TableName: physicalNameOf(environment, 'mv-audit'),
       ProjectionExpression: '#a.#u, #a.#g.#c, #at, #type',
       ExpressionAttributeNames: {
         '#a': 'authorship',

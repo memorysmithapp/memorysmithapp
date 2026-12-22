@@ -8,7 +8,7 @@ import type {
   GetCostAndUsageCommandInput,
   GetCostAndUsageCommandOutput,
 } from '@aws-sdk/client-cost-explorer';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -499,6 +499,23 @@ describe('the subscriptions', () => {
     expect(caio.lastActivity).toBe('');
   });
 
+  it('counts as signed in a person of the provider, who never replaces a password, once they wrote (#737)', () => {
+    const federated = {
+      ...input,
+      accounts: input.accounts.map((record) =>
+        record.userId === 'ana' ? { ...record, status: 'FORCE_CHANGE_PASSWORD' } : record,
+      ),
+    };
+    const ana = peopleRows(federated).find((row) => row.email.startsWith('ana'))!;
+    expect(ana.passwordReplaced).toBe(false);
+    expect(ana.signedIn).toBe(true);
+    expect(ana.lastActivity).toBe('2026-11-12T00:00:00.000Z');
+    expect(
+      peopleTotals(peopleRows(federated), federated, new Date('2026-11-25T00:00:00Z'))
+        .neverSignedIn,
+    ).toBe(1);
+  });
+
   it('counts the people of a month: accounts by then, and who wrote or refreshed in it', () => {
     expect(peopleOfMonth('2026-11', input)).toEqual({ accounts: 4, active: 2 });
     expect(peopleOfMonth('2026-10', input)).toEqual({ accounts: 3, active: 0 });
@@ -511,6 +528,7 @@ describe('the subscriptions', () => {
       accounts: 4,
       neverSignedIn: 1,
       subscriptions: 4,
+      storages: 0,
       notebooks: 3,
       active7: 1,
       active30: 2,
@@ -520,6 +538,51 @@ describe('the subscriptions', () => {
     expect(text).toContain('Ana <ana@example.com>');
     expect(text).toContain('active 1GB');
     expect(text).toContain('reads are not');
+    expect(text).not.toContain('Enterprise subscription');
+  });
+
+  it('shows on the enterprise edition the enterprise subscription, and each member with their storage (#707)', () => {
+    const enterprise = {
+      ...input,
+      subscriptions: [
+        {
+          subscriptionId: 'ENT',
+          ownerId: 'platform',
+          status: 'active',
+          quota: '1GB',
+          type: 'enterprise',
+        },
+        ...input.subscriptions.map((sub) => ({ ...sub, type: 'enterprise', enterpriseId: 'ENT' })),
+      ],
+    };
+    const rows = peopleRows(enterprise);
+    expect(rows[0]!.subscription).toEqual({ status: 'active', quota: '1GB', storage: true });
+    const totals = peopleTotals(rows, enterprise, new Date('2026-11-25T00:00:00Z'));
+    expect(totals).toMatchObject({
+      subscriptions: 1,
+      storages: 4,
+      enterprise: { subscriptionId: 'ENT', status: 'active', members: 4 },
+    });
+    const text = peopleLines({ environment: 'production', rows, totals }).join('\n');
+    expect(text).toContain('Enterprise subscription ENT: active, 4 member storage(s)');
+    expect(text).toContain('storage active 1GB');
+    expect(text).toContain('1 subscriptions, 4 storages of members');
+  });
+});
+
+describe('the names of the resources', () => {
+  it('are built by physicalNameOf in every command, so an installation reaches its own (#737)', () => {
+    const commands = join(import.meta.dirname, '../commands');
+    const sources = [
+      ...readdirSync(commands)
+        .filter((file) => file.endsWith('.ts'))
+        .map((file) => join(commands, file)),
+      ...readdirSync(join(commands, 'lib'))
+        .filter((file) => file.endsWith('.ts'))
+        .map((file) => join(commands, 'lib', file)),
+    ];
+    const byHand = sources.filter((file) => /[`'"]mv-[a-z]+-\$\{/.test(readFileSync(file, 'utf8')));
+    expect(byHand).toEqual([]);
   });
 });
 

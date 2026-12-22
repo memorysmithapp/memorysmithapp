@@ -307,6 +307,9 @@ export interface SubscriptionRecord {
   readonly ownerId: string;
   readonly status: string;
   readonly quota: string;
+  readonly type?: string;
+  /** The enterprise subscription a member's storage belongs to (#707). */
+  readonly enterpriseId?: string;
 }
 
 export interface ConnectorRecord {
@@ -328,12 +331,19 @@ export interface PersonRow {
   readonly name?: string;
   readonly created: string;
   readonly passwordReplaced: boolean;
+  /** Replaced the temporary password, wrote, or connected an assistant (#737). */
+  readonly signedIn: boolean;
   readonly modified: string;
   /** The latest authored event or connector refresh, empty when there is none. */
   readonly lastActivity: string;
   readonly writes: number;
   readonly through: readonly string[];
-  readonly subscription?: { readonly status: string; readonly quota: string };
+  /** What the account owns: a subscription, or on the enterprise edition the storage of a member (#707). */
+  readonly subscription?: {
+    readonly status: string;
+    readonly quota: string;
+    readonly storage?: boolean;
+  };
   readonly notebooks: number;
   readonly sharedWithThem: number;
 }
@@ -341,7 +351,16 @@ export interface PersonRow {
 export interface PeopleTotals {
   readonly accounts: number;
   readonly neverSignedIn: number;
+  /** Subscriptions, the storages of members aside. */
   readonly subscriptions: number;
+  /** The storages of the members of the enterprise subscription (#707). */
+  readonly storages: number;
+  /** The enterprise subscription, which no account owns, and how many storages it holds. */
+  readonly enterprise?: {
+    readonly subscriptionId: string;
+    readonly status: string;
+    readonly members: number;
+  };
   readonly notebooks: number;
   readonly active7: number;
   readonly active30: number;
@@ -385,7 +404,11 @@ export function peopleRows(input: {
     const events = byAuthor.get(account.userId) ?? [];
     const writing = events.filter((event) => event.type !== REQUEST);
     const passwordReplaced = account.status !== 'FORCE_CHANGE_PASSWORD';
-    const lastActivity = passwordReplaced
+    // A person who signs in through the organization's provider never replaces
+    // the temporary password of the account the provider is linked to (#737):
+    // having written, or connected an assistant, says they signed in.
+    const signedIn = passwordReplaced || writing.length > 0 || connectors.length > 0;
+    const lastActivity = signedIn
       ? latest([
           ...events.map((event) => event.at),
           ...connectors.map((connector) => refreshedAt(connector.expiresAt)),
@@ -402,19 +425,26 @@ export function peopleRows(input: {
       ...(account.name && account.name !== account.email ? { name: account.name } : {}),
       created: account.created,
       passwordReplaced,
+      signedIn,
       modified: account.modified,
       lastActivity,
       writes: writing.length,
       through,
       ...(subscription
-        ? { subscription: { status: subscription.status, quota: subscription.quota } }
+        ? {
+            subscription: {
+              status: subscription.status,
+              quota: subscription.quota,
+              ...(subscription.enterpriseId ? { storage: true } : {}),
+            },
+          }
         : {}),
       notebooks: subscription ? (notebooks.get(subscription.subscriptionId) ?? 0) : 0,
       sharedWithThem: shares.get(account.userId) ?? 0,
     };
   });
 
-  const group = (row: PersonRow): number => (row.writes > 0 ? 0 : row.passwordReplaced ? 1 : 2);
+  const group = (row: PersonRow): number => (row.writes > 0 ? 0 : row.signedIn ? 1 : 2);
   return rows.sort(
     (a, b) =>
       group(a) - group(b) ||
@@ -467,10 +497,25 @@ export function peopleTotals(
         until,
       ),
     ).length;
+  const storages = input.subscriptions.filter((sub) => sub.enterpriseId);
+  const enterprise = input.subscriptions.find(
+    (sub) => sub.type === 'enterprise' && !sub.enterpriseId,
+  );
   return {
     accounts: rows.length,
-    neverSignedIn: rows.filter((row) => !row.passwordReplaced).length,
-    subscriptions: input.subscriptions.length,
+    neverSignedIn: rows.filter((row) => !row.signedIn).length,
+    subscriptions: input.subscriptions.length - storages.length,
+    storages: storages.length,
+    ...(enterprise
+      ? {
+          enterprise: {
+            subscriptionId: enterprise.subscriptionId,
+            status: enterprise.status,
+            members: storages.filter((sub) => sub.enterpriseId === enterprise.subscriptionId)
+              .length,
+          },
+        }
+      : {}),
     notebooks: input.notebooks.length,
     active7: activeSince(7),
     active30: activeSince(30),
@@ -530,7 +575,9 @@ export function peopleLines(input: {
     day(row.modified),
     day(row.lastActivity),
     String(row.writes),
-    row.subscription ? `${row.subscription.status} ${row.subscription.quota}` : '-',
+    row.subscription
+      ? `${row.subscription.storage ? 'storage ' : ''}${row.subscription.status} ${row.subscription.quota}`
+      : '-',
     String(row.notebooks),
     String(row.sharedWithThem),
     row.through.join(', ') || '-',
@@ -550,20 +597,31 @@ export function peopleLines(input: {
       )
       .join('  ');
   const { totals } = input;
+  const enterprise = totals.enterprise
+    ? [
+        `Enterprise subscription ${totals.enterprise.subscriptionId}: ${totals.enterprise.status}, ` +
+          `${totals.enterprise.members} member storage(s); a member's row shows their storage.`,
+        '',
+      ]
+    : [];
   return [
     `Accounts of ${input.environment} and their subscriptions, sorted by writes; dates in UTC.`,
     '',
+    ...enterprise,
     line(header),
     ...cells.map(line),
     '',
-    `${totals.accounts} accounts, ${totals.neverSignedIn} never replaced their temporary password; ` +
-      `${totals.subscriptions} subscriptions, ${totals.notebooks} notebooks, ${totals.writes} writes; ` +
+    `${totals.accounts} accounts, ${totals.neverSignedIn} never signed in; ` +
+      `${totals.subscriptions} subscriptions${totals.storages > 0 ? `, ${totals.storages} storages of members` : ''}, ` +
+      `${totals.notebooks} notebooks, ${totals.writes} writes; ` +
       `active in 7 days ${totals.active7}, in 30 days ${totals.active30}.`,
     '',
     'Writes are the events of the audit trail a person authored, the request of a subscription aside.',
     'Last activity is the latest of those and of a connector refreshing its token: reads are not',
     'recorded, so a person who only reads shows an older date. "Changed" is the last change to the',
     'account in the pool, a new password included; the pool keeps no date of the password alone.',
+    'Who signs in through the provider never replaces a password: having written or connected an',
+    'assistant counts as signing in, so a person of the provider who only reads counts as never.',
   ];
 }
 
