@@ -398,13 +398,14 @@ test.describe('notes', () => {
       content: '---\nname: Set aside\n---\n\nWeighed and not chosen.\n',
     });
     const path = `${notesPath(notebook)}/${aside.noteId}`;
+    const before = await owner.ok<Note>('GET', path);
     const archived = await owner.call<{ archived?: { at: string } }>('POST', `${path}/archive`);
     expect(archived.status).toBe(200);
     expect(archived.body.archived?.at).toBeTruthy();
     const read = await owner.ok<Note & { archived?: unknown }>('GET', path);
     expect(read.content).toContain('Weighed and not chosen.');
     expect(read.archived).toBeTruthy();
-    expect(read.revision.versionId).toBe(aside.revision.versionId);
+    expect(read.revision.versionId).toBe(before.revision.versionId);
 
     const back = await owner.call<{ archived?: unknown }>('POST', `${path}/unarchive`);
     expect(back.status).toBe(200);
