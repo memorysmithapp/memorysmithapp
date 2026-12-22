@@ -9,6 +9,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   ENTERPRISE_SUBSCRIPTION_ID,
+  enterpriseMemberFaceListSchema,
   enterpriseMemberListSchema,
   platformEnterpriseMemberListSchema,
   sessionSchema,
@@ -108,9 +109,31 @@ describe('a member and their storage (#707)', () => {
     ]);
   });
 
+  it('searches the members and reads their pictures apart (#738)', async () => {
+    const ana = await member('ana');
+    await member('bia');
+
+    const found = enterpriseMemberListSchema.parse(
+      await (await call(ana.token, '/access/enterprise/members?q=bia&limit=10')).json(),
+    );
+    expect(found.members.map((each) => each.email)).toEqual(['bia@example.com']);
+    expect(found.next).toBeNull();
+    expect((await call(ana.token, '/access/enterprise/members?q=b')).status).toBe(400);
+
+    const faces = enterpriseMemberFaceListSchema.parse(
+      await (
+        await call(ana.token, '/access/enterprise/members/pictures?ids=user-bia,user-nobody')
+      ).json(),
+    );
+    expect(faces.faces).toEqual([{ userId: 'user-bia', avatarSource: 'initials', picture: null }]);
+  });
+
   it('answers 404 to the list of members outside a member storage', async () => {
     await member('ana');
     expect((await call(ADMIN, '/access/enterprise/members')).status).toBe(404);
+    expect((await call(ADMIN, '/access/enterprise/members/pictures?ids=user-ana')).status).toBe(
+      404,
+    );
   });
 
   it('reaches nothing while the enterprise subscription is suspended, and everything once reactivated', async () => {

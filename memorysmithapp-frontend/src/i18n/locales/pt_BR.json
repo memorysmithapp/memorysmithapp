@@ -1395,7 +1395,7 @@
       "licence": "Este caderno é um Modelo de caderno. Quem o receber pode reutilizá-lo e republicá-lo livremente, inclusive na comunidade: toda distribuição de um modelo é sob CC0 1.0.",
       "licenceNoCommunity": "Este caderno é um Modelo de caderno. Quem o receber pode reutilizá-lo e republicá-lo livremente: toda distribuição de um modelo é sob CC0 1.0.",
       "acceptLicence": "Aceito que este modelo seja distribuído sob CC0 1.0",
-      "pickMember": "Escolha um membro da sua organização pelo nome ou e-mail, ou digite qualquer e-mail.",
+      "pickMember": "Digite duas letras do nome ou do e-mail de um membro da sua organização para escolhê-lo, ou digite qualquer e-mail.",
       "members": "Membros da sua organização"
     },
     "state": {
@@ -2140,6 +2140,8 @@
     "help": "As pessoas da sua organização que usam o MemorySmith, com o nome, o e-mail e a foto de cada uma. Ninguém vê os cadernos de outra pessoa: para dar a alguém um caderno seu, compartilhe-o pelo cartão dele, onde ela é oferecida pelo nome.",
     "you": "você",
     "empty": "Ninguém da sua organização entrou ainda.",
+    "search": "Buscar por nome ou e-mail",
+    "noMatch": "Nenhum membro corresponde.",
     "columns": {
       "name": "Nome",
       "email": "E-mail"

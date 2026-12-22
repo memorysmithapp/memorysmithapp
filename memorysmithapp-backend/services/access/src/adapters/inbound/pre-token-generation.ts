@@ -43,6 +43,7 @@ import { DynamoDBDocumentClient, GetCommand, QueryCommand } from '@aws-sdk/lib-d
 import { bytesSupport, PICTURE_MIME_TYPES } from '@memorysmithapp/contracts';
 import { SubscriptionContext, UserId } from '@memorysmithapp/kernel';
 import { SettleFreeSeat, type SignInLink } from '../../application/free.js';
+import { DynamoEnterprise } from '../outbound/dynamodb/DynamoEnterprise.js';
 import { DynamoFreeSubscription } from '../outbound/dynamodb/DynamoFreeSubscription.js';
 import {
   DynamoAvatarRepository,
@@ -142,6 +143,7 @@ async function claimsOf(event: TriggerEvent): Promise<TriggerEvent> {
 
   if (process.env['FACES'] === 'on' && event.triggerSource !== 'TokenGeneration_RefreshTokens') {
     await refreshFace(event.request.userAttributes, userId, subscriptionId, status);
+    if (meta.Item?.['enterpriseId']) await refreshMemberName(userId, name);
   }
 
   return withClaims(event, {
@@ -324,6 +326,22 @@ async function refreshFace(
     ).execute({ person: context.value.userId, email: email.value });
   } catch {
     // The token is issued as it would have been; the next sign-in tries again.
+  }
+}
+
+/**
+ * The name a member of the enterprise subscription is found by (#738), kept on
+ * their item under it so a search of the members reads no account of the
+ * pool; written only when it changed. A failure is swallowed: the name is
+ * never a reason to refuse a sign-in.
+ */
+async function refreshMemberName(userId: string, name: string | undefined): Promise<void> {
+  const user = UserId.create(userId);
+  if (!user.ok || !name?.trim()) return;
+  try {
+    await new DynamoEnterprise(db, tableName, NULL_OUTBOX_SINK).rename(user.value, name.trim());
+  } catch {
+    // The member keeps the name they had; the next sign-in tries again.
   }
 }
 

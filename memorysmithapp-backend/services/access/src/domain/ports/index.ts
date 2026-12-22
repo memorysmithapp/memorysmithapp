@@ -507,6 +507,11 @@ export interface EnterpriseMember {
   readonly email: string;
   readonly storageId: SubscriptionId;
   readonly joinedAt: string;
+  /**
+   * The name the account carries, written on each sign-in (#738), so a search
+   * of the members reads no account of the pool; absent until the first one.
+   */
+  readonly name?: string | null;
   /** When the platform administrator took them away, or null; their storage stays (INV-11). */
   readonly removedAt: string | null;
 }
@@ -523,6 +528,11 @@ export interface EnterpriseStore {
   /** Every member ever recorded, those taken away included. */
   members(): Promise<EnterpriseMember[]>;
   member(user: UserId): Promise<EnterpriseMember | null>;
+  /**
+   * Writes the name a member's account carries, when it changed (#738); a
+   * person who is no member is left as they are.
+   */
+  rename(user: UserId, name: string): Promise<void>;
   /** Records a member, once: a member already recorded keeps their item. */
   join(member: Omit<EnterpriseMember, 'removedAt'>): Promise<void>;
   /**

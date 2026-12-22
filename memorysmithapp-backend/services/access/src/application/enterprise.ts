@@ -261,30 +261,166 @@ export class RemoveEnterpriseMember {
   }
 }
 
-/** A member as every other member sees them (RN-ACC-046, RN-ACC-050). */
+/** A member as every other member finds them in the list (RN-ACC-050, #738). */
 export interface EnterpriseMemberView {
   readonly userId: string;
   readonly email: string;
   readonly name: string | null;
-  readonly picture: string | null;
-  readonly avatarSource: string;
 }
 
-/** The face of a member, as the session of that member shows it. */
+/** A page of the members, and where the next one starts, or null at the end. */
+export interface EnterpriseMemberPage {
+  readonly members: EnterpriseMemberView[];
+  readonly next: string | null;
+}
+
+/** The face of a member, as the session of that member shows it (RN-ACC-046). */
 export interface MemberFace {
-  readonly name: string | null;
   readonly avatarSource: string;
   readonly picture: string | null;
+}
+
+/** The face of a member, named, as the pictures of a page are answered (#738). */
+export interface EnterpriseMemberFace extends MemberFace {
+  readonly userId: string;
+}
+
+/** The most members one page holds, and what a page holds when none is asked. */
+export const MEMBER_PAGE_LIMIT = 50;
+/** The fewest letters a search of the members holds (#738). */
+export const MEMBER_SEARCH_LETTERS = 2;
+/** The most members whose pictures one request asks for (#738). */
+export const MEMBER_FACES_LIMIT = 20;
+
+/** Accents and case set aside, so `José` is found by `jose` (RN-ACC-050). */
+export function folded(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+/** What a member is ordered by: their name, or their e-mail when they have none. */
+function orderOf(member: EnterpriseMember): string {
+  return `${folded(member.name?.trim() || member.email)}\u0000${member.userId.value}`;
+}
+
+function cursorOf(order: string): string {
+  return Buffer.from(order, 'utf8').toString('base64url');
+}
+
+function orderAt(cursor: string): string | null {
+  const order = Buffer.from(cursor, 'base64url').toString('utf8');
+  return order.includes('\u0000') && cursorOf(order) === cursor ? order : null;
 }
 
 /**
- * The members of the enterprise subscription, to a member (#707, RN-ACC-050):
- * the people who were not taken away, never a platform administrator, each
- * with name, e-mail and picture, and nothing of their notebooks, activity or
- * usage. A session that is not of a member's storage is told nothing exists
- * (INV-09).
+ * Whether the session is of a member's storage, and the enterprise subscription
+ * grants access: what both the list and the pictures ask first. Any other
+ * session is told nothing exists (INV-09).
+ */
+async function memberGate(
+  subscriptions: SubscriptionRepository | null,
+  store: EnterpriseStore,
+  context: SubscriptionContext | null,
+): Promise<DomainError | null> {
+  if (!context || !subscriptions) return DomainError.notFound('Not found');
+  const storage = await subscriptions.find();
+  if (!storage?.enterpriseId?.equals(ENTERPRISE_ID)) return DomainError.notFound('Not found');
+  const enterprise = await store.find();
+  const granting = enterprise ? enterprise.grantsOperationalAccess : true;
+  if (!storage.grantsOperationalAccess || !granting) {
+    const status = granting ? storage.status.name : (enterprise?.status.name ?? '');
+    return DomainError.forbiddenVisible(
+      `This subscription is ${status} and grants no operational access`,
+      { status },
+    );
+  }
+  return null;
+}
+
+/** The members other members see: not taken away, never a platform administrator. */
+async function shownMembers(
+  store: EnterpriseStore,
+  administrators: PlatformAdministrators,
+): Promise<EnterpriseMember[]> {
+  const excluded = new Set((await administrators.emails()).map((email) => email.toLowerCase()));
+  return (await store.members()).filter(
+    (member) => member.removedAt === null && !excluded.has(member.email.toLowerCase()),
+  );
+}
+
+/**
+ * The members of the enterprise subscription, to a member (#707, RN-ACC-050),
+ * a page at a time in the order of their names and searched on the server
+ * (#738): the people who were not taken away, never a platform administrator,
+ * each with name and e-mail, and nothing of their notebooks, activity or
+ * usage. The search reads the one partition of the members, never an account
+ * of the pool: a member whose item holds no name yet is found by the e-mail,
+ * and shown by the name the pool gives, until their next sign-in writes it.
+ * A session that is not of a member's storage is told nothing exists (INV-09).
  */
 export class ListEnterpriseMembers {
+  constructor(
+    private readonly subscriptions: SubscriptionRepository | null,
+    private readonly store: EnterpriseStore,
+    private readonly administrators: PlatformAdministrators,
+    /** The name the pool gives a member whose item holds none yet. */
+    private readonly nameOf: (member: EnterpriseMember) => Promise<string | null>,
+  ) {}
+
+  async execute(input: {
+    context: SubscriptionContext | null;
+    query?: string;
+    cursor?: string;
+    limit?: number;
+  }): Promise<Result<EnterpriseMemberPage, DomainError>> {
+    const refusal = await memberGate(this.subscriptions, this.store, input.context);
+    if (refusal) return err(refusal);
+    const words = folded(input.query ?? '')
+      .split(/\s+/)
+      .filter(Boolean);
+    if (input.query !== undefined && words.join('').length < MEMBER_SEARCH_LETTERS) {
+      return err(
+        DomainError.validation(`A search holds at least ${MEMBER_SEARCH_LETTERS} letters`, {
+          field: 'q',
+        }),
+      );
+    }
+    const limit = input.limit ?? MEMBER_PAGE_LIMIT;
+    if (!Number.isInteger(limit) || limit < 1 || limit > MEMBER_PAGE_LIMIT) {
+      return err(
+        DomainError.validation(`A page holds from 1 to ${MEMBER_PAGE_LIMIT} members`, {
+          field: 'limit',
+        }),
+      );
+    }
+    const after = input.cursor === undefined ? '' : orderAt(input.cursor);
+    if (after === null) return err(DomainError.validation('Not a cursor of this list'));
+
+    const ordered = (await shownMembers(this.store, this.administrators))
+      .filter((member) => {
+        const haystack = folded(`${member.name ?? ''} ${member.email}`);
+        return words.every((word) => haystack.includes(word));
+      })
+      .map((member) => ({ member, order: orderOf(member) }))
+      .filter((each) => each.order > after)
+      .sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : 0));
+    const page = ordered.slice(0, limit);
+    const last = page[page.length - 1];
+    const members: EnterpriseMemberView[] = [];
+    for (const { member } of page) {
+      const name = member.name?.trim() || (await this.nameOf(member).catch(() => null));
+      members.push({ userId: member.userId.value, email: member.email, name: name || null });
+    }
+    return ok({ members, next: ordered.length > limit && last ? cursorOf(last.order) : null });
+  }
+}
+
+/**
+ * The pictures of some members, asked apart from the list (#738, RN-ACC-046):
+ * each read under the storage the member's item names (INV-01), never from
+ * the request. A person who is no member others see is left out of the
+ * answer, as if there were none (INV-09).
+ */
+export class ListEnterpriseMemberFaces {
   constructor(
     private readonly subscriptions: SubscriptionRepository | null,
     private readonly store: EnterpriseStore,
@@ -294,41 +430,38 @@ export class ListEnterpriseMembers {
 
   async execute(input: {
     context: SubscriptionContext | null;
-  }): Promise<Result<EnterpriseMemberView[], DomainError>> {
-    if (!input.context || !this.subscriptions) return err(DomainError.notFound('Not found'));
-    const storage = await this.subscriptions.find();
-    if (!storage?.enterpriseId?.equals(ENTERPRISE_ID)) {
-      return err(DomainError.notFound('Not found'));
-    }
-    const enterprise = await this.store.find();
-    const granting = enterprise ? enterprise.grantsOperationalAccess : true;
-    if (!storage.grantsOperationalAccess || !granting) {
-      const status = granting ? storage.status.name : (enterprise?.status.name ?? '');
+    userIds: readonly string[];
+  }): Promise<Result<EnterpriseMemberFace[], DomainError>> {
+    const refusal = await memberGate(this.subscriptions, this.store, input.context);
+    if (refusal) return err(refusal);
+    const asked = [...new Set(input.userIds)];
+    if (asked.length === 0 || asked.length > MEMBER_FACES_LIMIT) {
       return err(
-        DomainError.forbiddenVisible(
-          `This subscription is ${status} and grants no operational access`,
-          { status },
-        ),
+        DomainError.validation(`Ask for the pictures of 1 to ${MEMBER_FACES_LIMIT} members`, {
+          field: 'ids',
+        }),
       );
     }
-    const administrators = new Set(
+    const excluded = new Set(
       (await this.administrators.emails()).map((email) => email.toLowerCase()),
     );
-    const members = (await this.store.members()).filter(
-      (member) => member.removedAt === null && !administrators.has(member.email.toLowerCase()),
+    const faces = await Promise.all(
+      asked.map(async (id): Promise<EnterpriseMemberFace | null> => {
+        const user = UserId.create(id);
+        if (!user.ok) return null;
+        const member = await this.store.member(user.value);
+        if (!member || member.removedAt !== null || excluded.has(member.email.toLowerCase())) {
+          return null;
+        }
+        const face = await this.faceOf(member).catch(() => null);
+        return {
+          userId: member.userId.value,
+          avatarSource: face?.avatarSource ?? 'initials',
+          picture: face?.picture ?? null,
+        };
+      }),
     );
-    const listed: EnterpriseMemberView[] = [];
-    for (const member of members) {
-      const face = await this.faceOf(member).catch(() => null);
-      listed.push({
-        userId: member.userId.value,
-        email: member.email,
-        name: face?.name ?? null,
-        picture: face?.picture ?? null,
-        avatarSource: face?.avatarSource ?? 'gravatar',
-      });
-    }
-    return ok(listed);
+    return ok(faces.filter((face): face is EnterpriseMemberFace => face !== null));
   }
 }
 

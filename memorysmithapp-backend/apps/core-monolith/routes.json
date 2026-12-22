@@ -21,6 +21,7 @@
   "GET /access/connections",
   "GET /access/connector",
   "GET /access/enterprise/members",
+  "GET /access/enterprise/members/pictures",
   "GET /access/members",
   "GET /access/notebooks/:v/shares",
   "GET /access/notifications",

@@ -116,7 +116,8 @@ export const queryKeys = {
   /** The notebooks shared with the person, pending and accepted. */
   incomingShares: () => ['incoming-shares'] as const,
   /** The members of the enterprise subscription, to a member of it (#707). */
-  enterpriseMembers: () => ['enterprise-members'] as const,
+  enterpriseMembers: (asked: string) => ['enterprise-members', asked] as const,
+  enterpriseMemberFaces: (ids: string) => ['enterprise-member-faces', ids] as const,
   /** What the notifications button lists (RN-ACC-029). */
   notifications: () => ['notifications'] as const,
 } as const;

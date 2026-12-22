@@ -3,7 +3,8 @@
  * table (#707, ADR-039). Every key is under it (INV-01):
  *
  * - `S#ENT / META`, the subscription, as any other's;
- * - `S#ENT / PERSON#{sub}`, one per member, naming the storage that is theirs.
+ * - `S#ENT / PERSON#{sub}`, one per member, naming the storage that is theirs
+ *   and the name their account carries (#738).
  *
  * A member's storage is a subscription of its own, `S#{storageId}`, whose META
  * names the enterprise subscription it belongs to.
@@ -42,6 +43,7 @@ function memberOf(item: Item): EnterpriseMember | null {
     email: String(item['email'] ?? ''),
     storageId: storageId.value,
     joinedAt: String(item['joinedAt']),
+    name: typeof item['name'] === 'string' && item['name'] !== '' ? item['name'] : null,
     removedAt: item['removedAt'] ? String(item['removedAt']) : null,
   };
 }
@@ -117,6 +119,25 @@ export class DynamoEnterprise implements EnterpriseStore {
       }),
     );
     return found.Item ? memberOf(found.Item as Item) : null;
+  }
+
+  async rename(user: UserId, name: string): Promise<void> {
+    try {
+      await this.db.send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: { PK: ENTERPRISE_PARTITION, SK: `PERSON#${user.value}` },
+          UpdateExpression: 'SET #name = :name',
+          // Written only to a member, and only when it changed: most sign-ins write nothing.
+          ConditionExpression:
+            'attribute_exists(PK) AND (attribute_not_exists(#name) OR #name <> :name)',
+          ExpressionAttributeNames: { '#name': 'name' },
+          ExpressionAttributeValues: { ':name': name },
+        }),
+      );
+    } catch (error) {
+      if (!failed(error, 'ConditionalCheckFailedException')) throw error;
+    }
   }
 
   async join(member: Omit<EnterpriseMember, 'removedAt'>): Promise<void> {

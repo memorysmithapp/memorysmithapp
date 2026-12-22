@@ -27,6 +27,7 @@ import { RecordingEventPublisher } from './recording-publisher.js';
 import {
   DescribeEnterprise,
   JoinEnterprise,
+  ListEnterpriseMemberFaces,
   ListEnterpriseMembers,
   ListPlatformEnterpriseMembers,
   MigrateToEnterprise,
@@ -122,18 +123,31 @@ async function individual(user: UserId, email: string, status = 'active'): Promi
   return subscription;
 }
 
-function membersFor(storage: SubscriptionId | null, user: UserId) {
+function membersFor(
+  storage: SubscriptionId | null,
+  user: UserId,
+  ask: { query?: string; cursor?: string; limit?: number } = {},
+) {
   const context = storage ? contextOf(storage, user) : null;
   return new ListEnterpriseMembers(
     context ? new InMemorySubscriptionRepository(context, db, events) : null,
     store,
     administrators,
+    async (member) => `Name of ${member.email}`,
+  ).execute({ context, ...ask });
+}
+
+function facesFor(storage: SubscriptionId | null, user: UserId, userIds: string[]) {
+  const context = storage ? contextOf(storage, user) : null;
+  return new ListEnterpriseMemberFaces(
+    context ? new InMemorySubscriptionRepository(context, db, events) : null,
+    store,
+    administrators,
     async (member) => ({
-      name: `Name of ${member.email}`,
-      avatarSource: 'initials',
-      picture: null,
+      avatarSource: 'upload',
+      picture: `data:image/png;base64,${member.email}`,
     }),
-  ).execute({ context });
+  ).execute({ context, userIds });
 }
 
 describe('the identifier of the enterprise subscription', () => {
@@ -354,17 +368,66 @@ describe('the members, to a member (RN-ACC-050)', () => {
 
     const listed = unwrap(await membersFor(anaStorage, ana));
 
-    expect(listed.map((member) => member.email).sort()).toEqual([
+    expect(listed.members.map((member) => member.email).sort()).toEqual([
       'ana@example.com',
       'bia@example.com',
     ]);
-    expect(listed[0]).toEqual({
+    expect(listed.members[0]).toEqual({
       userId: expect.any(String),
       email: expect.any(String),
       name: expect.stringContaining('Name of'),
-      picture: null,
-      avatarSource: 'initials',
     });
+    expect(listed.next).toBeNull();
+    // The pictures come apart, and only of members others see.
+    const faces = unwrap(
+      await facesFor(anaStorage, ana, [bia.value, carla.value, admin.value, 'user-nobody']),
+    );
+    expect(faces).toEqual([
+      {
+        userId: bia.value,
+        avatarSource: 'upload',
+        picture: 'data:image/png;base64,bia@example.com',
+      },
+    ]);
+  });
+
+  it('reads a page at a time, in the order of the names, and searches every word on the server (#738)', async () => {
+    const anaStorage = await join(ana, 'ana@example.com');
+    await store.rename(ana, 'Ana Lima');
+    const people = ['José Souza', 'Bruno Alves', 'Carla Dias', 'Joana Prado', 'Íris Souza'];
+    for (const [at, name] of people.entries()) {
+      const user = unwrap(UserId.create(`user-${at}`));
+      await join(user, `p${at}@example.com`);
+      await store.rename(user, name);
+    }
+
+    const first = unwrap(await membersFor(anaStorage, ana, { limit: 4 }));
+    expect(first.members.map((member) => member.name)).toEqual([
+      'Ana Lima',
+      'Bruno Alves',
+      'Carla Dias',
+      'Íris Souza',
+    ]);
+    expect(first.next).not.toBeNull();
+    const second = unwrap(await membersFor(anaStorage, ana, { limit: 4, cursor: first.next! }));
+    expect(second.members.map((member) => member.name)).toEqual(['Joana Prado', 'José Souza']);
+    expect(second.next).toBeNull();
+
+    const found = unwrap(await membersFor(anaStorage, ana, { query: 'souza JOSE' }));
+    expect(found.members.map((member) => member.name)).toEqual(['José Souza']);
+    const byEmail = unwrap(await membersFor(anaStorage, ana, { query: 'p4@' }));
+    expect(byEmail.members.map((member) => member.name)).toEqual(['Íris Souza']);
+  });
+
+  it('refuses a search of fewer than two letters, a page past 50 and a cursor it never gave (#738)', async () => {
+    const anaStorage = await join(ana, 'ana@example.com');
+    expect(expectErr(await membersFor(anaStorage, ana, { query: ' a ' })).code).toBe('VALIDATION');
+    expect(expectErr(await membersFor(anaStorage, ana, { limit: 51 })).code).toBe('VALIDATION');
+    expect(expectErr(await membersFor(anaStorage, ana, { cursor: 'nonsense' })).code).toBe(
+      'VALIDATION',
+    );
+    const many = Array.from({ length: 21 }, (_, at) => `user-${at}`);
+    expect(expectErr(await facesFor(anaStorage, ana, many)).code).toBe('VALIDATION');
   });
 
   it('answers 404 to a session that is not of a member storage (INV-09)', async () => {
@@ -372,6 +435,7 @@ describe('the members, to a member (RN-ACC-050)', () => {
     const own = await individual(bia, 'bia@example.com');
     expect(expectErr(await membersFor(own.id, bia)).code).toBe('NOT_FOUND');
     expect(expectErr(await membersFor(null, admin)).code).toBe('NOT_FOUND');
+    expect(expectErr(await facesFor(own.id, bia, ['user-ana'])).code).toBe('NOT_FOUND');
   });
 
   it('says the enterprise subscription grants nothing while it is suspended', async () => {

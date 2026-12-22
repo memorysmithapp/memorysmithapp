@@ -175,13 +175,26 @@ export const enterpriseMemberSchema = z.object({
   userId: userIdSchema,
   email: z.string().email(),
   name: z.string().nullable(),
-  /** The picture as a data URL, or null when the member has none of their own. */
+});
+
+/**
+ * The face of a member, asked apart from the list (#738): the picture as a
+ * data URL, or null when the member has none of their own.
+ */
+export const enterpriseMemberFaceSchema = z.object({
+  userId: userIdSchema,
   picture: z.string().nullable(),
   avatarSource: avatarSourceSchema,
 });
 
+export const enterpriseMemberFaceListSchema = z.object({
+  faces: z.array(enterpriseMemberFaceSchema),
+});
+
+/** A page of the members (#738), and the cursor of the next one, or null at the end. */
 export const enterpriseMemberListSchema = z.object({
   members: z.array(enterpriseMemberSchema),
+  next: z.string().nullable(),
 });
 
 /** The enterprise subscription, to the platform administrator (#707). */
@@ -558,6 +571,8 @@ export type SubscriptionLinkDto = z.infer<typeof subscriptionLinkSchema>;
 export type SessionDto = z.infer<typeof sessionSchema>;
 export type EnterpriseMemberDto = z.infer<typeof enterpriseMemberSchema>;
 export type EnterpriseMemberListDto = z.infer<typeof enterpriseMemberListSchema>;
+export type EnterpriseMemberFaceDto = z.infer<typeof enterpriseMemberFaceSchema>;
+export type EnterpriseMemberFaceListDto = z.infer<typeof enterpriseMemberFaceListSchema>;
 export type PlatformEnterpriseDto = z.infer<typeof platformEnterpriseSchema>;
 export type PlatformEnterpriseMemberDto = z.infer<typeof platformEnterpriseMemberSchema>;
 export type PlatformEnterpriseMemberListDto = z.infer<typeof platformEnterpriseMemberListSchema>;

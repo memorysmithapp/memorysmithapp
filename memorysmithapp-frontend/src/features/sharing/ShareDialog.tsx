@@ -19,7 +19,6 @@ import { RowsSkeleton } from '../../shared/components/skeletons';
 import { Button } from '../../shared/components/Button';
 import { SelectMenu } from '../../shared/components/SelectMenu';
 import { useLiveSession } from '../../shared/auth/session';
-import { useEnterpriseMembers } from '../members/members';
 import { PersonField } from './PersonField';
 
 /**
@@ -53,7 +52,6 @@ export function ShareDialog({
   // members of the organization, or types an e-mail as anybody does (#707).
   const session = useLiveSession((s) => s.session);
   const inEnterprise = session?.inEnterprise ?? false;
-  const members = useEnterpriseMembers(open && inEnterprise);
   const shares = useQuery({
     queryKey: queryKeys.notebookShares(notebook.id),
     queryFn: () => listNotebookShares(notebook.id),
@@ -131,7 +129,7 @@ export function ShareDialog({
             setEmail(next);
             setSent(null);
           }}
-          members={inEnterprise ? members.data : undefined}
+          searchMembers={open && inEnterprise}
           self={session?.userId}
         />
         <div className="field">

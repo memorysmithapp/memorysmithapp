@@ -63,6 +63,7 @@ import {
 import {
   DescribeEnterprise,
   JoinEnterprise,
+  ListEnterpriseMemberFaces,
   ListEnterpriseMembers,
   ListPlatformEnterpriseMembers,
   MigrateToEnterprise,
@@ -581,6 +582,15 @@ export function buildTestApp(
                 platformAdministrators,
                 async (member) => {
                   const email = Email.create(member.email);
+                  return email.ok ? await accountDirectory.nameOf(email.value) : null;
+                },
+              ),
+            faces: (request: AccessRequest) =>
+              new ListEnterpriseMemberFaces(
+                scopedAccess(request)?.subscriptions ?? null,
+                enterprise,
+                platformAdministrators,
+                async (member) => {
                   const context = SubscriptionContext.fromClaims({
                     sub: member.userId.value,
                     subscription_id: member.storageId.value,
@@ -592,8 +602,7 @@ export function buildTestApp(
                       )
                     : null;
                   return {
-                    name: email.ok ? await accountDirectory.nameOf(email.value) : null,
-                    avatarSource: avatar?.source.name ?? 'gravatar',
+                    avatarSource: avatar?.source.name ?? 'initials',
                     picture: pictureUrlOf(avatar),
                   };
                 },

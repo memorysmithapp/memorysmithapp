@@ -2,14 +2,15 @@ import { useId, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { EnterpriseMemberDto } from '@memorysmithapp/contracts';
 import { Avatar } from '../../shared/components/Avatar';
-import { memberName, shareCandidates } from '../members/members';
+import { faceProps, memberName, useMemberFaces, useMemberSearch } from '../members/members';
 
 /**
  * The e-mail of the person a notebook is shared with (#256). For a member of
  * the enterprise subscription it is also a combobox over the members of the
- * organization (#707, RN-ACC-050): typing narrows them by name and e-mail,
- * the arrows move through them and Enter or a click takes one, which writes
- * its e-mail in the field. Any other e-mail is still typed as it always was.
+ * organization (#707, RN-ACC-050): from two letters typed the server offers
+ * at most twenty, by name and e-mail (#738), the arrows move through them and
+ * Enter or a click takes one, which writes its e-mail in the field. Any other
+ * e-mail is still typed as it always was.
  *
  * The list is drawn as the list of the field of several values (#629), with
  * the face of each member as the menu of the person draws their own.
@@ -17,13 +18,13 @@ import { memberName, shareCandidates } from '../members/members';
 export function PersonField({
   value,
   onChange,
-  members,
+  searchMembers,
   self,
 }: {
   value: string;
   onChange: (email: string) => void;
-  /** The members to offer; undefined outside the enterprise subscription, or while read. */
-  members: readonly EnterpriseMemberDto[] | undefined;
+  /** Whether to offer the members: only inside the enterprise subscription. */
+  searchMembers: boolean;
   /** The person sharing, who is never offered. */
   self: string | undefined;
 }) {
@@ -32,7 +33,8 @@ export function PersonField({
   const listId = `${id}-members`;
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
-  const offered = members ? shareCandidates(members, value, self) : [];
+  const offered = useMemberSearch(value, searchMembers, self);
+  const faces = useMemberFaces(offered);
   const shown = open && offered.length > 0;
 
   function take(member: EnterpriseMemberDto): void {
@@ -42,7 +44,7 @@ export function PersonField({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
-    if (!members) return;
+    if (!searchMembers) return;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       setOpen(true);
@@ -75,7 +77,7 @@ export function PersonField({
           value={value}
           autoComplete="off"
           placeholder={t('sharing.dialog.emailPlaceholder')}
-          {...(members
+          {...(searchMembers
             ? {
                 role: 'combobox',
                 'aria-expanded': shown,
@@ -119,8 +121,8 @@ export function PersonField({
                   <Avatar
                     email={member.email}
                     size={24}
-                    source={member.avatarSource}
-                    picture={member.picture}
+                    source={faceProps(member, faces).avatarSource}
+                    picture={faceProps(member, faces).picture}
                     name={member.name}
                   />
                   <span className="share-member-who">
@@ -135,7 +137,7 @@ export function PersonField({
           </div>
         ) : null}
       </div>
-      {members ? (
+      {searchMembers ? (
         <span id={`${id}-hint`} className="field-hint">
           {t('sharing.dialog.pickMember')}
         </span>

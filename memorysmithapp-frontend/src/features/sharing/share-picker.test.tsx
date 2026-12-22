@@ -2,7 +2,8 @@
 /**
  * Sharing a notebook with another member of the organization (#707,
  * RN-ACC-050): a member of the enterprise subscription picks the person from
- * the members, by name or e-mail, never themself, and may still type any
+ * the members the server finds from two letters typed (#738), by name or
+ * e-mail, never themself, and may still type any
  * e-mail; anybody else types the e-mail as before, and the members are never
  * asked for.
  */
@@ -18,37 +19,34 @@ import type { ShareDialog as Dialog } from './ShareDialog';
 const NOTEBOOK = { id: '01J8X2K9QZ3M4N5P6R7S8T9V0A', name: 'Normas' };
 
 const MEMBERS: EnterpriseMemberDto[] = [
-  {
-    userId: 'u-ana',
-    email: 'ana@example.com',
-    name: 'Ana',
-    picture: null,
-    avatarSource: 'initials',
-  },
-  {
-    userId: 'u-bea',
-    email: 'bea@example.com',
-    name: 'Beatriz Araújo',
-    picture: null,
-    avatarSource: 'initials',
-  },
-  {
-    userId: 'u-cai',
-    email: 'caio@example.com',
-    name: 'Caio',
-    picture: null,
-    avatarSource: 'initials',
-  },
+  { userId: 'u-ana', email: 'ana@example.com', name: 'Ana' },
+  { userId: 'u-bea', email: 'bea@example.com', name: 'Beatriz Araújo' },
+  { userId: 'u-cai', email: 'caio@example.com', name: 'Caio' },
 ];
+
+const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** The server's search (#738): every word in the name or the e-mail. */
+async function searched(ask: { q?: string; limit?: number }) {
+  const words = fold(ask.q ?? '')
+    .split(/\s+/)
+    .filter(Boolean);
+  const members = MEMBERS.filter((member) =>
+    words.every((word) => fold(`${member.name ?? ''} ${member.email}`).includes(word)),
+  );
+  return { members: members.slice(0, ask.limit ?? 50), next: null };
+}
 
 const api = vi.hoisted(() => ({
   members: vi.fn(),
+  faces: vi.fn(),
   shares: vi.fn(),
   model: vi.fn(),
   share: vi.fn(),
 }));
 vi.mock('../../shared/api/source', () => ({
   listEnterpriseMembers: api.members,
+  listEnterpriseMemberFaces: api.faces,
   listNotebookShares: api.shares,
   getModel: api.model,
   shareNotebook: api.share,
@@ -68,7 +66,8 @@ beforeAll(async () => {
 }, 30_000);
 
 beforeEach(() => {
-  api.members.mockReset().mockResolvedValue(MEMBERS);
+  api.members.mockReset().mockImplementation(searched);
+  api.faces.mockReset().mockResolvedValue([]);
   api.shares.mockReset().mockResolvedValue([]);
   api.model.mockReset().mockResolvedValue(null);
   api.share.mockReset().mockResolvedValue(undefined);
@@ -116,6 +115,11 @@ async function type(input: HTMLInputElement, text: string): Promise<void> {
     setter.call(input, text);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
+  // The server is asked once typing rests.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 320));
+  });
+  await settle();
 }
 
 async function key(input: HTMLInputElement, name: string): Promise<void> {
@@ -133,8 +137,14 @@ describe('sharing a notebook, inside the enterprise subscription', () => {
   it('offers the other members, narrowed by what is typed, and never the person sharing', async () => {
     const input = await mount(true);
     expect(input.getAttribute('role')).toBe('combobox');
+    // Nothing is asked, nor offered, before two letters (#738).
     await type(input, '');
+    await type(input, 'b');
+    expect(options()).toEqual([]);
+    expect(api.members).not.toHaveBeenCalled();
+    await type(input, 'example');
     expect(options()).toEqual(['Beatriz Araújo', 'Caio']);
+    expect(api.members).toHaveBeenLastCalledWith({ q: 'example', limit: 21 });
     await type(input, 'araujo');
     expect(options()).toEqual(['Beatriz Araújo']);
     await type(input, 'ana');

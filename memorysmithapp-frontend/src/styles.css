@@ -7469,6 +7469,10 @@ button.attachment-thumb:focus-visible {
 .members-list .member-email {
   color: var(--text-soft);
 }
+/* The search of the members, asked of the server from two letters (#738). */
+.members-search {
+  max-width: 28rem;
+}
 
 /* The notifications of the top bar: the button of the Controles, and a panel
    of the width and placement of Transfers (#205, #256). */

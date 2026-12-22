@@ -1392,7 +1392,7 @@
       "licence": "This notebook is a model. Whoever you share it with may reuse and republish it freely, the community included: every distribution of a model is under CC0 1.0.",
       "licenceNoCommunity": "This notebook is a model. Whoever you share it with may reuse and republish it freely: every distribution of a model is under CC0 1.0.",
       "acceptLicence": "I accept that this model is distributed under CC0 1.0",
-      "pickMember": "Pick a member of your organization by name or e-mail, or type any e-mail.",
+      "pickMember": "Type two letters of the name or e-mail of a member of your organization to pick them, or type any e-mail.",
       "members": "Members of your organization"
     },
     "state": {
@@ -2137,6 +2137,8 @@
     "help": "The people of your organization who use MemorySmith, with the name, e-mail and picture of each. Nobody sees another person's notebooks: to give somebody one of yours, share it from its card, where they are offered by name.",
     "you": "you",
     "empty": "Nobody of your organization has signed in yet.",
+    "search": "Search by name or e-mail",
+    "noMatch": "No member matches.",
     "columns": {
       "name": "Name",
       "email": "E-mail"

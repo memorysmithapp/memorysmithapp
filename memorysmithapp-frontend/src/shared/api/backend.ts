@@ -76,7 +76,8 @@ import type {
   PublicModelHistoryDto,
   NotebookModelDto,
   WorkSessionDto,
-  EnterpriseMemberDto,
+  EnterpriseMemberFaceDto,
+  EnterpriseMemberFaceListDto,
   EnterpriseMemberListDto,
 } from '@memorysmithapp/contracts';
 import type {
@@ -97,11 +98,31 @@ export async function getSession(): Promise<SessionDto> {
 }
 
 /**
- * The members of the enterprise subscription, to a member of it (#707,
- * RN-ACC-050): who they are and their face, and nothing of their notebooks.
+ * A page of the members of the enterprise subscription, to a member of it
+ * (#707, RN-ACC-050, #738): who they are, and nothing of their notebooks,
+ * searched on the server by `q` and continued by `cursor`.
  */
-export async function listEnterpriseMembers(): Promise<EnterpriseMemberDto[]> {
-  return (await request<EnterpriseMemberListDto>('/access/enterprise/members')).members;
+export async function listEnterpriseMembers(ask: {
+  q?: string;
+  cursor?: string;
+  limit?: number;
+}): Promise<EnterpriseMemberListDto> {
+  const query = new URLSearchParams();
+  if (ask.q !== undefined) query.set('q', ask.q);
+  if (ask.cursor) query.set('cursor', ask.cursor);
+  if (ask.limit !== undefined) query.set('limit', String(ask.limit));
+  const asked = query.toString();
+  return request<EnterpriseMemberListDto>(`/access/enterprise/members${asked ? `?${asked}` : ''}`);
+}
+
+/** The pictures of at most 20 members, asked apart from the list (#738). */
+export async function listEnterpriseMemberFaces(
+  userIds: readonly string[],
+): Promise<EnterpriseMemberFaceDto[]> {
+  const ids = encodeURIComponent(userIds.join(','));
+  return (
+    await request<EnterpriseMemberFaceListDto>(`/access/enterprise/members/pictures?ids=${ids}`)
+  ).faces;
 }
 
 /**

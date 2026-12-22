@@ -9,6 +9,7 @@ import { SubscriptionContext } from '@memorysmithapp/kernel';
 import {
   DescribeEnterprise,
   JoinEnterprise,
+  ListEnterpriseMemberFaces,
   ListEnterpriseMembers,
   ListPlatformEnterpriseMembers,
   MigrateToEnterprise,
@@ -26,7 +27,7 @@ import {
 } from '@memorysmithapp/svc-access/adapters/dynamodb';
 import { NULL_OUTBOX_SINK } from '@memorysmithapp/svc-access/adapters/items';
 import { Email } from '@memorysmithapp/svc-access/domain/values';
-import type { AccessUseCases } from '@memorysmithapp/svc-access/adapters/http';
+import type { AccessRequest, AccessUseCases } from '@memorysmithapp/svc-access/adapters/http';
 import type { EnterpriseMember } from '@memorysmithapp/svc-access/domain/ports';
 
 /** What the pool answers about the accounts the enterprise routes name. */
@@ -36,18 +37,15 @@ export interface EnterpriseDirectory {
 }
 
 /**
- * The face of a member as their own session shows it: the name recorded on
- * the account, and the picture kept in their storage (RN-ACC-046), read under
- * the storage the member's item names and never from a request (INV-01).
+ * The face of a member as their own session shows it: the picture kept in
+ * their storage (RN-ACC-046), read under the storage the member's item names
+ * and never from a request (INV-01).
  */
 export function faceReaderOf(
   db: DynamoDBDocumentClient,
   accessTable: string,
-  directory: Pick<EnterpriseDirectory, 'nameOf'>,
 ): (member: EnterpriseMember) => Promise<MemberFace> {
   return async (member) => {
-    const email = Email.create(member.email);
-    const name = email.ok ? await directory.nameOf(email.value).catch(() => null) : null;
     const storage = SubscriptionContext.fromClaims({
       sub: member.userId.value,
       subscription_id: member.storageId.value,
@@ -56,11 +54,7 @@ export function faceReaderOf(
     const avatar = storage.ok
       ? await new DynamoAvatarRepository(storage.value, db, accessTable).find(member.userId)
       : null;
-    return {
-      name,
-      avatarSource: avatar?.source.name ?? 'gravatar',
-      picture: pictureUrlOf(avatar),
-    };
+    return { avatarSource: avatar?.source.name ?? 'initials', picture: pictureUrlOf(avatar) };
   };
 }
 
@@ -80,20 +74,26 @@ export function enterpriseUseCasesOf(input: {
     const parsed = Email.create(email);
     return parsed.ok ? input.directory.nameOf(parsed.value) : null;
   };
+  const storageOf = (request: AccessRequest) =>
+    request.context
+      ? new DynamoSubscriptionRepository(
+          request.context,
+          input.db,
+          input.accessTable,
+          NULL_OUTBOX_SINK,
+        )
+      : null;
   return {
     members: (request) =>
-      new ListEnterpriseMembers(
-        request.context
-          ? new DynamoSubscriptionRepository(
-              request.context,
-              input.db,
-              input.accessTable,
-              NULL_OUTBOX_SINK,
-            )
-          : null,
+      new ListEnterpriseMembers(storageOf(request), store, administrators, (member) =>
+        nameOf(member.email),
+      ),
+    faces: (request) =>
+      new ListEnterpriseMemberFaces(
+        storageOf(request),
         store,
         administrators,
-        faceReaderOf(input.db, input.accessTable, input.directory),
+        faceReaderOf(input.db, input.accessTable),
       ),
     describe: () => new DescribeEnterprise(store, true),
     open: () => new OpenEnterprise(store, true),

@@ -182,6 +182,43 @@ describe('the face of a federated person, on every sign-in (RN-ACC-046, #561)', 
     ]);
   });
 
+  it('keeps the name of a member of the enterprise subscription on their item, only when it changed (#738)', async () => {
+    process.env['FACES'] = 'on';
+    const send = vi
+      .spyOn(DynamoDBDocumentClient.prototype, 'send')
+      .mockImplementation(async (command: unknown) => {
+        const name = (command as { constructor: { name: string } }).constructor.name;
+        if (name === 'QueryCommand') {
+          return { Items: [{ subscriptionId: '01ARZ3NDEKTSV4RRFFQ69G5FAV', isDefault: true }] };
+        }
+        const sk = (command as { input: { Key?: { SK?: string } } }).input.Key?.SK ?? '';
+        if (sk === 'META') {
+          return { Item: { status: 'active', enterpriseId: '00000000000000000000000ENT' } };
+        }
+        return {};
+      });
+
+    await handler({
+      triggerSource: 'TokenGeneration_HostedAuth',
+      request: { userAttributes: { ...federated, name: ' Ana Lima ' } },
+    });
+
+    const renamed = send.mock.calls
+      .map(
+        ([command]) =>
+          command as unknown as { constructor: { name: string }; input: Record<string, unknown> },
+      )
+      .filter((command) => command.constructor.name === 'UpdateCommand')
+      .map((command) => command.input);
+    expect(renamed).toEqual([
+      expect.objectContaining({
+        Key: { PK: 'S#00000000000000000000000ENT', SK: `PERSON#${attributes.sub}` },
+        ExpressionAttributeValues: { ':name': 'Ana Lima' },
+        ConditionExpression: expect.stringContaining('#name <> :name'),
+      }),
+    ]);
+  });
+
   it('issues the token as it would have when keeping the face fails', async () => {
     process.env['FACES'] = 'on';
     vi.spyOn(DynamoDBDocumentClient.prototype, 'send').mockImplementation(

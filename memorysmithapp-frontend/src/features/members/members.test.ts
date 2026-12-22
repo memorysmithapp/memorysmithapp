@@ -1,50 +1,37 @@
 /**
- * The members of the enterprise subscription, as a member reads them (#707):
- * in the order of their names, and offered to share with by name or e-mail,
- * never the person sharing.
+ * The members of the enterprise subscription, as a member reads them (#707,
+ * #738): called by their name or e-mail, asked of the server only from two
+ * letters typed, and drawn by their initials until their face arrives.
  */
 
-import type { EnterpriseMemberDto } from '@memorysmithapp/contracts';
 import { describe, expect, it } from 'vitest';
-import { memberName, shareCandidates, sortedMembers } from './members';
-
-const member = (userId: string, email: string, name: string | null): EnterpriseMemberDto => ({
-  userId,
-  email,
-  name,
-  picture: null,
-  avatarSource: 'initials',
-});
-
-const ANA = member('u-ana', 'ana@example.com', 'Ana Souza');
-const BEA = member('u-bea', 'bea@example.com', 'Beatriz Araújo');
-const NAMELESS = member('u-x', 'carlos@example.com', null);
+import { faceProps, memberName, searchOf } from './members';
 
 describe('the members of the organization', () => {
   it('are called by their name, or by their e-mail when they have none', () => {
-    expect(memberName(ANA)).toBe('Ana Souza');
-    expect(memberName(NAMELESS)).toBe('carlos@example.com');
+    expect(memberName({ name: 'Ana Souza', email: 'ana@example.com' })).toBe('Ana Souza');
+    expect(memberName({ name: null, email: 'carlos@example.com' })).toBe('carlos@example.com');
     expect(memberName({ name: '  ', email: 'blank@example.com' })).toBe('blank@example.com');
   });
 
-  it('are listed in the order of what they are called', () => {
-    expect(sortedMembers([NAMELESS, BEA, ANA], 'pt-BR').map((each) => each.userId)).toEqual([
-      'u-ana',
-      'u-bea',
-      'u-x',
+  it('are searched from two letters, accents and case set aside (#738)', () => {
+    expect(searchOf('')).toBeNull();
+    expect(searchOf(' a ')).toBeNull();
+    expect(searchOf('a b')).toBe('a b');
+    expect(searchOf('  Araújo   BEA ')).toBe('araujo bea');
+  });
+
+  it('are drawn by their initials until their face arrives, never asking Gravatar (#738)', () => {
+    const faces = new Map([
+      ['u-bea', { userId: 'u-bea', avatarSource: 'upload' as const, picture: 'data:x' }],
     ]);
-  });
-
-  it('are offered to share with by every word typed, in the name or the e-mail, accents aside', () => {
-    const all = [ANA, BEA, NAMELESS];
-    expect(shareCandidates(all, '', undefined)).toEqual(all);
-    expect(shareCandidates(all, 'araujo', undefined)).toEqual([BEA]);
-    expect(shareCandidates(all, 'BEA example', undefined)).toEqual([BEA]);
-    expect(shareCandidates(all, 'carlos@', undefined)).toEqual([NAMELESS]);
-    expect(shareCandidates(all, 'nobody', undefined)).toEqual([]);
-  });
-
-  it('never offers the person sharing, who already holds the notebook', () => {
-    expect(shareCandidates([ANA, BEA], '', 'u-ana')).toEqual([BEA]);
+    expect(faceProps({ userId: 'u-bea' }, faces)).toEqual({
+      avatarSource: 'upload',
+      picture: 'data:x',
+    });
+    expect(faceProps({ userId: 'u-ana' }, faces)).toEqual({
+      avatarSource: 'initials',
+      picture: null,
+    });
   });
 });

@@ -39,6 +39,7 @@ import type {
 } from '../../../application/free.js';
 import type {
   DescribeEnterprise,
+  ListEnterpriseMemberFaces,
   ListEnterpriseMembers,
   ListPlatformEnterpriseMembers,
   MigrateToEnterprise,
@@ -91,6 +92,7 @@ import { noticeAt } from '../../../application/shares.js';
 import type { Share } from '../../../domain/share/Share.js';
 import {
   connectorBindingRequestSchema,
+  enterpriseMemberFaceListSchema,
   enterpriseMemberListSchema,
   enterpriseMigrationSchema,
   platformEnterpriseMemberListSchema,
@@ -172,6 +174,8 @@ export interface AccessUseCases {
   readonly enterprise?: {
     /** The members, to a member of it (RN-ACC-050). */
     readonly members: (request: AccessRequest) => ListEnterpriseMembers;
+    /** The pictures of some members, asked apart from the list (#738). */
+    readonly faces: (request: AccessRequest) => ListEnterpriseMemberFaces;
     readonly describe: () => DescribeEnterprise;
     readonly open: () => OpenEnterprise;
     readonly platformMembers: () => ListPlatformEnterpriseMembers;
@@ -503,16 +507,45 @@ export function createAccessRoutes(useCases: AccessUseCases): Hono<{ Variables: 
   // ---- The enterprise subscription (#707) -----------------------------------
 
   /**
-   * The members of the enterprise subscription, to a member (RN-ACC-050):
-   * name, e-mail and picture, and nothing of their notebooks. A session that is
-   * not of a member's storage is told nothing exists (INV-09).
+   * The members of the enterprise subscription, to a member (RN-ACC-050), a
+   * page at a time and searched on the server (#738): `q` holds at least two
+   * letters, `limit` is at most 50, `cursor` continues the previous page.
+   * Name and e-mail, and nothing of their notebooks. A session that is not of
+   * a member's storage is told nothing exists (INV-09).
    */
   app.get('/enterprise/members', async (c) => {
     const request = c.get('access');
     if (!useCases.enterprise) return respond(c, notOpen());
-    const listed = await useCases.enterprise.members(request).execute({ context: request.context });
+    const limit = c.req.query('limit');
+    const query = c.req.query('q');
+    const cursor = c.req.query('cursor');
+    const listed = await useCases.enterprise.members(request).execute({
+      context: request.context,
+      ...(query !== undefined ? { query } : {}),
+      ...(cursor ? { cursor } : {}),
+      ...(limit !== undefined ? { limit: Number(limit) } : {}),
+    });
     if (!listed.ok) return respond(c, listed);
-    return c.json(enterpriseMemberListSchema.parse({ members: listed.value }), 200);
+    return c.json(enterpriseMemberListSchema.parse(listed.value), 200);
+  });
+
+  /**
+   * The pictures of at most 20 members, named by `ids` separated by commas
+   * (#738), each read under the storage the member's item names (INV-01); a
+   * person who is no member is left out of the answer (INV-09).
+   */
+  app.get('/enterprise/members/pictures', async (c) => {
+    const request = c.get('access');
+    if (!useCases.enterprise) return respond(c, notOpen());
+    const ids = (c.req.query('ids') ?? '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean);
+    const listed = await useCases.enterprise
+      .faces(request)
+      .execute({ context: request.context, userIds: ids });
+    if (!listed.ok) return respond(c, listed);
+    return c.json(enterpriseMemberFaceListSchema.parse({ faces: listed.value }), 200);
   });
 
   // ---- Members -------------------------------------------------------------

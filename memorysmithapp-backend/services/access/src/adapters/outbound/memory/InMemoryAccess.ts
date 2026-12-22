@@ -751,6 +751,11 @@ export class InMemoryEnterprise implements EnterpriseStore {
     return this.db.enterpriseMembers.get(user.value) ?? null;
   }
 
+  async rename(user: UserId, name: string): Promise<void> {
+    const found = this.db.enterpriseMembers.get(user.value);
+    if (found) this.db.enterpriseMembers.set(user.value, { ...found, name });
+  }
+
   async join(member: Omit<EnterpriseMember, 'removedAt'>): Promise<void> {
     if (this.db.enterpriseMembers.has(member.userId.value)) return;
     this.db.enterpriseMembers.set(member.userId.value, { ...member, removedAt: null });
