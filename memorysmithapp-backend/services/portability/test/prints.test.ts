@@ -3,9 +3,12 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import type { S3Client } from '@aws-sdk/client-s3';
 import { ulid } from '@memorysmithapp/kernel';
 import { GetPrint, PRINT_DEADLINE_MILLIS, StartPrint } from '../src/application/Prints.js';
 import { InMemoryPrintQueue, InMemoryPrintStore } from '../src/adapters/memory.js';
+import { printAddressOf } from '../src/adapters/chromium.js';
+import { S3PrintOutput, S3PrintStore } from '../src/adapters/prints.js';
 import { attachmentNamed } from '../src/adapters/s3.js';
 
 const SUBSCRIPTION = '01JBQ2X0000000000000000000';
@@ -37,6 +40,65 @@ describe('a print is started as the person who asks for it', () => {
     expect((await print.execute({ ...base, noteId: 'nota', accessToken: 't' })).ok).toBe(false);
     expect((await print.execute({ ...base, noteId: NOTE, accessToken: '' })).ok).toBe(false);
     expect(queue.sent).toHaveLength(0);
+  });
+});
+
+describe('a print is of a note, a folder or the whole notebook (#746)', () => {
+  const V = '01JBQ2X00000000000000000V1';
+  const F = '01JBQ2X00000000000000000F1';
+  const base = { notebookId: V, accessToken: 't', locale: 'en_US' };
+
+  it('hands the renderer the folder, or neither for the notebook', async () => {
+    const queue = new InMemoryPrintQueue();
+    const print = new StartPrint(queue, SUBSCRIPTION);
+    expect((await print.execute({ ...base, folderId: F.toLowerCase() })).ok).toBe(true);
+    expect((await print.execute(base)).ok).toBe(true);
+    const [folder, notebook] = queue.sent;
+    expect(folder).toMatchObject({ notebookId: V, folderId: F });
+    expect(folder).not.toHaveProperty('noteId');
+    expect(notebook).toMatchObject({ notebookId: V });
+    expect(notebook).not.toHaveProperty('noteId');
+    expect(notebook).not.toHaveProperty('folderId');
+  });
+
+  it('starts nothing for a folder that is not an identifier', async () => {
+    const queue = new InMemoryPrintQueue();
+    for (const folderId of ['pasta', '']) {
+      const started = await new StartPrint(queue, SUBSCRIPTION).execute({ ...base, folderId });
+      expect(started).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+    }
+    expect(queue.sent).toHaveLength(0);
+  });
+
+  it('opens the print page of what was asked, a job with only a note included', () => {
+    const site = 'https://memorysmith.app';
+    const notebook = `${site}/notebooks/${V.toLowerCase()}`;
+    expect(printAddressOf(site, { notebookId: V, noteId: NOTE })).toBe(
+      `${notebook}/notes/${NOTE.toLowerCase()}/print`,
+    );
+    expect(printAddressOf(site, { notebookId: V, folderId: F })).toBe(
+      `${notebook}/folders/${F.toLowerCase()}/print`,
+    );
+    expect(printAddressOf(site, { notebookId: V })).toBe(`${notebook}/print`);
+  });
+
+  it('carries the reason the page gave, too large included, to whoever polls', async () => {
+    const kept = new Map<string, string>();
+    const s3 = {
+      send: async (command: { input: { Key: string; Body?: string } }) => {
+        const { Key, Body } = command.input;
+        if (Body !== undefined) return void kept.set(Key, Body);
+        const found = kept.get(Key);
+        if (found === undefined) throw Object.assign(new Error('none'), { name: 'NoSuchKey' });
+        return { Body: { transformToString: async () => found } };
+      },
+    } as unknown as S3Client;
+    const printId = ulid();
+    await new S3PrintOutput(s3, 'bucket').fail(SUBSCRIPTION, printId, 'TOO_LARGE');
+    const get = new GetPrint(new S3PrintStore(s3, 'bucket'), SUBSCRIPTION);
+    expect(await get.execute(printId)).toMatchObject({
+      value: { status: 'failed', failure: 'TOO_LARGE' },
+    });
   });
 });
 

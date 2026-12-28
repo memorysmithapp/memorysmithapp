@@ -334,7 +334,12 @@
   "print": {
     "short": "Generate PDF",
     "open": "Generate the note's PDF on A4 pages, to print or save from the browser",
-    "appendixPage": ", page "
+    "appendixPage": ", page ",
+    "more": "More PDF options",
+    "folder": "This folder",
+    "notebook": "The whole notebook",
+    "openFolder": "Generate the folder’s PDF on A4 pages, to print or save from the browser",
+    "openNotebook": "Generate the notebook’s PDF on A4 pages, to print or save from the browser"
   },
   "pdf": {
     "title": "Generating PDF…",
@@ -350,7 +355,18 @@
     },
     "elapsed_one": "{{count}} second so far",
     "elapsed_other": "{{count}} seconds so far",
-    "upTo": "a long note can take up to 3 minutes."
+    "upTo": "a long note can take up to 6 minutes.",
+    "tooLarge": "This is too large for one PDF, which takes up to 100 notes and 200 KB of text. Generate it folder by folder instead.",
+    "folder": {
+      "making": "Generating the folder’s PDF. It opens here as soon as it is ready, and you print or save it from the browser.",
+      "gone": "This folder no longer exists, or you no longer have access to it.",
+      "upTo": "a large folder can take up to 6 minutes."
+    },
+    "notebook": {
+      "making": "Generating the notebook’s PDF. It opens here as soon as it is ready, and you print or save it from the browser.",
+      "gone": "This notebook no longer exists, or you no longer have access to it.",
+      "upTo": "a large notebook can take up to 6 minutes."
+    }
   },
   "style": {
     "intro": "How every note of this notebook looks on the screen and on paper, for everybody who reads it. A passage of one note that has to differ uses a :::{style} block in that note.",

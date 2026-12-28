@@ -11,8 +11,8 @@ import {
   PREVIEW_MAX_HEIGHT,
   PREVIEW_WIDTH,
   StartPreview,
+  PREVIEW_DEADLINE_MILLIS,
 } from '../src/application/Previews.js';
-import { PRINT_DEADLINE_MILLIS } from '../src/application/Prints.js';
 import { InMemoryPreviewQueue, InMemoryPreviewStore } from '../src/adapters/memory.js';
 import { previewStorageOf } from '../src/adapters/chromium.js';
 import { previewKey } from '../src/adapters/previews.js';
@@ -138,7 +138,11 @@ describe('a preview is asked for until its image is drawn', () => {
     const store = new InMemoryPreviewStore();
     const failed = ulid();
     store.set(SUBSCRIPTION, failed, { status: 'failed', failure: 'PART_NOT_FOUND' });
-    const late = new GetPreview(store, SUBSCRIPTION, () => Date.now() + PRINT_DEADLINE_MILLIS * 2);
+    const late = new GetPreview(
+      store,
+      SUBSCRIPTION,
+      () => Date.now() + PREVIEW_DEADLINE_MILLIS * 2,
+    );
     expect(await late.execute(failed)).toMatchObject({ value: { failure: 'PART_NOT_FOUND' } });
     expect(await late.execute(ulid())).toMatchObject({
       value: { status: 'failed', failure: 'TIMED_OUT' },

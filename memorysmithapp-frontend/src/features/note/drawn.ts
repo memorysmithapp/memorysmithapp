@@ -1,7 +1,8 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 /**
- * Resolves once what arrives after the text has arrived, or after ten seconds
+ * Resolves once what arrives after the text has arrived, or after ten seconds,
+ * or as long as a file of many notes is given (#746)
  * — a picture that never loads may not keep a page drawn for paper, or for an
  * agent to see, from ever being done.
  *
@@ -15,8 +16,12 @@ import type { QueryClient } from '@tanstack/react-query';
  * The print page (#258) and the preview page (#260) both wait on it, so what
  * the server captures of either is the note whole.
  */
-export async function whenDrawn(root: HTMLElement | null, client: QueryClient): Promise<void> {
-  const deadline = Date.now() + 10_000;
+export async function whenDrawn(
+  root: HTMLElement | null,
+  client: QueryClient,
+  wait = 10_000,
+): Promise<void> {
+  const deadline = Date.now() + wait;
   await document.fonts.ready;
   let quiet = 0;
   while (Date.now() < deadline) {

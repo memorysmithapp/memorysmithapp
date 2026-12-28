@@ -41,8 +41,17 @@ export type Rendered =
       readonly diagnostics: readonly string[];
     };
 
-/** How long the page has to draw the note and lay its pages. */
-const DRAWING_MILLIS = 75_000;
+/** How long the page has to draw what it prints and lay its pages: a whole notebook too (#746). */
+const DRAWING_MILLIS = 180_000;
+
+/** How long a preview has to be drawn: one note or a part of it. */
+const PREVIEW_DRAWING_MILLIS = 75_000;
+
+/** How long the laid pages have to be saved, past the 30 s of the browser library (#746). */
+const PDF_MILLIS = 60_000;
+
+/** How long a page has to close. */
+const CLOSING_MILLIS = 5_000;
 
 const LOCALES = new Set(['en_US', 'pt_BR']);
 
@@ -85,17 +94,47 @@ async function browserOf(config: RendererConfig): Promise<Browser> {
   return browser;
 }
 
+/** What a promise answers, or null once that many milliseconds went by. */
+async function within<T>(promise: Promise<T>, millis: number): Promise<T | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), millis)));
+  try {
+    return await Promise.race([promise, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Closes a page, and the browser with it when the page does not let go: the
+ * next one to draw may not find a process that is stuck.
+ */
+async function letGo(page: Page): Promise<void> {
+  const closed = page.close().then(
+    () => true,
+    () => false,
+  );
+  if (await within(closed, CLOSING_MILLIS)) return;
+  browser?.process()?.kill('SIGKILL');
+  browser = null;
+}
+
 /**
  * How the page ended: its pages laid, or why not. A note the person may not
  * read answers not found; a session the API refused sends the page to sign in,
  * which is another origin and is refused, so the page leaves the application —
  * either way the person has no session here.
  */
-async function outcomeOf(page: Page, siteOrigin: string, drawn: string): Promise<string> {
-  const deadline = Date.now() + DRAWING_MILLIS;
+export async function outcomeOf(
+  page: Page,
+  siteOrigin: string,
+  drawn: string,
+  millis: number,
+): Promise<string> {
+  const deadline = Date.now() + millis;
   while (Date.now() < deadline) {
     if (!page.url().startsWith(siteOrigin)) return 'SESSION';
-    const seen = await page
+    const asked = page
       .evaluate((ready: string) => {
         const scope = globalThis as unknown as {
           document: {
@@ -115,6 +154,8 @@ async function outcomeOf(page: Page, siteOrigin: string, drawn: string): Promise
       }, drawn)
       // A page in the middle of navigating answers nothing for a moment.
       .catch(() => null);
+    // A page too busy to answer is not waited for past its time.
+    const seen = await within(asked, deadline - Date.now());
     if (seen) return seen;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
@@ -170,19 +211,39 @@ async function openAs(
   return { page, diagnostics };
 }
 
+/** The page of the application that previews what a print is of (#746). */
+export function printAddressOf(
+  siteOrigin: string,
+  job: Pick<PrintJob, 'notebookId' | 'noteId' | 'folderId'>,
+): string {
+  const notebook = `${siteOrigin}/notebooks/${job.notebookId.toLowerCase()}`;
+  if (job.noteId) return `${notebook}/notes/${job.noteId.toLowerCase()}/print`;
+  if (job.folderId) return `${notebook}/folders/${job.folderId.toLowerCase()}/print`;
+  return `${notebook}/print`;
+}
+
 export async function renderPrint(job: PrintJob, config: RendererConfig): Promise<Rendered> {
   const { page, diagnostics } = await openAs(config, sessionOf(job), null);
   try {
-    const address = `${config.siteOrigin}/notebooks/${job.notebookId.toLowerCase()}/notes/${job.noteId.toLowerCase()}/print`;
+    const address = printAddressOf(config.siteOrigin, job);
     await page.goto(address, { waitUntil: 'domcontentloaded', timeout: 30_000 });
-    const outcome = await outcomeOf(page, config.siteOrigin, '.print-preview[data-ready="true"]');
+    const outcome = await outcomeOf(
+      page,
+      config.siteOrigin,
+      '.print-preview[data-ready="true"]',
+      DRAWING_MILLIS,
+    );
     if (outcome !== 'ready') return { ok: false, failure: outcome, diagnostics };
 
     const name = (await page.title()).trim() || 'note';
-    const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+    const pdf = await page.pdf({
+      preferCSSPageSize: true,
+      printBackground: true,
+      timeout: PDF_MILLIS,
+    });
     return { ok: true, pdf, name };
   } finally {
-    await page.close().catch(() => undefined);
+    await letGo(page);
   }
 }
 
@@ -260,7 +321,7 @@ export async function renderPreview(
       ? `${config.siteOrigin}/notebooks/${job.notebookId.toLowerCase()}/dashboards/print`
       : `${config.siteOrigin}/notebooks/${job.notebookId.toLowerCase()}/preview`;
     await page.goto(address, { waitUntil: 'domcontentloaded', timeout: 30_000 });
-    const outcome = await outcomeOf(page, config.siteOrigin, ready);
+    const outcome = await outcomeOf(page, config.siteOrigin, ready, PREVIEW_DRAWING_MILLIS);
     if (outcome !== 'ready') return { ok: false, failure: outcome, diagnostics };
 
     const box = await (await page.$(ready))?.boundingBox();
@@ -279,6 +340,6 @@ export async function renderPreview(
       drawnHeight: Math.max(clip.height, Math.ceil(box.height)),
     };
   } finally {
-    await page.close().catch(() => undefined);
+    await letGo(page);
   }
 }

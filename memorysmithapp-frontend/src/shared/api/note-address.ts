@@ -91,6 +91,16 @@ export function pdfAddress(notebookId: string, noteId: string): string {
   return `${noteAddress(notebookId, noteId)}/pdf`;
 }
 
+/** The tab that becomes the PDF of a folder and what is under it (#746). */
+export function folderPdfAddress(notebookId: string, folderId: string): string {
+  return `${folderAddress(notebookId, folderId)}/pdf`;
+}
+
+/** The tab that becomes the PDF of the whole notebook (#746). */
+export function notebookPdfAddress(notebookId: string): string {
+  return `${notebookAddress(notebookId)}/pdf`;
+}
+
 export function printAddress(notebookId: string, noteId: string): string {
   return `${noteAddress(notebookId, noteId)}/print`;
 }

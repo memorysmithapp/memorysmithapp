@@ -1962,6 +1962,68 @@ test.describe('the pages of an account', () => {
     expect(box.scroll).toBeLessThanOrEqual(box.client);
   });
 
+  test('[page:/notebooks/:notebookId/print] [page:/notebooks/:notebookId/folders/:folderId/print] [page:/notebooks/:notebookId/pdf] [page:/notebooks/:notebookId/folders/:folderId/pdf] makes one PDF of a folder or of the notebook, whose contents say the page of each note (#746)', async ({
+    app,
+    owner,
+    notebook,
+  }) => {
+    test.setTimeout(400_000);
+    const path = `/knowledge/notebooks/${notebook.notebookId}`;
+    const { folderId } = await owner.ok<{ folderId: string }>('POST', `${path}/folders`, {
+      name: 'Parts',
+      description: 'Printed together.',
+    });
+    // The same heading and the same footnote in each: their ids may not meet.
+    for (const name of ['One', 'Two', 'Three']) {
+      await owner.ok('POST', `${path}/notes`, {
+        folderId,
+        content: `---\nname: Part ${name}\n---\n\n## Summary\n\nSee[^1].\n\n${`Text of part ${name}.\n\n`.repeat(30)}[^1]: Foot of ${name}.\n`,
+      });
+    }
+    const folder = notebook.page(`/folders/${folderId.toLowerCase()}`);
+    for (const address of [`${folder}/print`, notebook.page('/print')]) {
+      await app.goto(address);
+      await expect(app.locator('.print-preview')).toHaveAttribute('data-ready', 'true', {
+        timeout: 90_000,
+      });
+      const printed = await app.locator('.print-preview').evaluate((preview) => {
+        const sheets = [...preview.querySelectorAll('.pagedjs_page')];
+        const ids = [...preview.querySelectorAll('[id]')].map((element) => element.id);
+        return {
+          repeated: ids.filter((id, at) => ids.indexOf(id) !== at),
+          entries: [...preview.querySelectorAll('.contents-entry')].map((entry) => {
+            const id = entry.getAttribute('href')?.slice(1) ?? '';
+            const target = preview.querySelector(`[id="${id}"]`);
+            const sheet = target?.closest('.pagedjs_page');
+            return {
+              name: entry.textContent,
+              leadsTo: target?.textContent,
+              sheet: sheet ? sheets.indexOf(sheet) + 1 : 0,
+            };
+          }),
+        };
+      });
+      expect(printed.repeated).toEqual([]);
+      const parts = printed.entries.filter(({ name }) => name?.startsWith('Part '));
+      expect(parts.map(({ name }) => name)).toEqual(['Part One', 'Part Two', 'Part Three']);
+      for (const { name, leadsTo, sheet } of printed.entries) {
+        expect(leadsTo).toBe(name);
+        expect(sheet).toBeGreaterThan(1);
+      }
+    }
+    for (const address of [`${folder}/pdf`, notebook.page('/pdf')]) {
+      const tab = await app.context().newPage();
+      const download = tab.waitForEvent('download', { timeout: 150_000 }).then(() => 'made');
+      const shown = tab.waitForURL(/\/prints\/[^/]+\.pdf/, { timeout: 150_000 }).then(
+        () => 'made',
+        () => new Promise<string>(() => undefined),
+      );
+      await tab.goto(address);
+      expect(await Promise.race([download, shown])).toBe('made');
+      await tab.close();
+    }
+  });
+
   test('[page:/notebooks/:notebookId/folders/:folderId] orders the notes of a folder by name, chosen beside their heading (#262)', async ({
     app,
     owner,

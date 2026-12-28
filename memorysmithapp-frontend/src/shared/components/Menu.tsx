@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { Button } from './Button';
 
 /**
@@ -227,6 +228,38 @@ export function MenuItem({
       <span className="menu-item-label">{children}</span>
       {trailing}
     </button>
+  );
+}
+
+/**
+ * A line of a menu that goes somewhere in a tab of its own (#746): a link and
+ * not a button, so the browser offers what it offers for any link. Space
+ * follows it too, which is what a menu item promises the keyboard.
+ */
+export function MenuLink({
+  to,
+  onSelect,
+  children,
+}: {
+  to: string;
+  onSelect: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      to={to}
+      target="_blank"
+      role="menuitem"
+      className="menu-item"
+      onClick={onSelect}
+      onKeyDown={(event) => {
+        if (event.key !== ' ') return;
+        event.preventDefault();
+        event.currentTarget.click();
+      }}
+    >
+      <span className="menu-item-label">{children}</span>
+    </Link>
   );
 }
 

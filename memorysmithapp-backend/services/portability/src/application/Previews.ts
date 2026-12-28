@@ -29,7 +29,6 @@ import {
   ulidTime,
   type Result,
 } from '@memorysmithapp/kernel';
-import { PRINT_DEADLINE_MILLIS } from './Prints.js';
 
 /** The width a preview is drawn at, and the tallest image it answers (#260). */
 export const PREVIEW_WIDTH = 760;
@@ -235,6 +234,9 @@ export class StartPreview {
   }
 }
 
+/** How long a preview may take before it is said to have failed: its own, shorter than a print's (#746). */
+export const PREVIEW_DEADLINE_MILLIS = 3 * 60 * 1000;
+
 export class GetPreview {
   constructor(
     private readonly store: PreviewStore,
@@ -267,7 +269,7 @@ export class GetPreview {
       return ok({ previewId, status: 'failed', failure: state.failure });
     }
     // A renderer that died leaves neither, and nobody waits for one forever.
-    if (this.now() - ulidTime(previewId) > PRINT_DEADLINE_MILLIS) {
+    if (this.now() - ulidTime(previewId) > PREVIEW_DEADLINE_MILLIS) {
       return ok({ previewId, status: 'failed', failure: 'TIMED_OUT' });
     }
     return ok({ previewId, status: 'running' });

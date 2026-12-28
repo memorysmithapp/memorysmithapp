@@ -14,14 +14,14 @@ import { useDocumentTitle } from '../../shared/components/document-title';
 import { updateNote } from '../../shared/api/source';
 
 import { orderedProperties } from '../../shared/components/PropertyValue';
-import { ArchiveIcon, HistoryIcon, PrinterIcon } from '../../shared/components/icons';
+import { ArchiveIcon, HistoryIcon } from '../../shared/components/icons';
 import { NoteHistoryDialog } from './NoteHistory';
 import { queryKeys } from '../../shared/api/query-keys';
 import { useNoteEditSession } from './edit-session';
 import { newSessionId } from './note-saves';
 import { folderTrailForNote } from '../structure/trail';
-import { BarButton, BarLink, NotebookBar, folderCrumbs } from '../structure/NotebookBreadcrumb';
-import { pdfAddress } from '../../shared/api/note-address';
+import { BarButton, NotebookBar, folderCrumbs } from '../structure/NotebookBreadcrumb';
+import { PdfChoice } from './PdfChoice';
 import type { NotebookOutletContext } from '../structure/NotebookLayout';
 import { useNotebookId } from '../structure/route-ids';
 import { highlightOf, useSearchHighlight } from './search-highlight';
@@ -245,13 +245,9 @@ export function NotePage({ noteId }: { noteId: string }) {
           onClick={() => setHistoryOpen(true)}
         />
         {/* The note's PDF, in a tab of its own that becomes the file (#522):
-            every role that reads it prints it, from the browser's viewer. */}
-        <BarLink
-          icon={<PrinterIcon />}
-          label={t('print.short')}
-          title={t('print.open')}
-          to={pdfAddress(notebookId, noteId)}
-        />
+            every role that reads it prints it, from the browser's viewer. Its
+            folder and the whole notebook are in the menu beside it (#746). */}
+        <PdfChoice notebookId={notebookId} noteId={noteId} folderId={data.folderId} />
       </NotebookBar>
       <article className="content-pane is-wide" ref={pane}>
         <NoteContent

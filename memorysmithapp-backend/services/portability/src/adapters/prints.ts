@@ -90,6 +90,20 @@ export class S3PrintStore implements PrintStore {
   }
 }
 
+/** The store takes 2 KB beside a file, and a name written percent-encoded may take nine bytes a letter. */
+const LONGEST_NAME = 1500;
+
+/** A name as it is kept beside its file, cut between two characters when it is too long. */
+function keptName(name: string): string {
+  let kept = '';
+  for (const character of name) {
+    const next = encodeURIComponent(character);
+    if (kept.length + next.length > LONGEST_NAME) break;
+    kept += next;
+  }
+  return kept;
+}
+
 /** What the renderer writes: the file, or why there is none. */
 export class S3PrintOutput {
   constructor(
@@ -104,7 +118,7 @@ export class S3PrintOutput {
         Key: printKey(subscriptionId, printId, 'pdf'),
         Body: pdf,
         ContentType: 'application/pdf',
-        Metadata: { 'note-name': encodeURIComponent(name) },
+        Metadata: { 'note-name': keptName(name) },
         Tagging: TAGGING,
       }),
     );

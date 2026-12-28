@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { getPrint, startPrint } from '../../shared/api/backend';
+import { getPrint, startPrint, type PrintTarget } from '../../shared/api/backend';
 import { ApiError } from '../../shared/api/error-mapper';
 import { identifierOf } from '../../shared/api/note-address';
 import { useNotebookId } from '../structure/route-ids';
@@ -13,13 +13,16 @@ const POLL_MILLIS = 1500;
 
 /**
  * How long the tab waits before it says the PDF did not come: longer than the
- * server's own deadline for a print (three minutes, `PRINT_DEADLINE_MILLIS`),
+ * server's own deadline for a print (six minutes, `PRINT_DEADLINE_MILLIS`),
  * which answers `TIMED_OUT` first whenever the API is reached.
  */
-const WAIT_MILLIS = 3.5 * 60 * 1000;
+const WAIT_MILLIS = 6.5 * 60 * 1000;
 
 /** Why there is no PDF, as the tab says it. */
-type Failure = 'gone' | 'failed' | 'timedOut';
+type Failure = 'gone' | 'failed' | 'timedOut' | 'tooLarge';
+
+/** Asking again would answer the same, so no button offers to. */
+const FINAL: readonly Failure[] = ['gone', 'tooLarge'];
 
 /**
  * The steps a PDF goes through, as the tab can know them (#538): the request
@@ -31,9 +34,10 @@ const STEPS = ['asking', 'laying', 'opening'] as const;
 type Step = (typeof STEPS)[number];
 
 /**
- * The PDF of a note, opened in a tab of its own (#522, RN-PRT-031).
+ * The PDF of a note, of a folder or of the whole notebook, opened in a tab of
+ * its own (#522, #746, RN-PRT-031). The address says which.
  *
- * The note's *Generate PDF* opens this tab inside the click, so no pop-up
+ * *Generate PDF* opens this tab inside the click, so no pop-up
  * blocker stands between the click and the file. The tab asks the server for
  * the PDF — drawn by a browser of the server from the print page, as the
  * notebook's style lays it (#263, #493) — waits until it is made and then
@@ -41,15 +45,21 @@ type Step = (typeof STEPS)[number];
  * from the browser's own viewer. There is no preview to print from first.
  *
  * While it waits, it shows the step the PDF is on and the seconds since it
- * was asked for (#538). It never waits forever. A note that is gone, or that the person no longer
- * reads, says so; a print that failed or did not come in time offers to try
- * again, which asks for a new one. A session that ended is the request's to
+ * was asked for (#538). It never waits forever. What is gone, or what the
+ * person no longer reads, says so, and so does what is too large for one PDF;
+ * a print that failed or did not come in time offers to try again, which asks
+ * for a new one. A session that ended is the request's to
  * handle, as on every page: it asks to sign in.
  */
 export function GeneratePdfPage() {
   const { t, i18n } = useTranslation();
   const notebookId = useNotebookId();
-  const noteId = identifierOf(useParams().noteId);
+  const params = useParams();
+  // Which the address names decides the target: a segment that is there and is
+  // no identifier addresses nothing, and never falls back to something larger.
+  const kind: PrintTarget['kind'] =
+    params.noteId !== undefined ? 'note' : params.folderId !== undefined ? 'folder' : 'notebook';
+  const targetId = identifierOf(params.noteId ?? params.folderId);
   const [attempt, setAttempt] = useState(0);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [step, setStep] = useState<Step>('asking');
@@ -57,7 +67,8 @@ export function GeneratePdfPage() {
   const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
-    if (!noteId) {
+    const target = targetOf(kind, targetId);
+    if (!target) {
       setFailure('gone');
       return;
     }
@@ -69,7 +80,7 @@ export function GeneratePdfPage() {
     const locale = i18n.language === 'pt_BR' ? 'pt_BR' : 'en_US';
     void (async () => {
       try {
-        const started = await startPrint(notebookId, noteId, { locale });
+        const started = await startPrint(notebookId, target, { locale });
         if (alive) setStep('laying');
         const deadline = Date.now() + WAIT_MILLIS;
         while (alive && Date.now() < deadline) {
@@ -98,7 +109,7 @@ export function GeneratePdfPage() {
     return () => {
       alive = false;
     };
-  }, [notebookId, noteId, attempt, i18n.language]);
+  }, [notebookId, kind, targetId, attempt, i18n.language]);
 
   // The seconds since the PDF was asked for, while it is still awaited (#538).
   useEffect(() => {
@@ -115,11 +126,26 @@ export function GeneratePdfPage() {
     };
   }, [t]);
 
+  // What is said of one note would be wrong of a folder or of a notebook.
+  const words = {
+    note: { making: t('pdf.making'), gone: t('pdf.gone'), upTo: t('pdf.upTo') },
+    folder: {
+      making: t('pdf.folder.making'),
+      gone: t('pdf.folder.gone'),
+      upTo: t('pdf.folder.upTo'),
+    },
+    notebook: {
+      making: t('pdf.notebook.making'),
+      gone: t('pdf.notebook.gone'),
+      upTo: t('pdf.notebook.upTo'),
+    },
+  }[kind];
+
   return (
     <div className="login-screen pdf-screen">
       <div className="login-card" aria-busy={failure === null}>
         <BrandHeading />
-        {failure === null ? <p className="login-note">{t('pdf.making')}</p> : null}
+        {failure === null ? <p className="login-note">{words.making}</p> : null}
         <ol className="pdf-steps">
           {STEPS.map((each, index) => {
             const at = STEPS.indexOf(step);
@@ -140,15 +166,15 @@ export function GeneratePdfPage() {
             </p>
             <div className="pdf-bar" role="progressbar" aria-label={t(`pdf.steps.${step}`)} />
             <p className="pdf-elapsed">
-              {t('pdf.elapsed', { count: elapsed })} · {t('pdf.upTo')}
+              {t('pdf.elapsed', { count: elapsed })} · {words.upTo}
             </p>
           </>
         ) : (
           <>
             <p className="login-note" role="alert">
-              {t(`pdf.${failure}`)}
+              {failure === 'gone' ? words.gone : t(`pdf.${failure}`)}
             </p>
-            {failure === 'gone' ? null : (
+            {FINAL.includes(failure) ? null : (
               <Button variant="primary" onClick={() => setAttempt((count) => count + 1)}>
                 {t('pdf.retry')}
               </Button>
@@ -160,9 +186,17 @@ export function GeneratePdfPage() {
   );
 }
 
+/** The target the address names, or `null` when it names none. */
+function targetOf(kind: PrintTarget['kind'], id: string | null): PrintTarget | null {
+  if (kind === 'notebook') return { kind };
+  if (!id) return null;
+  return kind === 'note' ? { kind, noteId: id } : { kind, folderId: id };
+}
+
 /** What the tab says of a print that failed, by why the server says it did. */
 function failureOf(reason: string | undefined): Failure {
   if (reason === 'NOT_FOUND') return 'gone';
   if (reason === 'TIMED_OUT') return 'timedOut';
+  if (reason === 'TOO_LARGE') return 'tooLarge';
   return 'failed';
 }

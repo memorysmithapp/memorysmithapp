@@ -1148,6 +1148,43 @@ describe('Portability answers over the API', () => {
     expect(refusedChoice.status).toBe(400);
   });
 
+  it('starts a print of a folder or of the whole notebook, and says why one is too large (#746)', async () => {
+    // RN-PRT-031.
+    const { notebookId, folderId } = await seed();
+    const print = (path: string, body: unknown = { locale: 'pt_BR' }) =>
+      call(`/portability/notebooks/${path}/pdf`, { method: 'POST', body });
+
+    const ofFolder = await print(`${notebookId}/folders/${folderId}`);
+    expect(ofFolder.status).toBe(202);
+    const folderJob = harness.prints.queue.sent.at(-1);
+    expect(folderJob).toMatchObject({ notebookId, folderId, accessToken: TOKEN, locale: 'pt_BR' });
+    expect(folderJob).not.toHaveProperty('noteId');
+
+    const ofNotebook = await print(notebookId);
+    expect(ofNotebook.status).toBe(202);
+    const { printId, status } = (await ofNotebook.json()) as { printId: string; status: string };
+    expect(status).toBe('running');
+    const job = harness.prints.queue.sent.at(-1);
+    expect(job).toMatchObject({ printId, notebookId });
+    expect(job).not.toHaveProperty('noteId');
+    expect(job).not.toHaveProperty('folderId');
+
+    harness.prints.store.set(job?.subscriptionId ?? '', printId, {
+      status: 'failed',
+      failure: 'TOO_LARGE',
+    });
+    expect(await (await call(`/portability/prints/${printId}`)).json()).toMatchObject({
+      status: 'failed',
+      failure: 'TOO_LARGE',
+    });
+
+    expect((await print(`${notebookId}/folders/pasta`)).status).toBe(404);
+    const unreadable = '01JBQ2X0000000000000000ZZZ';
+    expect((await print(unreadable)).status).toBe(404);
+    expect((await print(`${unreadable}/folders/${folderId}`)).status).toBe(404);
+    expect((await print(notebookId, { locale: 'fr_FR' })).status).toBe(400);
+  });
+
   it('starts a preview of a note or a draft as the person who asked, and answers its image once drawn (#260)', async () => {
     // RN-PRT-032.
     const { notebookId, folderId, notes } = await seed();

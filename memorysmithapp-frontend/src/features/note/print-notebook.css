@@ -1,0 +1,28 @@
+/* The first page of a file of several notes (#746): what it holds, and where. */
+.print-cover {
+  font-size: var(--text-4xl);
+  margin: 0 0 1.5rem;
+}
+.print-contents ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.print-contents li {
+  margin-block: 0.25rem;
+  margin-inline-start: calc(var(--print-depth, 0) * 1.25rem);
+}
+.print-contents li.is-folder {
+  font-weight: 600;
+}
+.print-contents a {
+  text-decoration: none;
+}
+/* Above the names of its notes, which are titles of their own pages. */
+.print-folder {
+  font-size: var(--text-4xl);
+  margin: 0 0 1.5rem;
+}
+.print-note + .print-note {
+  margin-top: 2.5rem;
+}

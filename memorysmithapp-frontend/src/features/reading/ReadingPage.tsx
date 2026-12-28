@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type MouseEvent } from 'react';
 import { useLocation, useOutletContext, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { identifierOf } from '../../shared/api/note-address';
+import { folderPdfAddress, identifierOf, notebookPdfAddress } from '../../shared/api/note-address';
 import { useDocumentTitle } from '../../shared/components/document-title';
-import { NotebookBar, folderCrumbs } from '../structure/NotebookBreadcrumb';
+import { PrinterIcon } from '../../shared/components/icons';
+import { BarLink, NotebookBar, folderCrumbs } from '../structure/NotebookBreadcrumb';
 import type { NotebookOutletContext } from '../structure/NotebookLayout';
 import { useNotebookId } from '../structure/route-ids';
 import { folderTrailOf } from '../structure/trail';
@@ -87,7 +88,17 @@ export function ReadingPage() {
 
   return (
     <>
-      <NotebookBar crumbs={[...folderCrumbs(notebookId, chain), { label: t('reading.title') }]} />
+      <NotebookBar crumbs={[...folderCrumbs(notebookId, chain), { label: t('reading.title') }]}>
+        {/* The PDF of what is being read, when there is something to read (#746). */}
+        {entries.length > 0 ? (
+          <BarLink
+            icon={<PrinterIcon />}
+            label={t('print.short')}
+            title={folder ? t('print.openFolder') : t('print.openNotebook')}
+            to={folder ? folderPdfAddress(notebookId, folder.id) : notebookPdfAddress(notebookId)}
+          />
+        ) : null}
+      </NotebookBar>
       <article className="content-pane is-wide reading-page" ref={page}>
         <h1 className="visually-hidden">{name}</h1>
         {entries.length === 0 ? (

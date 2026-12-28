@@ -827,16 +827,28 @@ export async function downloadTransfer(transferId: string): Promise<DownloadLink
   });
 }
 
+/** What goes in a PDF: one note, a folder with what is under it, or all of the notebook. */
+export type PrintTarget =
+  | { readonly kind: 'note'; readonly noteId: string }
+  | { readonly kind: 'folder'; readonly folderId: string }
+  | { readonly kind: 'notebook' };
+
+const printPath = (target: PrintTarget): string => {
+  if (target.kind === 'note') return `/notes/${target.noteId}`;
+  if (target.kind === 'folder') return `/folders/${target.folderId}`;
+  return '';
+};
+
 /**
- * A note as a PDF made by the server (#263): the print starts, and is asked
- * for until its file is made.
+ * A PDF made by the server (#263, #746): the print starts, and is asked for
+ * until its file is made.
  */
 export async function startPrint(
   notebookId: string,
-  noteId: string,
+  target: PrintTarget,
   body: PrintRequest,
 ): Promise<PrintDto> {
-  return request<PrintDto>(`/portability/notebooks/${notebookId}/notes/${noteId}/pdf`, {
+  return request<PrintDto>(`/portability/notebooks/${notebookId}${printPath(target)}/pdf`, {
     method: 'POST',
     body,
   });

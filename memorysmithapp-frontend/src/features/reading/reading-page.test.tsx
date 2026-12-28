@@ -365,6 +365,29 @@ describe('reading mode (#745)', () => {
     expect(host.querySelector('.reading-folder-name')?.textContent).toBe('Inner');
   });
 
+  it('offers the PDF of what is being read, the notebook or the folder (#746)', async () => {
+    const offered = () =>
+      [...host.querySelectorAll('.notebook-bar-actions a')].map((each) => [
+        each.textContent,
+        each.getAttribute('href'),
+        each.getAttribute('target'),
+      ]);
+    const address = `/notebooks/${NOTEBOOK.toLowerCase()}`;
+
+    await open();
+    expect(offered()).toEqual([[said('print.short'), `${address}/pdf`, '_blank']]);
+    act(() => root.unmount());
+    root = createRoot(host);
+    await open(`/notebooks/${NOTEBOOK}/folders/${INNER.toLowerCase()}/read`);
+    expect(offered()).toEqual([
+      [said('print.short'), `${address}/folders/${INNER.toLowerCase()}/pdf`, '_blank'],
+    ]);
+    act(() => root.unmount());
+    root = createRoot(host);
+    await open(`/notebooks/${NOTEBOOK}/read`, [folder(FOLDER, 'Plans')]);
+    expect(offered()).toEqual([]);
+  });
+
   it('says that there is nothing to read, or no such folder', async () => {
     await open(`/notebooks/${NOTEBOOK}/read`, [folder(FOLDER, 'Plans')]);
     expect(host.querySelector('.folder-empty')?.textContent).toBe(said('reading.emptyNotebook'));

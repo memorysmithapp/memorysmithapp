@@ -196,6 +196,8 @@ export const CONNECTOR_ROUTES: readonly ConnectorRoute[] = [
     'preview_note and preview_dashboard: a page drawn as the person, kept nowhere.',
   ),
   read('POST', '/portability/notebooks/:v/notes/:n/pdf', 'A print of a note, as the person.'),
+  person('POST', '/portability/notebooks/:v/folders/:f/pdf', 'A file of a whole folder.'),
+  person('POST', '/portability/notebooks/:v/pdf', 'A file of a whole notebook.'),
   read('POST', '/portability/transfers/:t/download', 'A link to an archive, minted.'),
   person('POST', '/portability/notebooks/:v/export', 'An export of a notebook.'),
   person('POST', '/portability/transfers/:t/read', 'The notice of a transfer, read.'),
