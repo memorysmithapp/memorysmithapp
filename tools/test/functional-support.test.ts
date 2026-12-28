@@ -88,6 +88,9 @@ describe('the pages of the interface', () => {
       '/notebooks/:notebookId/model/versions/:version',
       '/notebooks/:notebookId/folders',
       '/notebooks/:notebookId/folders/:folderId',
+      // A notebook, or a folder, read as one text (#745).
+      '/notebooks/:notebookId/read',
+      '/notebooks/:notebookId/folders/:folderId/read',
       '/notebooks/:notebookId/notes/:noteId',
       '/notebooks/:notebookId/links/:target',
       '/notebooks/:notebookId/*',

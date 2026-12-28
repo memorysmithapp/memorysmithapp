@@ -1925,6 +1925,43 @@ test.describe('the pages of an account', () => {
     await expect(app.locator('a.note-row', { hasText: 'Checklist' })).toBeVisible();
   });
 
+  test('[page:/notebooks/:notebookId/read] [page:/notebooks/:notebookId/folders/:folderId/read] reads a notebook, or a folder, as one text, on a phone too (#745)', async ({
+    app,
+    owner,
+    notebook,
+  }) => {
+    const path = `/knowledge/notebooks/${notebook.notebookId}`;
+    const { folderId } = await owner.ok<{ folderId: string }>('POST', `${path}/folders`, {
+      name: 'Chapters',
+      description: 'One note per chapter, read in order.',
+    });
+    for (const name of ['One', 'Two', 'Three']) {
+      await owner.ok('POST', `${path}/notes`, {
+        folderId,
+        content: `---\nname: Chapter ${name}\n---\n\n${`Text of chapter ${name}.\n\n`.repeat(40)}`,
+      });
+    }
+    await app.goto(notebook.page(`/folders/${folderId.toLowerCase()}/read`));
+    const names = app.locator('.reading-note-name');
+    await expect(names).toHaveText(['Chapter One', 'Chapter Two', 'Chapter Three'], {
+      timeout: 60_000,
+    });
+    await expect(app.locator('.reading-note').first()).toContainText('Text of chapter One.');
+
+    // The notebook whole, on a phone: the contents arrive at a note not loaded yet.
+    await app.setViewportSize({ width: 390, height: 844 });
+    await app.goto(notebook.page('/read'));
+    await app.locator('.reading-contents a', { hasText: 'Chapter Three' }).click();
+    const last = app.locator('.reading-note', { hasText: 'Chapter Three' });
+    await expect(last).toContainText('Text of chapter Three.');
+    await expect(last.locator('.reading-note-name')).toBeInViewport();
+    // Of the page itself: the boxes around it cut what is wider than the phone.
+    const box = await app
+      .locator('.reading-page')
+      .evaluate((page) => ({ scroll: page.scrollWidth, client: page.clientWidth }));
+    expect(box.scroll).toBeLessThanOrEqual(box.client);
+  });
+
   test('[page:/notebooks/:notebookId/folders/:folderId] orders the notes of a folder by name, chosen beside their heading (#262)', async ({
     app,
     owner,
