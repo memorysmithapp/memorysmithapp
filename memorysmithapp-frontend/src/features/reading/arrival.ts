@@ -18,6 +18,7 @@ export function holdAt(target: HTMLElement, page: HTMLElement): () => void {
 
   const release = () => {
     clearTimeout(quiet);
+    delete page.dataset['holding'];
     observer?.disconnect();
     for (const event of TAKE_OVER) window.removeEventListener(event, release, true);
   };
@@ -33,6 +34,7 @@ export function holdAt(target: HTMLElement, page: HTMLElement): () => void {
     wait();
   };
 
+  page.dataset['holding'] = 'true';
   for (const event of TAKE_OVER) {
     window.addEventListener(event, release, { capture: true, passive: true });
   }

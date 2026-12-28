@@ -69,3 +69,17 @@
     padding-left: calc(var(--reading-depth) * 0.75rem);
   }
 }
+
+/* Under a finger the contents are as tall as any control. */
+@media (pointer: coarse) {
+  .reading-contents-title {
+    padding-block: 0.75rem;
+  }
+  .content-pane .reading-contents li {
+    padding-block: 0;
+  }
+  .reading-contents li a {
+    display: block;
+    padding-block: 0.75rem;
+  }
+}

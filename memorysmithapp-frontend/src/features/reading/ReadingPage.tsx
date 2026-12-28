@@ -8,6 +8,7 @@ import type { NotebookOutletContext } from '../structure/NotebookLayout';
 import { useNotebookId } from '../structure/route-ids';
 import { folderTrailOf } from '../structure/trail';
 import { holdAt } from './arrival';
+import { keepPlace } from './keep-place';
 import { ReadingNote } from './ReadingNote';
 import { scrollerOf } from './scroller';
 import { readingOrder, type ReadingEntry } from './reading-order';
@@ -69,6 +70,10 @@ export function ReadingPage() {
     if (hash.startsWith('#reading-')) arrive(hash.slice(1));
     return () => release.current();
   }, []);
+
+  // Watched again when the notes of the page change.
+  const sequence = entries.map(anchorOf).join(' ');
+  useEffect(() => (page.current ? keepPlace(page.current) : undefined), [sequence]);
 
   if (scoped && !folder) return <p className="status">{t('common.notFound')}</p>;
 
