@@ -22,6 +22,12 @@ interface PreferencesState {
   sidebarCollapsed: boolean;
   setSidebarCollapsed: (collapsed: boolean) => void;
   /**
+   * Whether the parts of the Context are folded in the sidebar of a notebook
+   * (#748): one choice for every notebook, kept as the one above.
+   */
+  contextFolded: boolean;
+  setContextFolded: (folded: boolean) => void;
+  /**
    * How each shelf is shown and ordered (#600): cards or a list, and the
    * order. Kept per page in the browser, so it outlives signing out.
    */
@@ -38,13 +44,20 @@ export const usePreferences = create<PreferencesState>()(
       setPaper: (paper) => set({ paper }),
       sidebarCollapsed: false,
       setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
+      contextFolded: false,
+      setContextFolded: (contextFolded) => set({ contextFolded }),
       shelves: {},
       setShelf: (page, choice) =>
         set((state) => ({ shelves: { ...state.shelves, [page]: choice } })),
     }),
     {
       name: 'memorysmith.preferences',
-      partialize: ({ theme, sidebarCollapsed, shelves }) => ({ theme, sidebarCollapsed, shelves }),
+      partialize: ({ theme, sidebarCollapsed, contextFolded, shelves }) => ({
+        theme,
+        sidebarCollapsed,
+        contextFolded,
+        shelves,
+      }),
     },
   ),
 );

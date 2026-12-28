@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -18,6 +18,7 @@ import {
 } from '../../shared/api/note-address';
 import { queryKeys } from '../../shared/api/query-keys';
 import { getModel } from '../../shared/api/source';
+import { usePreferences } from '../../shared/store/preferences';
 import {
   AgentProfileIcon,
   BookIcon,
@@ -109,14 +110,16 @@ export function NotebookNav({ notebookId }: { notebookId: string }) {
   ].map((address) => address(notebookId));
   const inPart = parts.includes(pathname) || pathname.startsWith(modelAddress(notebookId));
   /**
-   * The chevron folds the parts, and the group starts open. Folding it
-   * never hides what is open: arriving at one of the parts opens it again,
-   * the way the tree reopens the path to the open note.
+   * The chevron folds the parts, and the browser remembers it (#748); the
+   * group is open for whoever never folded it. Folding it never hides what is
+   * open: arriving at one of the parts shows the group, the way the tree
+   * reopens the path to the open note, and leaving goes back to what is
+   * remembered. Folded on a part, it stays so until another page is opened.
    */
-  const [open, setOpen] = useState(true);
-  useEffect(() => {
-    if (inPart) setOpen(true);
-  }, [inPart]);
+  const folded = usePreferences((s) => s.contextFolded);
+  const setFolded = usePreferences((s) => s.setContextFolded);
+  const [foldedAt, setFoldedAt] = useState<string | null>(null);
+  const open = inPart ? foldedAt !== pathname : !folded;
   const pages = useNotebookPages(notebookId);
   const model = pages.find((page) => page.key === 'model');
 
@@ -136,7 +139,10 @@ export function NotebookNav({ notebookId }: { notebookId: string }) {
           aria-expanded={open}
           aria-controls="notebook-nav-parts"
           aria-label={t('structure.contextParts')}
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => {
+            setFoldedAt(open ? pathname : null);
+            setFolded(open);
+          }}
         >
           <ChevronRightIcon width={13} height={13} strokeWidth={2.2} />
         </button>

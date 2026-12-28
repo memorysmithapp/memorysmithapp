@@ -11,6 +11,10 @@ issues each entry cites.
 
 ## [Unreleased]
 
+### Changed
+
+- **The side menu of a notebook remembers that you folded *Notebook context*.** Folded, it stays folded when you reload the page and in your other notebooks, in that browser, so your folders and notes come first. Opening one of its pages still shows the group, and whoever never folded it finds it open as before (#748).
+
 ## [0.31.0] - 2026-12-22
 
 ### Added
