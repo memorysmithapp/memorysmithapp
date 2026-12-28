@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -24,13 +24,20 @@ export function ReadingNote({
   note,
   level,
   id,
+  onFollow,
+  onLeave,
 }: {
   notebookId: string;
   note: NoteSummary;
   level: 2 | 3 | 4 | 5 | 6;
   id: string;
+  /** A link in the text of the note was followed. */
+  onFollow: (address: string, from: string) => void;
+  /** The page of the note is about to open. */
+  onLeave: (from: string) => void;
 }) {
   const { t } = useTranslation();
+  const follow = useCallback((address: string) => onFollow(address, id), [onFollow, id]);
   const section = useRef<HTMLElement>(null);
   const [near, setNear] = useState(false);
   // A wide and a narrow window scroll different boxes.
@@ -64,10 +71,12 @@ export function ReadingNote({
       onClick={keepLinksInTheNote}
     >
       <Heading className="reading-note-name">
-        <Link to={noteAddress(notebookId, note.id)}>{note.name ?? t('note.unnamed')}</Link>
+        <Link to={noteAddress(notebookId, note.id)} onClick={() => onLeave(id)}>
+          {note.name ?? t('note.unnamed')}
+        </Link>
       </Heading>
       {near ? (
-        <LoadedNote notebookId={notebookId} noteId={note.id} />
+        <LoadedNote notebookId={notebookId} noteId={note.id} onFollow={follow} />
       ) : (
         <Placeholder state="waiting" />
       )}
@@ -85,7 +94,15 @@ function keepLinksInTheNote(event: MouseEvent<HTMLElement>): void {
   if ((event.target as Element).closest('a[href^="#"]')) event.preventDefault();
 }
 
-function LoadedNote({ notebookId, noteId }: { notebookId: string; noteId: string }) {
+function LoadedNote({
+  notebookId,
+  noteId,
+  onFollow,
+}: {
+  notebookId: string;
+  noteId: string;
+  onFollow: (address: string) => void;
+}) {
   const { t } = useTranslation();
   const note = useQuery({
     queryKey: queryKeys.note(notebookId, noteId),
@@ -98,7 +115,7 @@ function LoadedNote({ notebookId, noteId }: { notebookId: string; noteId: string
     refetchOnReconnect: false,
   });
 
-  if (note.data) return <NoteText notebookId={notebookId} note={note.data} />;
+  if (note.data) return <NoteText notebookId={notebookId} note={note.data} onFollow={onFollow} />;
   if (note.isError) {
     return (
       <p className="reading-failed" role="alert" data-reading="failed">
@@ -110,7 +127,15 @@ function LoadedNote({ notebookId, noteId }: { notebookId: string; noteId: string
 }
 
 /** The note read only: no editor, no box to tick, and nothing to write with. */
-function NoteText({ notebookId, note }: { notebookId: string; note: NoteDetail }) {
+function NoteText({
+  notebookId,
+  note,
+  onFollow,
+}: {
+  notebookId: string;
+  note: NoteDetail;
+  onFollow: (address: string) => void;
+}) {
   return (
     <div data-reading="ready">
       {/* The first note brings the stylesheets of the renderer, and waits for
@@ -125,6 +150,7 @@ function NoteText({ notebookId, note }: { notebookId: string; note: NoteDetail }
           write={() => Promise.reject(new Error('Reading mode writes nothing.'))}
           invalidates={queryKeys.note(notebookId, note.id)}
           actions={false}
+          onFollow={onFollow}
         />
       </Suspense>
     </div>

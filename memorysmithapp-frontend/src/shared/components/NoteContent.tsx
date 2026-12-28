@@ -394,7 +394,15 @@ export function NoteContent({
   printing = false,
   tablesAsAppendices = false,
   noteStyle,
+  onFollow,
 }: {
+  /**
+   * Where a link of the note leads, when the page takes it in its own hands:
+   * reading mode arrives at a note it already draws (#745). Every way a link is
+   * followed comes here, the choice between two notes of one name included.
+   * Left out, the router. Its identity is kept across renders by the page.
+   */
+  onFollow?: ((address: string) => void) | undefined;
   /** In print, each table at the end of the note as an appendix, a reference in its place (#494). */
   tablesAsAppendices?: boolean;
   /**
@@ -438,7 +446,8 @@ export function NoteContent({
   // The renderer's and KaTeX's stylesheets, before the first note draws (#547).
   use(readingStyles());
   const client = useQueryClient();
-  const navigate = useNavigate();
+  const routed = useNavigate();
+  const navigate: (address: string) => void | Promise<void> = onFollow ?? routed;
   const { t, i18n } = useTranslation();
   // The block asks, and the notebook's tables answer (#366).
   const queryTable = useCallback(
@@ -736,6 +745,7 @@ export function NoteContent({
               : null
           }
           onClose={() => setRow(null)}
+          onFollow={onFollow}
         />
       ) : null}
     </NoteHeader.Provider>

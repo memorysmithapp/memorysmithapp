@@ -43,7 +43,9 @@ export function holdAt(target: HTMLElement, page: HTMLElement): () => void {
     // Each part and not only the page: two changes may cancel out in the
     // height of the whole and still move the target.
     observer.observe(page);
-    for (const part of page.children) observer.observe(part);
+    for (const part of page.querySelectorAll('.reading-contents, .reading-note')) {
+      observer.observe(part);
+    }
   }
   align();
   return release;

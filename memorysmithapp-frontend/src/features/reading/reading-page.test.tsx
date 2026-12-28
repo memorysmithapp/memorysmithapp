@@ -28,7 +28,7 @@ const TEXT: Record<string, string> = {
   [FIRST]:
     '---\nstatus: secret-property\n---\n## Summary\n\nThe first text.\n\n- [ ] a task\n\n[see](#summary) [elsewhere](#only-in-second)\n',
   [SECOND]: '## Summary\n\nThe second text.\n\n## Only in second\n\n[see](#summary)\n',
-  [THIRD]: 'The third text.\n',
+  [THIRD]: 'The third text, after [[Second]], [[Twice]] and [[nickname]].\n',
 };
 
 const structure: NotebookStructure = {
@@ -53,6 +53,16 @@ const api = vi.hoisted(() => ({ getNote: vi.fn() }));
 vi.mock('../../shared/api/source', async (original) => ({
   ...(await original<typeof Source>()),
   getNote: api.getNote,
+  // The names the page of the notebook loaded, which a link is resolved against.
+  notesReaching: (_notebook: string, name: string) =>
+    name === 'Second' ? [SECOND] : name === 'Twice' ? [SECOND, FIRST] : [],
+  // Asked when the link is clicked: a name two notes carry, or an alias.
+  resolveLinkTarget: vi.fn(async (_notebook: string, name: string) => ({
+    by: name === 'Twice' ? 'name' : 'alias',
+    notes: (name === 'Twice' ? [FIRST, SECOND] : [SECOND]).map((noteId) => ({ noteId, name })),
+  })),
+  resolveNoteUrl: (notebook: string, name: string) =>
+    name === 'Second' ? `/notebooks/${notebook.toLowerCase()}/notes/${SECOND.toLowerCase()}` : null,
   getNotebookStructure: vi.fn(async () => structure),
   getNotebookFiles: vi.fn(async () => []),
   listDashboards: vi.fn(async () => []),
@@ -217,6 +227,20 @@ describe('reading mode (#745)', () => {
     expect(section(FIRST).querySelector('[data-reading="waiting"]')).not.toBeNull();
   });
 
+  it('holds in a folder what is inside it, the notes after a subfolder too', async () => {
+    await open();
+    const folders = [...host.querySelectorAll('.reading-folder')];
+    expect(
+      folders.map((folder) =>
+        [...folder.children]
+          .filter((each) => each.matches('.reading-note, .reading-folder'))
+          .map(
+            (each) => each.querySelector('.reading-folder-name, .reading-note-name')?.textContent,
+          ),
+      ),
+    ).toEqual([['Inner', 'Second', 'Third'], ['First']]);
+  });
+
   it('offers nothing to write, and shows no property', async () => {
     await open();
     await approach(FIRST);
@@ -241,7 +265,7 @@ describe('reading mode (#745)', () => {
     await approach(FIRST, SECOND, THIRD);
     expect(section(SECOND).querySelector('[role="alert"]')?.textContent).toBeTruthy();
     expect(section(FIRST).textContent).toContain('The first text.');
-    expect(section(THIRD).textContent).toContain('The third text.');
+    expect(section(THIRD).textContent).toContain('The third text');
     expect(host.querySelectorAll('[role="alert"]')).toHaveLength(1);
   });
 
@@ -322,14 +346,62 @@ describe('reading mode (#745)', () => {
     expect(host.querySelector('.skeleton')).toBeNull();
   });
 
-  it('opens the contents folded only when they are long', async () => {
+  it('opens on the text, with the contents folded above it', async () => {
     await open();
-    expect(host.querySelector<HTMLDetailsElement>('.reading-contents details')?.open).toBe(true);
-    act(() => root.unmount());
-    root = createRoot(host);
-    const many = Array.from({ length: 60 }, (_, at) => note(`N${at}`, `Note ${at}`));
-    await open(undefined, [folder(FOLDER, 'Plans', { notes: many })]);
     expect(host.querySelector<HTMLDetailsElement>('.reading-contents details')?.open).toBe(false);
+  });
+
+  it('follows a link to a note that is read here without leaving the page', async () => {
+    await open();
+    await approach(THIRD);
+    scrolled = [];
+    expect(click(link(section(THIRD), 'Second')).defaultPrevented).toBe(true);
+    expect(scrolled).toEqual([section(SECOND)]);
+    expect(document.activeElement).toBe(section(SECOND));
+    // Still reading mode, and not the page of the note.
+    expect(host.querySelectorAll('.reading-note')).toHaveLength(3);
+  });
+
+  it('follows a name two notes carry, once one is chosen, and closes the choice', async () => {
+    await open();
+    await approach(THIRD);
+    click(link(section(THIRD), 'Twice'));
+    await settle();
+    const options = [...section(THIRD).querySelectorAll('.link-choice-option')];
+    expect(options).toHaveLength(2);
+    scrolled = [];
+    click(options[1]!);
+    await settle();
+    expect(section(THIRD).querySelector('dialog')).toBeNull();
+    expect(scrolled).toEqual([section(SECOND)]);
+    expect(host.querySelectorAll('.reading-note')).toHaveLength(3);
+  });
+
+  it('follows an alias to a note that is read here without leaving the page', async () => {
+    await open();
+    await approach(THIRD);
+    scrolled = [];
+    click(link(section(THIRD), 'nickname'));
+    await settle();
+    expect(scrolled).toEqual([section(SECOND)]);
+    expect(host.querySelectorAll('.reading-note')).toHaveLength(3);
+  });
+
+  it('leaves to the browser a link asked for in a tab of its own', async () => {
+    await open();
+    await approach(THIRD);
+    scrolled = [];
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+    act(() => void link(section(THIRD), 'Second').dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(false);
+    expect(scrolled).toEqual([]);
+  });
+
+  it('keeps the note a person leaves from, so going back arrives at it', async () => {
+    window.history.replaceState(null, '', '#');
+    await open();
+    click(link(section(SECOND), 'Second'));
+    expect(window.location.hash).toBe(`#reading-note-${SECOND}`);
   });
 
   it('leaves the page at its top for whatever is opened next', async () => {

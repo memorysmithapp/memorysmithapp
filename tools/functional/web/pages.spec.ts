@@ -1951,6 +1951,7 @@ test.describe('the pages of an account', () => {
     // The notebook whole, on a phone: the contents arrive at a note not loaded yet.
     await app.setViewportSize({ width: 390, height: 844 });
     await app.goto(notebook.page('/read'));
+    await app.locator('.reading-contents-title').click();
     await app.locator('.reading-contents a', { hasText: 'Chapter Three' }).click();
     const last = app.locator('.reading-note', { hasText: 'Chapter Three' });
     await expect(last).toContainText('Text of chapter Three.');

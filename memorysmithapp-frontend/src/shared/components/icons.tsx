@@ -154,6 +154,19 @@ export function BookIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** Reading mode: glasses, since the open book already says a notebook (#745). */
+export function ReadingIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base(props)}>
+      <circle cx="6" cy="15" r="4" />
+      <circle cx="18" cy="15" r="4" />
+      <path d="M14 15a2 2 0 0 0-4 0" />
+      <path d="M2.5 13 5 7c.7-1.3 1.4-2 3-2" />
+      <path d="M21.5 13 19 7c-.7-1.3-1.5-2-3-2" />
+    </svg>
+  );
+}
+
 /** A list that opens below, at the end of a field of choices (#629). */
 export function ChevronDownIcon(props: SVGProps<SVGSVGElement>) {
   return (

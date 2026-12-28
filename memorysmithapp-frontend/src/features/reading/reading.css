@@ -1,10 +1,19 @@
 /* Reading mode (#745): a notebook or a folder as one text. The note is styled
    by the renderer and the notebook's style; what is here is what goes around
-   each one, in the tokens of styles.css, so both themes follow. */
+   each one, in the tokens of styles.css, so both themes follow.
+
+   What is larger holds what is smaller: a folder over its subfolders, a folder
+   over its notes, and the name of a note over the headings inside it, which
+   are drawn a step down from its own page, where the note is the whole. */
+
+/* A line a person reads for long, narrower than the page of one note. */
+.content-pane.reading-page {
+  max-width: 48rem;
+}
 
 .reading-contents {
   margin-bottom: 2.5rem;
-  padding: 1rem 1.25rem;
+  padding: 0.75rem 1.25rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-2xl);
   background: var(--surface);
@@ -28,27 +37,104 @@
   font-weight: 600;
 }
 
+/* A folder is a passage of the text, and one inside another is set in from it
+   along a line of its own, so what follows an inner folder is seen to be back
+   in the outer one. */
+.reading-folder + .reading-folder {
+  margin-top: 5rem;
+}
+.reading-folder.is-inner {
+  margin-top: 2.25rem;
+  padding-left: 1.75rem;
+  border-left: 3px solid var(--border);
+}
+.reading-note + .reading-folder.is-inner,
+.reading-folder.is-inner + .reading-folder.is-inner {
+  margin-top: 2.5rem;
+}
 .content-pane .reading-folder-name {
-  margin: 3rem 0 0;
-  padding-bottom: 0.4rem;
-  border-bottom: 1px solid var(--border);
+  display: flex;
+  gap: 0.4em;
+  margin: 0;
+  color: var(--text);
+  font-family: var(--display);
+  /* From the third level down: still over the name of a note. */
+  font-size: 1.75em;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.content-pane h2.reading-folder-name {
+  padding-bottom: 0.9rem;
+  border-bottom: 2px solid var(--text);
+  font-size: var(--text-4xl);
+}
+.content-pane h3.reading-folder-name {
+  font-size: var(--text-3xl);
+}
+.reading-folder-name svg {
+  flex: none;
+  width: 0.85em;
+  height: 0.85em;
+  margin-top: 0.175em;
   color: var(--text-soft);
-  font-size: var(--text-xl);
+}
+.reading-folder-name span {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* One text, and not a pile of boxes: a note ends at a rule that is seen in both
+   themes, with room around it, and the next one opens with its name. */
 .content-pane .reading-note {
-  margin-top: 2.5rem;
+  --h1-size: 1.125em;
+  --h2-size: 1em;
+  --h3-size: 1em;
+  --h4-size: 1em;
+  --h5-size: 1em;
+  --heading-spacing: calc(var(--p-spacing) * 2.25);
+
+  margin-top: 1.75rem;
   /* Each note is drawn inside its own section. */
   overflow: clip;
   overflow-clip-margin: 1rem;
 }
+.content-pane :is(.reading-note, .reading-folder.is-inner) + .reading-note {
+  margin-top: 2.5rem;
+  padding-top: 2.5rem;
+  border-top: 1px solid color-mix(in srgb, var(--text) 30%, var(--bg));
+}
 .content-pane .reading-note-name {
-  margin: 0 0 1rem;
-  font-size: var(--title-size);
+  margin: 0 0 1.25rem;
+  font-size: 1.625em;
+  font-weight: 700;
   overflow-wrap: anywhere;
+}
+/* The short rule in ink a name has on the page of its note (#497): the
+   headings inside the note have none. */
+.content-pane .reading-note-name::after {
+  content: '';
+  display: block;
+  width: 40px;
+  height: 2px;
+  margin-top: 0.6rem;
+  background: currentcolor;
 }
 .content-pane .reading-note-name a {
   color: inherit;
+}
+
+/* The text is a shade under its headings: a heading is told from a line of
+   text by more than its size. */
+.content-pane .reading-note .markdown {
+  color: color-mix(in srgb, var(--text) 80%, var(--bg));
+  line-height: 1.7;
+}
+.content-pane .reading-note .markdown :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--text);
+  font-weight: 600;
+}
+.content-pane .reading-note .markdown :is(h3, h4, h5, h6) {
+  color: var(--text-soft);
 }
 
 /* Focused by the contents, to go on from there; it is no control. */
@@ -65,6 +151,21 @@
 }
 
 @media (max-width: 560px) {
+  .content-pane .reading-folder-name {
+    font-size: 1.4375em;
+  }
+  .content-pane h2.reading-folder-name {
+    font-size: var(--text-3xl);
+  }
+  .content-pane h3.reading-folder-name {
+    font-size: var(--text-2xl);
+  }
+  .reading-folder.is-inner {
+    padding-left: 0.75rem;
+  }
+  .content-pane .reading-note-name {
+    font-size: 1.375em;
+  }
   .content-pane .reading-contents li {
     padding-left: calc(var(--reading-depth) * 0.75rem);
   }
@@ -72,6 +173,9 @@
 
 /* Under a finger the contents are as tall as any control. */
 @media (pointer: coarse) {
+  .reading-contents {
+    padding-block: 0;
+  }
   .reading-contents-title {
     padding-block: 0.75rem;
   }

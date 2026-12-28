@@ -8,7 +8,7 @@ import { Segmented } from '../../shared/components/Segmented';
 import { Hint } from '../../shared/components/Hint';
 import { folderReadingAddress, identifierOf } from '../../shared/api/note-address';
 import { readingOrder } from '../reading/reading-order';
-import { BookIcon, ChevronRightIcon, PencilIcon } from '../../shared/components/icons';
+import { ReadingIcon, ChevronRightIcon, PencilIcon } from '../../shared/components/icons';
 import { TemplateSkeleton } from '../../shared/components/skeletons';
 import { FolderNotesTable } from './FolderNotesTable';
 import { FolderRows } from './FolderRows';
@@ -87,7 +87,7 @@ export function FolderPage() {
         {/* For every role: reading it changes nothing (#745). */}
         {readingOrder([folder]).length > 0 ? (
           <BarLink
-            icon={<BookIcon />}
+            icon={<ReadingIcon />}
             label={t('reading.open')}
             to={folderReadingAddress(notebookId, folder.id)}
           />

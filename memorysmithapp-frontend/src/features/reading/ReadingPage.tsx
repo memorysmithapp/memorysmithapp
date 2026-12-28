@@ -1,9 +1,22 @@
-import { useEffect, useLayoutEffect, useRef, type CSSProperties, type MouseEvent } from 'react';
-import { useLocation, useOutletContext, useParams } from 'react-router-dom';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
+import { useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { folderPdfAddress, identifierOf, notebookPdfAddress } from '../../shared/api/note-address';
+import {
+  folderPdfAddress,
+  identifierOf,
+  noteAddress,
+  notebookPdfAddress,
+} from '../../shared/api/note-address';
 import { useDocumentTitle } from '../../shared/components/document-title';
-import { PrinterIcon } from '../../shared/components/icons';
+import { FolderIcon, PrinterIcon } from '../../shared/components/icons';
 import { BarLink, NotebookBar, folderCrumbs } from '../structure/NotebookBreadcrumb';
 import type { NotebookOutletContext } from '../structure/NotebookLayout';
 import { useNotebookId } from '../structure/route-ids';
@@ -18,11 +31,12 @@ import './reading.css';
 const anchorOf = (entry: ReadingEntry) =>
   entry.kind === 'folder' ? `reading-folder-${entry.folder.id}` : `reading-note-${entry.note.id}`;
 
-/** Past this many entries the contents open folded, so the text is not far below them. */
-const CONTENTS_OPEN = 40;
-
 /** A folder is a heading a level above what it holds, down to the last level there is. */
 const levelOf = (depth: number) => Math.min(6, depth + 2) as 2 | 3 | 4 | 5 | 6;
+
+/** Leaving: the address keeps the note, so going back arrives at it. */
+const keepNote = (from: string) =>
+  window.history.replaceState(window.history.state, '', `#${from}`);
 
 /**
  * A notebook, or one of its folders, read from the first note to the last as
@@ -73,8 +87,43 @@ export function ReadingPage() {
   }, []);
 
   // Watched again when the notes of the page change.
-  const sequence = entries.map(anchorOf).join(' ');
+  // A note or a folder that changes parent is drawn anew.
+  const sequence = entries
+    .map((entry) =>
+      entry.kind === 'note'
+        ? `${anchorOf(entry)}@${entry.note.folderId}`
+        : `${anchorOf(entry)}@${entry.folder.parentId}`,
+    )
+    .join(' ');
   useEffect(() => (page.current ? keepPlace(page.current) : undefined), [sequence]);
+
+  /**
+   * A link to a note that is read here arrives at its text instead of opening
+   * its page: the mode is for reading on, not for going from note to note. The
+   * name of a note is the one that leads to its page, where it is edited. Its
+   * identity is kept, or every note would draw its text again on each render.
+   */
+  const navigate = useNavigate();
+  const followed = (address: string, from: string) => {
+    const { pathname, origin } = new URL(address, window.location.href);
+    const read =
+      origin === window.location.origin
+        ? entries.find(
+            (entry) => entry.kind === 'note' && noteAddress(notebookId, entry.note.id) === pathname,
+          )
+        : undefined;
+    if (read) {
+      arrive(anchorOf(read));
+      return;
+    }
+    keepNote(from);
+    void navigate(address);
+  };
+  const latest = useRef(followed);
+  useEffect(() => {
+    latest.current = followed;
+  });
+  const follow = useCallback((address: string, from: string) => latest.current(address, from), []);
 
   if (scoped && !folder) return <p className="status">{t('common.notFound')}</p>;
 
@@ -83,8 +132,53 @@ export function ReadingPage() {
     event.preventDefault();
     arrive(anchor);
   };
+
   const nameOf = (entry: ReadingEntry) =>
     entry.kind === 'folder' ? entry.folder.name : (entry.note.name ?? t('note.unnamed'));
+
+  /**
+   * A folder holds what is inside it, on the page as in the notebook: the
+   * notes of a folder come after its subfolders, and only what surrounds them
+   * tells that they are not of the last one (#745).
+   */
+  const draw = (inside: readonly ReadingEntry[], inner = false): ReactNode[] => {
+    const drawn: ReactNode[] = [];
+    for (let at = 0; at < inside.length; at += 1) {
+      const entry = inside[at]!;
+      if (entry.kind === 'note') {
+        drawn.push(
+          <ReadingNote
+            // Another note starts from a placeholder of its own.
+            key={entry.note.id}
+            id={anchorOf(entry)}
+            notebookId={notebookId}
+            note={entry.note}
+            level={levelOf(entry.depth)}
+            onFollow={follow}
+            onLeave={keepNote}
+          />,
+        );
+        continue;
+      }
+      const next = inside.findIndex((other, index) => index > at && other.depth <= entry.depth);
+      const end = next === -1 ? inside.length : next;
+      const Heading = `h${levelOf(entry.depth)}` as const;
+      drawn.push(
+        <section
+          key={entry.folder.id}
+          className={inner ? 'reading-folder is-inner' : 'reading-folder'}
+        >
+          <Heading id={anchorOf(entry)} tabIndex={-1} className="reading-folder-name">
+            <FolderIcon />
+            <span>{entry.folder.name}</span>
+          </Heading>
+          {draw(inside.slice(at + 1, end), true)}
+        </section>,
+      );
+      at = end - 1;
+    }
+    return drawn;
+  };
 
   return (
     <>
@@ -107,7 +201,8 @@ export function ReadingPage() {
           </p>
         ) : (
           <nav className="reading-contents" aria-label={t('reading.contents')}>
-            <details open={entries.length <= CONTENTS_OPEN}>
+            {/* Folded: the mode opens on the text, and not on a list of links. */}
+            <details>
               <summary className="reading-contents-title">{t('reading.contents')}</summary>
               <ul>
                 {entries.map((entry) => (
@@ -125,31 +220,7 @@ export function ReadingPage() {
             </details>
           </nav>
         )}
-        {entries.map((entry) => {
-          if (entry.kind === 'note') {
-            return (
-              <ReadingNote
-                // Another note starts from a placeholder of its own.
-                key={entry.note.id}
-                id={anchorOf(entry)}
-                notebookId={notebookId}
-                note={entry.note}
-                level={levelOf(entry.depth)}
-              />
-            );
-          }
-          const Heading = `h${levelOf(entry.depth)}` as const;
-          return (
-            <Heading
-              key={entry.folder.id}
-              id={anchorOf(entry)}
-              tabIndex={-1}
-              className="reading-folder-name"
-            >
-              {entry.folder.name}
-            </Heading>
-          );
-        })}
+        {draw(entries)}
       </article>
     </>
   );

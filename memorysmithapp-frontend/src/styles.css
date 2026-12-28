@@ -966,7 +966,7 @@
   background: var(--surface);
   color: var(--text-soft);
   font: var(--text-xs) var(--sans);
-  line-height: 1;
+  line-height: 1.5;
   cursor: pointer;
 }
 .sidebar-fold:hover {
@@ -1870,7 +1870,7 @@
   padding: 0 10px;
   border-radius: var(--radius-md);
   font-size: var(--text-xs);
-  line-height: 1;
+  line-height: 1.5;
   color: var(--text);
 }
 .nav-row.is-child {
@@ -1966,7 +1966,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--text-xs);
-  line-height: 1;
+  line-height: 1.5;
   color: var(--text);
 }
 .tree-folder a:hover {
@@ -2056,7 +2056,7 @@
   gap: 6px;
   font-family: var(--sans);
   font-size: var(--text-xs);
-  line-height: 1;
+  line-height: 1.5;
   color: var(--text-soft);
   white-space: nowrap;
   overflow: hidden;

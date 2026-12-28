@@ -13,13 +13,17 @@ issues each entry cites.
 
 ### Added
 
-- **Read a notebook, or a folder, from beginning to end as one text.** *Reading mode*, on the notebook's overview and on a folder's page, draws the notes one after the other in the order of the side menu, each under its name and in the style of the notebook, with a table of contents that leads to any of them. Archived notes and the properties of each note are left out, notes load as you scroll, and nothing can be changed there: the name of a note opens its page. Whoever reads the notebook has it, a Reader of a share included (#745).
+- **Read a notebook, or a folder, from beginning to end as one text.** *Reading mode*, on the notebook's overview and on a folder's page, draws the notes one after the other in the order of the side menu, each under its name and in the style of the notebook, with a folded table of contents that leads to any of them. A link to a note you are already reading takes you to its text, without leaving the page. Archived notes and the properties of each note are left out, notes load as you scroll, and nothing can be changed there: the name of a note opens its page, and going back returns to that note. Whoever reads the notebook has it, a Reader of a share included (#745).
 - **Ask your assistant to share a notebook, and confirm it in one click.** The assistant answers a link that opens the notebook with *Share* filled in, the person's e-mail and what they may do, and nothing is shared until you confirm it there, every time: a text the assistant read cannot share a notebook on its own. If you are not signed in, sign in and open the link again. Ending a share or changing it is still done in MemorySmith. The assistant uses the new tool `share_notebook`, so refresh its list of tools (#747).
 - **Make one PDF of a folder or of the whole notebook.** Beside *Generate PDF* on a note, a menu now offers *This folder* and *The whole notebook*, and reading mode offers what you are reading. The file follows the order of reading mode and the notebook's style, and opens with a table of contents that says the page of every folder and note and leads to it. It takes up to 100 notes and 200 KB of text; past that you are told so at once, and make it folder by folder. One click on a note still makes the PDF of that note (#746).
 
 ### Changed
 
 - **The side menu of a notebook remembers that you folded *Notebook context*.** Folded, it stays folded when you reload the page and in your other notebooks, in that browser, so your folders and notes come first. Opening one of its pages still shows the group, and whoever never folded it finds it open as before (#748).
+
+### Fixed
+
+- **The names in the side menu and in the trail above a page are drawn whole.** The tail of a g, a p or a ç was cut at the foot of the line (#748).
 
 ## [0.31.0] - 2026-12-22
 

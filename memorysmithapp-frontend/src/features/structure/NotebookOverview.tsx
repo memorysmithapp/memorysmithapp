@@ -35,7 +35,7 @@ import { Tabs } from '../../shared/components/Tabs';
 import { ListPager, useListPage } from '../../shared/components/ListPager';
 import { ModelHistoryList } from '../models/ModelHistory';
 import {
-  BookIcon,
+  ReadingIcon,
   CopyIcon,
   DashboardIcon,
   FileIcon,
@@ -188,7 +188,11 @@ export function NotebookOverview() {
       <NotebookBar crumbs={[{ label: t('overview.title') }]}>
         {/* For every role: reading it changes nothing (#745). */}
         {readingOrder(structure.folders).length > 0 ? (
-          <BarLink icon={<BookIcon />} label={t('reading.open')} to={readingAddress(notebookId)} />
+          <BarLink
+            icon={<ReadingIcon />}
+            label={t('reading.open')}
+            to={readingAddress(notebookId)}
+          />
         ) : null}
         {/* The name of the notebook is its owner's to change (#578, RN-KNW-099). */}
         {structure.permissions.administer ? (
