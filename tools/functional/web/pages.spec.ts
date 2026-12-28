@@ -3669,8 +3669,9 @@ A note to rename.
     // A folder's page offers no Delete either (#496).
     await app.goto(notebook.page(`/folders/${toFolderId.toLowerCase()}`));
     await expect(app.locator('.notebook-breadcrumb .crumb.is-last')).toHaveText('Concepts');
-    // Its bar holds Edit alone: the folder is deleted by asking the agent.
-    await expect(app.locator('.notebook-bar .button.is-bar')).toHaveCount(1);
+    // Its bar holds reading mode (#745) and Edit: the folder is deleted by asking the agent.
+    await expect(app.locator('.notebook-bar .button.is-bar')).toHaveCount(2);
+    await expect(app.locator('.notebook-bar a.is-bar[href$="/read"]')).toBeVisible();
     await expect(app.getByRole('button', { name: words.folderEdit, exact: true })).toBeVisible();
   });
 
