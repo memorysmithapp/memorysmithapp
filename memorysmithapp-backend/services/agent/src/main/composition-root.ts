@@ -58,6 +58,7 @@ export function buildToolAdapter(env: NodeJS.ProcessEnv = process.env): McpToolA
     deploymentOf(env),
     (env['UPLOADS_ORIGIN'] ?? '').replace(/\/$/, '') || null,
     communityOf(env),
+    (env['SITE_ORIGIN'] ?? '').replace(/\/$/, '') || null,
   );
 }
 

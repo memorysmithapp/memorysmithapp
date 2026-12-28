@@ -18,6 +18,7 @@ import { useNotebookId } from './route-ids';
 import { queryKeys } from '../../shared/api/query-keys';
 import { flushEverySession, useEditSessions } from '../../shared/store/edit-sessions';
 import { usePreferences } from '../../shared/store/preferences';
+import { AskedShare } from '../sharing/AskedShare';
 import { SidebarFold } from '../../shared/components/SidebarFold';
 
 export interface NotebookOutletContext {
@@ -93,6 +94,12 @@ export function NotebookLayout() {
   return (
     <NotebookIdProvider notebookId={notebookId}>
       <LeaveGuard />
+      {data ? (
+        <AskedShare
+          notebook={{ id: notebookId, name: data.notebook.name }}
+          owner={data.effectiveRole === 'OWNER'}
+        />
+      ) : null}
       <div className="notebook-layout">
         {narrow ? (
           <MobileMenuNotebook>

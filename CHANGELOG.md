@@ -11,6 +11,10 @@ issues each entry cites.
 
 ## [Unreleased]
 
+### Added
+
+- **Ask your assistant to share a notebook, and confirm it in one click.** The assistant answers a link that opens the notebook with *Share* filled in, the person's e-mail and what they may do, and nothing is shared until you confirm it there, every time: a text the assistant read cannot share a notebook on its own. If you are not signed in, sign in and open the link again. Ending a share or changing it is still done in MemorySmith. The assistant uses the new tool `share_notebook`, so refresh its list of tools (#747).
+
 ### Changed
 
 - **The side menu of a notebook remembers that you folded *Notebook context*.** Folded, it stays folded when you reload the page and in your other notebooks, in that browser, so your folders and notes come first. Opening one of its pages still shows the group, and whoever never folded it finds it open as before (#748).

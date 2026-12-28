@@ -301,6 +301,8 @@ describe('The tool catalog is the public contract', () => {
       'add_intent',
       'finish_work',
       'list_notebooks',
+      // A share the person confirms, which the tool only prepares (#747).
+      'share_notebook',
       'create_notebook',
       // A notebook renamed after it exists (#578).
       'update_notebook',

@@ -8374,6 +8374,12 @@ button.attachment-thumb:focus-visible {
 .share-licence {
   margin-bottom: 0.75rem;
 }
+/* The e-mail a link asked to share with (#747), never cut. */
+.callout-warning .share-asked {
+  margin: 0.4rem 0 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 .share-licence .callout-warning {
   margin: 0 0 0.5rem;
 }

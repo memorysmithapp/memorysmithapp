@@ -43,18 +43,23 @@ import { PersonField } from './PersonField';
 export function ShareDialog({
   notebook,
   open,
+  asked,
   onClose,
 }: {
   notebook: { id: string; name: string };
   open: boolean;
+  /** What a link filled in, which the person reads and confirms (#747). */
+  asked?: { email: string; profile: ShareProfileDto };
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
-  const [email, setEmail] = useState('');
-  const [profile, setProfile] = useState<ShareProfileDto>('reader');
+  const [email, setEmail] = useState(asked?.email ?? '');
+  const [profile, setProfile] = useState<ShareProfileDto>(asked?.profile ?? 'reader');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<{ email: string; invited: boolean } | null>(null);
+  /** Whether anything was shared here, after which no notice says otherwise (#747). */
+  const [done, setDone] = useState(false);
   /** The e-mail the dialog asks whether to invite, which has no subscription (#741). */
   const [asking, setAsking] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -98,6 +103,7 @@ export function ShareDialog({
         ...(invite ? [i18n.language] : []),
       );
       setSent({ email: address, invited: invite });
+      setDone(true);
       setAsking(null);
       setEmail('');
       await changed();
@@ -148,6 +154,16 @@ export function ShareDialog({
       className="share-dialog"
     >
       <form className="share-form" onSubmit={(event) => void submit(event)}>
+        {asked && !done ? (
+          <div className="callout-warning">
+            <p>{t('sharing.asked.check')}</p>
+            {/* Whole and in the text: the field shows only the start of a long one. */}
+            <p className="share-asked">
+              <bdi>{email.trim()}</bdi>
+              {` — ${t(`sharing.profile.${profileKey(profile)}`)}`}
+            </p>
+          </div>
+        ) : null}
         <PersonField
           value={email}
           onChange={(next) => {

@@ -1383,6 +1383,10 @@
   "sharing": {
     "accept": "Aceitar",
     "reject": "Recusar",
+    "asked": {
+      "check": "Um link preencheu estes campos, e nada foi compartilhado ainda. Confira o e-mail e o acesso: o que a pessoa ler não tem como ser desfeito.",
+      "notOwner": "Só quem é dono deste caderno pode compartilhá-lo. Nada foi compartilhado."
+    },
     "dialog": {
       "title": "Compartilhar caderno",
       "email": "E-mail da pessoa",

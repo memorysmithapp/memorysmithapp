@@ -1018,6 +1018,23 @@ test.describe('the tools', () => {
     for (const plan of plans) await callTool(agent, 'delete_note', { ...where, note: plan });
   });
 
+  test('[tool:share_notebook] answers a link for the person to confirm, and shares nothing (#747)', async ({
+    agent,
+    notebook,
+  }) => {
+    const answer = parsed<{ shared: boolean; confirmAt: string }>(
+      await callTool(agent, 'share_notebook', {
+        notebook: notebook.notebookId,
+        email: 'nobody@example.com',
+      }),
+    );
+    expect(answer.shared).toBe(false);
+    const link = new URL(answer.confirmAt);
+    expect(link.pathname).toBe(`/notebooks/${notebook.notebookId.toLowerCase()}`);
+    expect(link.search).toBe('');
+    expect(new URLSearchParams(link.hash.slice(1)).get('email')).toBe('nobody@example.com');
+  });
+
   test('[tool:create_note] [tool:list_notes] [tool:read_note] [tool:update_note] [tool:delete_note] writes a note, edits it on the revision it read, and deletes it', async ({
     agent,
     notebook,

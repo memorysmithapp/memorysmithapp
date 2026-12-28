@@ -1380,6 +1380,10 @@
   "sharing": {
     "accept": "Accept",
     "reject": "Decline",
+    "asked": {
+      "check": "A link filled this in, and nothing was shared yet. Check the e-mail and the access: what somebody reads cannot be taken back.",
+      "notOwner": "Only the owner of this notebook can share it. Nothing was shared."
+    },
     "dialog": {
       "title": "Share notebook",
       "email": "E-mail of the person",
