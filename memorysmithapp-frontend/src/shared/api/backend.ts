@@ -655,41 +655,27 @@ export async function resolveLinkTarget(
 }
 
 export async function getNote(notebookId: string, noteId: string): Promise<NoteDetail> {
-  const [note, detail] = await Promise.all([
-    /**
-     * Typed by the DTO the API publishes, and NOT by a shape retyped here.
-     *
-     * The local shape declared `revision: string`, and the DTO says it is a
-     * `ContentRef` — an object. So the whole object was carried into
-     * `NoteDetail.revision` and sent back as `baseRevision`, which the API
-     * requires to be a string: every task-box write was refused at validation
-     * and never reached the conflict check. The guidance and the template
-     * read `.versionId` and worked, which is why only the note was broken.
-     *
-     * A hand-written mirror of a published contract is a claim the compiler
-     * cannot check. Taking the DTO is what makes the next divergence a build
-     * error instead of a screen that fails.
-     */
-    request<NoteDto>(`/knowledge/notebooks/${notebookId}/notes/${noteId}`),
-    request<NotebookDetailDto>(`/knowledge/notebooks/${notebookId}`),
-  ]);
-
-  // The breadcrumb wants the names of the folders above it.
-  const byId = new Map(detail.folders.map((folder) => [folder.folderId, folder]));
-  const folderNames: string[] = [];
-  let current = byId.get(note.folderId);
-  while (current) {
-    folderNames.unshift(current.name);
-    current = current.parentFolderId ? byId.get(current.parentFolderId) : undefined;
-  }
-
+  /**
+   * Typed by the DTO the API publishes, and NOT by a shape retyped here.
+   *
+   * The local shape declared `revision: string`, and the DTO says it is a
+   * `ContentRef` — an object. So the whole object was carried into
+   * `NoteDetail.revision` and sent back as `baseRevision`, which the API
+   * requires to be a string: every task-box write was refused at validation
+   * and never reached the conflict check. The guidance and the template
+   * read `.versionId` and worked, which is why only the note was broken.
+   *
+   * A hand-written mirror of a published contract is a claim the compiler
+   * cannot check. Taking the DTO is what makes the next divergence a build
+   * error instead of a screen that fails.
+   */
+  const note = await request<NoteDto>(`/knowledge/notebooks/${notebookId}/notes/${noteId}`);
   const { frontmatter, lists, body } = splitFrontmatter(note.content);
   return {
     id: note.noteId,
     notebookId,
     folderId: note.folderId,
     name: note.name,
-    folderNames,
     frontmatter,
     listProperties: [...lists],
     body,

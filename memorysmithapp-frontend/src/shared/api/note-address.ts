@@ -6,6 +6,8 @@
  * /notebooks/:notebookId
  * /notebooks/:notebookId/folders
  * /notebooks/:notebookId/folders/:folderId
+ * /notebooks/:notebookId/folders/:folderId/read
+ * /notebooks/:notebookId/read
  * /notebooks/:notebookId/notes/:noteId
  * /notebooks/:notebookId/links/:target
  * ```
@@ -62,6 +64,16 @@ export function contextAddress(notebookId: string): string {
  */
 export function folderAddress(notebookId: string, folderId: string): string {
   return `${notebookAddress(notebookId)}/folders/${written(folderId)}`;
+}
+
+/** Reading mode: the whole notebook as one text (#745). */
+export function readingAddress(notebookId: string): string {
+  return `${notebookAddress(notebookId)}/read`;
+}
+
+/** Reading mode of one folder and what is under it (#745). */
+export function folderReadingAddress(notebookId: string, folderId: string): string {
+  return `${folderAddress(notebookId, folderId)}/read`;
 }
 
 /** The address of a note, which every surface that links to one builds. */

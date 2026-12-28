@@ -1,0 +1,71 @@
+/* Reading mode (#745): a notebook or a folder as one text. The note is styled
+   by the renderer and the notebook's style; what is here is what goes around
+   each one, in the tokens of styles.css, so both themes follow. */
+
+.reading-contents {
+  margin-bottom: 2.5rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2xl);
+  background: var(--surface);
+  font-size: var(--text-sm);
+}
+.reading-contents-title {
+  color: var(--text-soft);
+  cursor: pointer;
+}
+.content-pane .reading-contents ul {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.content-pane .reading-contents li {
+  margin: 0;
+  padding: 0.3rem 0 0.3rem calc(var(--reading-depth) * 1.1rem);
+  overflow-wrap: anywhere;
+}
+.reading-contents li.is-folder {
+  font-weight: 600;
+}
+
+.content-pane .reading-folder-name {
+  margin: 3rem 0 0;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-soft);
+  font-size: var(--text-xl);
+  overflow-wrap: anywhere;
+}
+.content-pane .reading-note {
+  margin-top: 2.5rem;
+  /* Each note is drawn inside its own section. */
+  overflow: clip;
+  overflow-clip-margin: 1rem;
+}
+.content-pane .reading-note-name {
+  margin: 0 0 1rem;
+  font-size: var(--title-size);
+  overflow-wrap: anywhere;
+}
+.content-pane .reading-note-name a {
+  color: inherit;
+}
+
+/* Focused by the contents, to go on from there; it is no control. */
+.reading-note:focus,
+.reading-folder-name:focus {
+  outline: none;
+}
+
+.reading-placeholder {
+  min-height: 20rem;
+}
+.reading-failed {
+  color: var(--danger);
+}
+
+@media (max-width: 560px) {
+  .content-pane .reading-contents li {
+    padding-left: calc(var(--reading-depth) * 0.75rem);
+  }
+}

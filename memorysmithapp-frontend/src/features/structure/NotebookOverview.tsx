@@ -13,6 +13,7 @@ import {
   templatesAddress,
   linkTargetAddress,
   noteAddress,
+  readingAddress,
   tablesAddress,
 } from '../../shared/api/note-address';
 import { queryKeys } from '../../shared/api/query-keys';
@@ -34,6 +35,7 @@ import { Tabs } from '../../shared/components/Tabs';
 import { ListPager, useListPage } from '../../shared/components/ListPager';
 import { ModelHistoryList } from '../models/ModelHistory';
 import {
+  BookIcon,
   CopyIcon,
   DashboardIcon,
   FileIcon,
@@ -50,10 +52,11 @@ import {
 } from '../../shared/components/icons';
 import { SkeletonBar } from '../../shared/components/Skeleton';
 import { ArchivedMark } from '../../shared/components/ArchivedMark';
+import { readingOrder } from '../reading/reading-order';
 import { lastNoteOf } from '../../shared/store/last-note';
 import type { FolderNode, NoteSummary } from '../../shared/types/api';
 import { formatDay } from '../dashboard/NotebookCard';
-import { BarButton, NotebookBar } from './NotebookBreadcrumb';
+import { BarButton, BarLink, NotebookBar } from './NotebookBreadcrumb';
 import { RenameNotebookDialog } from './RenameNotebook';
 import type { NotebookOutletContext } from './NotebookLayout';
 import { authorLabel, byAgent } from './note-author';
@@ -183,6 +186,10 @@ export function NotebookOverview() {
   return (
     <>
       <NotebookBar crumbs={[{ label: t('overview.title') }]}>
+        {/* For every role: reading it changes nothing (#745). */}
+        {readingOrder(structure.folders).length > 0 ? (
+          <BarLink icon={<BookIcon />} label={t('reading.open')} to={readingAddress(notebookId)} />
+        ) : null}
         {/* The name of the notebook is its owner's to change (#578, RN-KNW-099). */}
         {structure.permissions.administer ? (
           <BarButton

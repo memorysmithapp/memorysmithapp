@@ -13,6 +13,7 @@ issues each entry cites.
 
 ### Added
 
+- **Read a notebook, or a folder, from beginning to end as one text.** *Reading mode*, on the notebook's overview and on a folder's page, draws the notes one after the other in the order of the side menu, each under its name and in the style of the notebook, with a table of contents that leads to any of them. Archived notes and the properties of each note are left out, notes load as you scroll, and nothing can be changed there: the name of a note opens its page. Whoever reads the notebook has it, a Reader of a share included (#745).
 - **Ask your assistant to share a notebook, and confirm it in one click.** The assistant answers a link that opens the notebook with *Share* filled in, the person's e-mail and what they may do, and nothing is shared until you confirm it there, every time: a text the assistant read cannot share a notebook on its own. If you are not signed in, sign in and open the link again. Ending a share or changing it is still done in MemorySmith. The assistant uses the new tool `share_notebook`, so refresh its list of tools (#747).
 
 ### Changed

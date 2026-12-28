@@ -1892,6 +1892,14 @@
     "agent": "agente {{name}}",
     "agentAs": "agente {{name}} como {{profile}}"
   },
+  "reading": {
+    "title": "Modo leitura",
+    "open": "Modo leitura",
+    "contents": "Sumário",
+    "emptyNotebook": "Este caderno ainda não tem nada para ler.",
+    "emptyFolder": "Esta pasta ainda não tem nada para ler.",
+    "noteFailed": "Não foi possível carregar esta nota. Abra-a pelo nome ou abra o modo leitura de novo."
+  },
   "folderTable": {
     "property": "Propriedade",
     "noProperty": "Nenhuma",

@@ -89,6 +89,9 @@ const PrintDashboardPage = lazyPage(() =>
 const DashboardsPage = lazyPage(() =>
   import('../features/dashboards/DashboardsPage').then((module) => module.DashboardsPage),
 );
+const ReadingPage = lazyPage(() =>
+  import('../features/reading/ReadingPage').then((module) => module.ReadingPage),
+);
 const LinkTargetPage = lazyPage(() =>
   import('../features/note/LinkTargetPage').then((module) => module.LinkTargetPage),
 );
@@ -281,6 +284,9 @@ export const router = createBrowserRouter([
                       { path: 'model/versions/:version', element: <OldModelVersion kind="own" /> },
                       { path: 'folders', element: <FoldersPage /> },
                       { path: 'folders/:folderId', element: <FolderPage /> },
+                      // The notebook, or one folder, read as one text (#745).
+                      { path: 'read', element: <ReadingPage /> },
+                      { path: 'folders/:folderId/read', element: <ReadingPage /> },
                       { path: 'notes/:noteId', element: <NoteRoute /> },
                       { path: 'links/:target', element: <LinkTargetPage /> },
                       { path: '*', element: <NotFound /> },

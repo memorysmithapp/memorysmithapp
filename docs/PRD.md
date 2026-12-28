@@ -423,6 +423,7 @@ Business rules are coded `RN-{AREA}-{NNN}`, append-only: a code is never renumbe
 | RN-DSC-077 | A note links to a dashboard of its notebook with `[[dashboard:Name]]`, once no note answers the target by name or alias, the name compared after NFC with case folded: the link opens the dashboard and is never an edge, a name no dashboard carries is pending, and `read_note`, `check_notebook` and the notebook's pending links tell the two apart. | |
 | RN-DSC-078 | Wherever Discovery names a note — the links of a note, its backlinks, its related notes, the names and the graph of the notebook — an archived one is there and marked archived (RN-KNW-120). | |
 | RN-DSC-079 | The search of a notebook never answers an archived note to an agent, and answers it to a person marked and after every other hit. An archived note is no orphan, its own links are not pending, and a link to it is not pending either. | |
+| RN-DSC-080 | Reading mode draws a notebook, or one folder and what is under it, as one continuous text, to every role that reads the notebook, and changes nothing: the folders and the notes in the order of the side menu, each under its name, which for a note leads to its page, with a table of contents that arrives at any of them. Archived notes and a folder left with none to read are left out of the sequence, and the properties of a note are not drawn; a note is read when it comes near the screen, and again each time the mode is opened. | |
 
 ### Audit
 

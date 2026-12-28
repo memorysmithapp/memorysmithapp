@@ -1889,6 +1889,14 @@
     "agent": "agent {{name}}",
     "agentAs": "agent {{name}} as {{profile}}"
   },
+  "reading": {
+    "title": "Reading mode",
+    "open": "Reading mode",
+    "contents": "Contents",
+    "emptyNotebook": "This notebook has nothing to read yet.",
+    "emptyFolder": "This folder has nothing to read yet.",
+    "noteFailed": "This note could not be loaded. Open it from its name, or open reading mode again."
+  },
   "folderTable": {
     "property": "Property",
     "noProperty": "None",
