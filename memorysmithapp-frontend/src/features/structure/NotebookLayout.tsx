@@ -9,7 +9,7 @@ import { NotebookIdProvider } from '../../shared/components/notebook-id';
 import { NARROW_NOTEBOOK, useMatchMedia } from '../../shared/lib/media';
 import { MobileMenuNotebook } from '../../shared/components/MobileMenu';
 import { NotebookNav } from './NotebookNav';
-import { NotebookContents, ReadAllRow } from './NotebookContents';
+import { ContentsIcons, NotebookContents, useContentsView } from './NotebookContents';
 import { NoteSkeleton } from '../../shared/components/skeletons';
 import { SkeletonBar } from '../../shared/components/Skeleton';
 import { queryState } from '../../shared/api/query-state';
@@ -39,6 +39,9 @@ export function NotebookLayout() {
   const narrow = useMatchMedia(NARROW_NOTEBOOK);
   // Folded to its icons, by the same choice as the shell's sidebar (#414).
   const collapsed = usePreferences((s) => s.sidebarCollapsed);
+
+  // Which way the menu shows the content, the same in both forms of the sidebar (#745).
+  const view = useContentsView(notebookId);
 
   const query = useQuery({
     queryKey: queryKeys.notebookStructure(notebookId),
@@ -114,7 +117,7 @@ export function NotebookLayout() {
               </div>
               <NotebookNav notebookId={notebookId} />
               <hr className="sidebar-rule" />
-              <NotebookContents notebookId={notebookId} folders={data?.folders} />
+              <NotebookContents notebookId={notebookId} folders={data?.folders} view={view} />
             </section>
           </MobileMenuNotebook>
         ) : (
@@ -136,10 +139,12 @@ export function NotebookLayout() {
                   </h2>
                 </div>
                 <NotebookNav notebookId={notebookId} />
-                {collapsed ? <ReadAllRow notebookId={notebookId} folders={data?.folders} /> : null}
+                {collapsed ? (
+                  <ContentsIcons notebookId={notebookId} folders={data?.folders} />
+                ) : null}
                 <div className="sidebar-content">
                   <hr className="sidebar-rule" />
-                  <NotebookContents notebookId={notebookId} folders={data?.folders} />
+                  <NotebookContents notebookId={notebookId} folders={data?.folders} view={view} />
                 </div>
               </div>
               <SidebarFold />

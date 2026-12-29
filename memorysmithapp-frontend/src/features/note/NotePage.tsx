@@ -139,7 +139,7 @@ export function NotePage({ noteId }: { noteId: string }) {
 
   // The trail of a note stops at the folder that holds it: the name of the
   // note is the title of the page, and the bar never repeats it (#225).
-  const crumbs = folderCrumbs(notebookId, folderTrailForNote(structure.folders, noteId));
+  const crumbs = folderCrumbs(notebookId, t, folderTrailForNote(structure.folders, noteId));
 
   if (isPending) {
     return (

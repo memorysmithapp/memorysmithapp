@@ -161,7 +161,7 @@ export function NotebookNav({ notebookId }: { notebookId: string }) {
           <NavItem to={agentProfilesAddress(notebookId)} icon={<AgentProfileIcon />} child>
             {t('structure.agentProfiles')}
           </NavItem>
-          <NavItem to={foldersAddress(notebookId)} icon={<FolderIcon />} child>
+          <NavItem to={foldersAddress(notebookId)} end icon={<FolderIcon />} child>
             {t('structure.folders')}
           </NavItem>
           <NavItem to={templatesAddress(notebookId)} icon={<TemplateIcon />} child>

@@ -18,6 +18,7 @@ import { orderedProperties } from '../../shared/components/PropertyValue';
 import type { NoteDetail } from '../../shared/types/api';
 import { readingOrder, type ReadingEntry } from '../reading/reading-order';
 import { useNotebookId } from '../structure/route-ids';
+import { contentsWhere } from '../structure/style-settings';
 import { folderTrailOf } from '../structure/trail';
 import { whenDrawn } from './drawn';
 import { paginate, unpaginate } from './paginate';
@@ -37,8 +38,8 @@ const anchorOf = (entry: ReadingEntry) =>
  * A notebook, or one of its folders, laid on A4 pages (#746): the page the
  * server's browser opens to make the PDF of several notes, as `PrintNotePage`
  * is for one, and never a page of the interface. The notes come in the order
- * of reading mode, each drawn as its own PDF draws it, after a contents that
- * says the page of every folder and note.
+ * of reading mode, each drawn as its own PDF draws it, with one contents over
+ * them all where the notebook's style prints one (RN-PRT-103).
  *
  * What is larger than the renderer lays in time is refused before it is drawn,
  * and the reason is on the element the renderer reads (`data-failure`).
@@ -175,6 +176,26 @@ export function PrintNotebookPage() {
   const nameOf = (entry: ReadingEntry) =>
     entry.kind === 'folder' ? entry.folder.name : (entry.note.name ?? t('note.unnamed'));
 
+  // Where the notebook's style prints the contents, or nowhere (RN-KNW-097).
+  const where = printed.length > 0 ? contentsWhere(style.contents, 'print') : 'none';
+  const contents = (
+    <nav className="print-contents" aria-label={t('reading.contents')}>
+      <ul className="contents-entries">
+        {printed.map((entry) => (
+          <li
+            key={anchorOf(entry)}
+            className={`contents-item${entry.kind === 'folder' ? ' is-folder' : ''}`}
+            style={{ '--print-depth': entry.depth } as CSSProperties}
+          >
+            <a className="contents-entry" href={`#${anchorOf(entry)}`}>
+              {nameOf(entry)}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+
   return (
     <NotebookIdProvider notebookId={notebookId}>
       <div
@@ -190,23 +211,8 @@ export function PrintNotebookPage() {
                 <h1 className="print-cover">{title}</h1>
                 {printed.length === 0 ? (
                   <p>{scoped ? t('reading.emptyFolder') : t('reading.emptyNotebook')}</p>
-                ) : (
-                  <nav className="print-contents" aria-label={t('reading.contents')}>
-                    <ul className="contents-entries">
-                      {printed.map((entry) => (
-                        <li
-                          key={anchorOf(entry)}
-                          className={`contents-item${entry.kind === 'folder' ? ' is-folder' : ''}`}
-                          style={{ '--print-depth': entry.depth } as CSSProperties}
-                        >
-                          <a className="contents-entry" href={`#${anchorOf(entry)}`}>
-                            {nameOf(entry)}
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
-                  </nav>
-                )}
+                ) : null}
+                {where === 'start' ? contents : null}
               </section>
               {printed.map((entry, index) => {
                 if (entry.kind === 'folder') {
@@ -234,6 +240,9 @@ export function PrintNotebookPage() {
                   />
                 ) : null;
               })}
+              {where === 'end' ? (
+                <section className="print-part content-pane print-opens">{contents}</section>
+              ) : null}
             </>
           ) : null}
         </div>
@@ -284,6 +293,7 @@ function PrintedNote({
         invalidates={queryKeys.note(notebookId, note.id)}
         actions={false}
         printing
+        amongOthers
         tablesAsAppendices={asAppendices}
         header={{
           title: (

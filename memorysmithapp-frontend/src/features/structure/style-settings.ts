@@ -32,6 +32,11 @@ function whereOf(settings: Layer, medium: Medium): Where {
   return place === 'end' ? 'end' : 'start';
 }
 
+/** Where the notebook's contents are drawn in a medium; a notebook that set none draws none. */
+export function contentsWhere(settings: NotebookContents | null, medium: Medium): Where {
+  return settings === null ? 'none' : whereOf(settings as Layer, medium);
+}
+
 /** A medium's group with its place set, its other settings kept; absent when it says nothing. */
 function placed(settings: Layer, medium: Medium, where: Where): unknown {
   if (where === 'none') return 'none';
@@ -100,6 +105,28 @@ export const CONTENTS_LISTS = [
   'attachments',
 ] as const;
 export type ContentsList = (typeof CONTENTS_LISTS)[number];
+
+/**
+ * The notebook's contents for a note drawn among others, which have one over
+ * them all (#745): a note that writes no `contents` block draws none, and one
+ * that does keeps the notebook's choices for the medium as its defaults.
+ */
+export function contentsOfBlocksAlone(
+  settings: NotebookContents | null,
+  medium: Medium,
+): NotebookContents | null {
+  if (settings === null) return null;
+  const root: Layer = { ...(settings as Layer) };
+  const own = layerOf(root[medium]);
+  if (own && CONTENTS_LISTS.some((list) => own[list] !== undefined)) {
+    for (const list of CONTENTS_LISTS) {
+      const kept = { ...layerOf(root[list]), ...layerOf(own[list]) };
+      delete root[list];
+      if (own[list] !== undefined) root[list] = kept;
+    }
+  }
+  return { ...root, screen: 'none', print: 'none' } as NotebookContents;
+}
 
 export interface ContentsForm {
   readonly screen: Where;

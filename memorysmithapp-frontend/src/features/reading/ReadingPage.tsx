@@ -1,12 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  type CSSProperties,
-  type MouseEvent,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -20,9 +12,11 @@ import { FolderIcon, PrinterIcon } from '../../shared/components/icons';
 import { BarLink, NotebookBar, folderCrumbs } from '../structure/NotebookBreadcrumb';
 import type { NotebookOutletContext } from '../structure/NotebookLayout';
 import { useNotebookId } from '../structure/route-ids';
-import { folderTrailOf } from '../structure/trail';
+import { folderTrailForNote, folderTrailOf } from '../structure/trail';
 import { holdAt } from './arrival';
 import { keepPlace } from './keep-place';
+import type { ReadingItem } from './ReadingEntries';
+import { ReadingNow } from './ReadingNow';
 import { ReadingNote } from './ReadingNote';
 import { scrollerOf } from './scroller';
 import { readingOrder, type ReadingEntry } from './reading-order';
@@ -59,14 +53,16 @@ export function ReadingPage() {
 
   const page = useRef<HTMLElement>(null);
   const release = useRef<() => void>(() => undefined);
-  const arrive = (anchor: string) => {
+  const [arrived, setArrived] = useState<{ anchor: string } | null>(null);
+  const arrive = (anchor: string, focus = true) => {
     const root = page.current;
     const target = root?.querySelector<HTMLElement>(`[id="${anchor}"]`);
     if (!root || !target) return;
     release.current();
     release.current = holdAt(target, root);
     // The keyboard and a screen reader go on from what was chosen.
-    target.focus({ preventScroll: true });
+    if (focus) target.focus({ preventScroll: true });
+    setArrived({ anchor });
   };
 
   // The box that scrolls outlives the page, and the page of a note read here
@@ -127,12 +123,6 @@ export function ReadingPage() {
 
   if (scoped && !folder) return <p className="status">{t('common.notFound')}</p>;
 
-  const choose = (anchor: string) => (event: MouseEvent) => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
-    event.preventDefault();
-    arrive(anchor);
-  };
-
   const nameOf = (entry: ReadingEntry) =>
     entry.kind === 'folder' ? entry.folder.name : (entry.note.name ?? t('note.unnamed'));
 
@@ -180,9 +170,31 @@ export function ReadingPage() {
     return drawn;
   };
 
+  const items = entries.map((entry): ReadingItem => ({
+    anchor: anchorOf(entry),
+    name: nameOf(entry),
+    depth: entry.depth,
+    kind: entry.kind,
+  }));
+  /** Down from the folder the page opens on: the bar names those over it. */
+  const trailOf = (anchor: string) => {
+    const entry = entries.find((each) => anchorOf(each) === anchor);
+    if (!entry) return [];
+    const folders =
+      entry.kind === 'folder'
+        ? folderTrailOf(structure.folders, entry.folder.id)
+        : folderTrailForNote(structure.folders, entry.note.id);
+    return folders.slice(Math.max(0, chain.length - 1)).map((each) => each.name);
+  };
+
   return (
     <>
-      <NotebookBar crumbs={[...folderCrumbs(notebookId, chain), { label: t('reading.title') }]}>
+      <NotebookBar
+        crumbs={[
+          ...(folder ? folderCrumbs(notebookId, t, chain) : []),
+          { label: t('reading.title') },
+        ]}
+      >
         {/* The PDF of what is being read, when there is something to read (#746). */}
         {entries.length > 0 ? (
           <BarLink
@@ -193,33 +205,22 @@ export function ReadingPage() {
           />
         ) : null}
       </NotebookBar>
+      {items.length > 0 ? (
+        <ReadingNow
+          page={page}
+          items={items}
+          trailOf={trailOf}
+          arrived={arrived}
+          onArrive={arrive}
+        />
+      ) : null}
       <article className="content-pane is-wide reading-page" ref={page}>
         <h1 className="visually-hidden">{name}</h1>
         {entries.length === 0 ? (
           <p className="folder-empty">
             {scoped ? t('reading.emptyFolder') : t('reading.emptyNotebook')}
           </p>
-        ) : (
-          <nav className="reading-contents" aria-label={t('reading.contents')}>
-            {/* Folded: the mode opens on the text, and not on a list of links. */}
-            <details>
-              <summary className="reading-contents-title">{t('reading.contents')}</summary>
-              <ul>
-                {entries.map((entry) => (
-                  <li
-                    key={anchorOf(entry)}
-                    className={entry.kind === 'folder' ? 'is-folder' : undefined}
-                    style={{ '--reading-depth': entry.depth } as CSSProperties}
-                  >
-                    <a href={`#${anchorOf(entry)}`} onClick={choose(anchorOf(entry))}>
-                      {nameOf(entry)}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          </nav>
-        )}
+        ) : null}
         {draw(entries)}
       </article>
     </>

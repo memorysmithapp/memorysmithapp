@@ -170,6 +170,7 @@ async function open(
   path = `/notebooks/${NOTEBOOK}/read`,
   folders = structure.folders,
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  style = structure.style,
 ) {
   const { ReadingPage } = await import('./ReadingPage');
   await act(async () => {
@@ -179,7 +180,7 @@ async function open(
           <Routes>
             <Route
               path="/notebooks/:notebookId"
-              element={<Outlet context={{ structure: { ...structure, folders } }} />}
+              element={<Outlet context={{ structure: { ...structure, folders, style } }} />}
             >
               <Route path="read" element={<ReadingPage />} />
               <Route path="folders/:folderId/read" element={<ReadingPage />} />
@@ -206,6 +207,14 @@ const click = (element: Element) => {
   return event;
 };
 
+/** The contents, open in its panel over the text. */
+async function openContents(): Promise<HTMLElement> {
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('.reading-now button[aria-expanded]')?.click(),
+  );
+  return host.querySelector<HTMLElement>('.reading-panel')!;
+}
+
 describe('reading mode (#745)', () => {
   it('names every folder and note in order, and asks for none until it comes near', async () => {
     await open();
@@ -213,9 +222,8 @@ describe('reading mode (#745)', () => {
       (each) => each.textContent,
     );
     expect(names).toEqual(['Plans', 'Inner', 'First', 'Second', 'Third']);
-    expect([...host.querySelectorAll('.reading-contents li')].map((li) => li.textContent)).toEqual(
-      names,
-    );
+    const contents = await openContents();
+    expect([...contents.querySelectorAll('li')].map((li) => li.textContent)).toEqual(names);
     expect(link(section(SECOND), 'Second').getAttribute('href')).toBe(
       `/notebooks/${NOTEBOOK.toLowerCase()}/notes/${SECOND.toLowerCase()}`,
     );
@@ -287,7 +295,7 @@ describe('reading mode (#745)', () => {
 
   it('holds the chosen entry while the notes above it land, until the person moves', async () => {
     await open();
-    const contents = host.querySelector('.reading-contents')!;
+    const contents = await openContents();
     expect(click(link(contents, 'Third')).defaultPrevented).toBe(true);
     expect(scrolled).toEqual([section(THIRD)]);
     await approach(FIRST, SECOND);
@@ -308,8 +316,9 @@ describe('reading mode (#745)', () => {
       return answer(notebook, id);
     });
     await open();
+    const contents = await openContents();
     vi.useFakeTimers();
-    click(link(host.querySelector('.reading-contents')!, 'Third'));
+    click(link(contents, 'Third'));
     await act(async () => FakeIntersection.near(section(SECOND)));
     act(() => void vi.advanceTimersByTime(QUIET_MS * 3));
     scrolled = [];
@@ -328,10 +337,9 @@ describe('reading mode (#745)', () => {
 
   it('takes the focus to the chosen entry, so the keyboard goes on from there', async () => {
     await open();
-    const contents = host.querySelector('.reading-contents')!;
-    click(link(contents, 'Third'));
+    click(link(await openContents(), 'Third'));
     expect(document.activeElement).toBe(section(THIRD));
-    click(link(contents, 'Inner'));
+    click(link(await openContents(), 'Inner'));
     expect(document.activeElement?.textContent).toBe('Inner');
   });
 
@@ -346,9 +354,86 @@ describe('reading mode (#745)', () => {
     expect(host.querySelector('.skeleton')).toBeNull();
   });
 
-  it('opens on the text, with the contents folded above it', async () => {
+  it('draws in a note only the contents it writes, and none in the page', async () => {
+    const own = '## Own heading\n\n```contents\n```\n';
+    api.getNote.mockImplementation(async (_notebook: string, id: string) => ({
+      id,
+      raw: id === THIRD ? own : TEXT[id],
+      revision: 'r1',
+    }));
+    const style = { ...DEFAULT_NOTEBOOK_STYLE, contents: { headings: { depth: 2 } } };
+    const { getNotebookStructure } = await import('../../shared/api/source');
+    vi.mocked(getNotebookStructure).mockResolvedValue({ ...structure, style });
+    await open(undefined, undefined, undefined, style);
+    await approach(SECOND, THIRD);
+    expect(section(SECOND).textContent).toContain('Only in second');
+    expect(section(SECOND).querySelector('.contents')).toBeNull();
+    expect(section(THIRD).querySelector('.contents')?.textContent).toContain('Own heading');
+    vi.mocked(getNotebookStructure).mockResolvedValue(structure);
+  });
+
+  it('goes from folder to folder from the band, to either end and no further', async () => {
+    const other = '01J8X2K9QZ3M4N5P6R7S8T9VF3';
+    const fourth = '01J8X2K9QZ3M4N5P6R7S8T9VN4';
+    await open(undefined, [
+      ...structure.folders,
+      folder(other, 'Other', { notes: [note(fourth, 'Fourth')] }),
+    ]);
+    await settle();
+    const band = host.querySelector<HTMLElement>('.reading-now')!;
+    const step = (key: string) =>
+      band.querySelector<HTMLButtonElement>(`button[aria-label="${said(`reading.${key}`)}"]`)!;
+    const off = () =>
+      ['first', 'previous', 'next', 'last'].filter(
+        (key) => step(key).getAttribute('aria-disabled') === 'true',
+      );
+    const folderShown = () => band.querySelector('.reading-now-folder')?.getAttribute('title');
+    const press = async (key: string) => {
+      await act(async () => step(key).click());
+      await settle();
+      return [scrolled.at(-1)?.id, folderShown()];
+    };
+    // Nothing has a place in happy-dom, so the page is taken to its start.
+    expect(await press('first')).toEqual([`reading-folder-${FOLDER}`, 'Plans']);
+    expect(off()).toEqual(['first', 'previous']);
+    expect(await press('next')).toEqual([`reading-folder-${INNER}`, 'Plans / Inner']);
+    expect(await press('next')).toEqual([`reading-folder-${other}`, 'Other']);
+    expect(off()).toEqual(['next', 'last']);
+    const before = scrolled.length;
+    await press('next');
+    expect(scrolled).toHaveLength(before);
+    expect(await press('previous')).toEqual([`reading-folder-${INNER}`, 'Plans / Inner']);
+    expect(await press('last')).toEqual([`reading-folder-${other}`, 'Other']);
+
+    // From inside a note, the one before is the start of the folder it is in.
+    click(link(await openContents(), 'First'));
+    await settle();
+    expect(folderShown()).toBe('Plans / Inner');
+    expect(await press('previous')).toEqual([`reading-folder-${INNER}`, 'Plans / Inner']);
+  });
+
+  it('opens the contents over the text whatever the style says, and closes it', async () => {
     await open();
-    expect(host.querySelector<HTMLDetailsElement>('.reading-contents details')?.open).toBe(false);
+    const button = host.querySelector<HTMLButtonElement>('.reading-now button[aria-expanded]')!;
+    const panel = () => host.querySelector<HTMLElement>('.reading-panel');
+    expect(panel()).toBeNull();
+    await act(async () => button.click());
+    expect([...panel()!.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+      'Plans',
+      'Inner',
+      'First',
+      'Second',
+      'Third',
+    ]);
+    act(() => void document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(button);
+
+    await act(async () => button.click());
+    click(link(panel()!, 'Third'));
+    expect(panel()).toBeNull();
+    expect(scrolled.at(-1)?.id).toBe(`reading-note-${THIRD}`);
+    expect(document.activeElement?.id).toBe(`reading-note-${THIRD}`);
   });
 
   it('follows a link to a note that is read here without leaving the page', async () => {
@@ -463,7 +548,7 @@ describe('reading mode (#745)', () => {
   it('says that there is nothing to read, or no such folder', async () => {
     await open(`/notebooks/${NOTEBOOK}/read`, [folder(FOLDER, 'Plans')]);
     expect(host.querySelector('.folder-empty')?.textContent).toBe(said('reading.emptyNotebook'));
-    expect(host.querySelector('.reading-contents')).toBeNull();
+    expect(host.querySelector('.reading-now')).toBeNull();
     act(() => root.unmount());
     root = createRoot(host);
     await open(`/notebooks/${NOTEBOOK}/folders/${FOLDER}/read`, [folder(FOLDER, 'Plans')]);

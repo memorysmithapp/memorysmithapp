@@ -82,7 +82,7 @@ export function FolderPage() {
   return (
     <>
       <NotebookBar
-        crumbs={[...folderCrumbs(notebookId, chain.slice(0, -1)), { label: folder.name }]}
+        crumbs={[...folderCrumbs(notebookId, t, chain.slice(0, -1)), { label: folder.name }]}
       >
         {/* For every role: reading it changes nothing (#745). */}
         {readingOrder([folder]).length > 0 ? (

@@ -890,7 +890,7 @@ test.describe('the pages of an account', () => {
     await expect(last).toHaveText(words.overview);
   });
 
-  test('[page:/notebooks/:notebookId/folders] lists the folders of a notebook with what each keeps, under the Context', async ({
+  test('[page:/notebooks/:notebookId/folders] lists the folders of a notebook with what each keeps, from the Context and from the content of the menu (#749)', async ({
     app,
     notebook,
     state,
@@ -899,8 +899,12 @@ test.describe('the pages of an account', () => {
     await app.goto(notebook.page('/folders'));
 
     const trail = app.locator('.notebook-bar .notebook-breadcrumb');
-    await expect(trail.getByRole('link', { name: words.context })).toBeVisible();
     await expect(trail.locator('.crumb.is-last')).toHaveText(words.folders);
+    // One page with two ways in, both marked on it and neither inside a folder (#749).
+    const ways = app.locator('aside#notebook-sidebar a.nav-row[href$="/folders"]');
+    await expect(ways).toHaveCount(2);
+    await expect(ways.first()).toHaveClass(/active/);
+    await expect(ways.last()).toHaveClass(/active/);
     const row = app.locator('a.folder-row', { hasText: 'Findings' });
     await expect(row).toBeVisible();
     await expect(app).toHaveTitle(
@@ -910,6 +914,11 @@ test.describe('the pages of an account', () => {
     // The whole row opens the folder.
     await row.click();
     await expect(app).toHaveURL(notebook.page(`/folders/${notebook.folderId.toLowerCase()}`));
+    await expect(ways.first()).not.toHaveClass(/active/);
+    await expect(ways.last()).not.toHaveClass(/active/);
+    // And the trail leads a level up, back to the folders.
+    await trail.locator('a.crumb', { hasText: words.folders }).click();
+    await expect(app).toHaveURL(notebook.page('/folders'));
   });
 
   test('searches the notes of the notebook open from the search of the header, and closes it with Esc wherever the focus went (#192, #418)', async ({
@@ -1838,7 +1847,7 @@ test.describe('the pages of an account', () => {
     await expect(app).toHaveURL(notebook.page(`/notes/${noteId.toLowerCase()}`));
   });
 
-  test('opens the tree on the top-level folders, with no Root above them (#196)', async ({
+  test('opens the tree on the top-level folders, under their root, which folds them (#196, #749)', async ({
     app,
     notebook,
   }) => {
@@ -1849,10 +1858,11 @@ test.describe('the pages of an account', () => {
       tree.locator(':scope > li > .tree-folder a', { hasText: 'Findings' }),
     ).toBeVisible();
     // The trail starts on the shelf of the notebook, then the notebook, and
-    // goes straight to the folder (#422).
+    // goes through the root of the folders to the folder (#422, #749).
     const crumbs = app.locator('.notebook-breadcrumb a');
     await expect(crumbs.first()).toHaveAttribute('href', '/notebooks');
     await expect(crumbs.nth(1)).toHaveText(notebook.name);
+    await expect(crumbs.nth(2)).toHaveAttribute('href', /\/folders$/);
   });
 
   test('widens the sidebar with the window and names every row of the tree whole (#274)', async ({
@@ -1949,17 +1959,26 @@ test.describe('the pages of an account', () => {
     await expect(app.locator('.reading-note').first()).toContainText('Text of chapter One.');
 
     // The notebook whole, from the menu and in the same tab.
-    const whole = app.locator('aside#notebook-sidebar').getByRole('radio').last();
-    await whole.click();
+    const sidebar = app.locator('aside#notebook-sidebar');
+    await sidebar.getByRole('switch').click();
+    await expect(sidebar.locator('.tree-root')).toBeHidden();
+    await sidebar.locator('a.nav-row[href$="/read"]').click();
     await expect(app).toHaveURL(notebook.page('/read'));
-    await expect(whole).toBeChecked();
-    await expect(app.locator('aside#notebook-sidebar .tree-root')).toBeHidden();
+
+    // The band says the folder being read, and goes from one to the next.
+    const band = app.locator('.reading-now');
+    const [, , , , toLast] = await band.getByRole('button').all();
+    await toLast!.click();
+    await expect(band.locator('.reading-now-folder strong')).toHaveText(
+      await app.locator('.reading-folder-name').last().innerText(),
+    );
+    await expect(toLast!).toHaveAttribute('aria-disabled', 'true');
 
     // And on a phone: the contents arrive at a note not loaded yet.
     await app.setViewportSize({ width: 390, height: 844 });
     await app.goto(notebook.page('/read'));
-    await app.locator('.reading-contents-title').click();
-    await app.locator('.reading-contents a', { hasText: 'Chapter Three' }).click();
+    await band.getByRole('button').first().click();
+    await app.locator('.reading-panel a', { hasText: 'Chapter Three' }).click();
     const last = app.locator('.reading-note', { hasText: 'Chapter Three' });
     await expect(last).toContainText('Text of chapter Three.');
     await expect(last.locator('.reading-note-name')).toBeInViewport();
@@ -1970,7 +1989,7 @@ test.describe('the pages of an account', () => {
     expect(box.scroll).toBeLessThanOrEqual(box.client);
   });
 
-  test('[page:/notebooks/:notebookId/print] [page:/notebooks/:notebookId/folders/:folderId/print] [page:/notebooks/:notebookId/pdf] [page:/notebooks/:notebookId/folders/:folderId/pdf] makes one PDF of a folder or of the notebook, whose contents say the page of each note (#746)', async ({
+  test('[page:/notebooks/:notebookId/print] [page:/notebooks/:notebookId/folders/:folderId/print] [page:/notebooks/:notebookId/pdf] [page:/notebooks/:notebookId/folders/:folderId/pdf] makes one PDF of a folder or of the notebook, whose one contents say the page of each note (#746)', async ({
     app,
     owner,
     notebook,
@@ -1988,47 +2007,53 @@ test.describe('the pages of an account', () => {
         content: `---\nname: Part ${name}\n---\n\n## Summary\n\nSee[^1].\n\n${`Text of part ${name}.\n\n`.repeat(30)}[^1]: Foot of ${name}.\n`,
       });
     }
-    const folder = notebook.page(`/folders/${folderId.toLowerCase()}`);
-    for (const address of [`${folder}/print`, notebook.page('/print')]) {
-      await app.goto(address);
-      await expect(app.locator('.print-preview')).toHaveAttribute('data-ready', 'true', {
-        timeout: 90_000,
-      });
-      const printed = await app.locator('.print-preview').evaluate((preview) => {
-        const sheets = [...preview.querySelectorAll('.pagedjs_page')];
-        const ids = [...preview.querySelectorAll('[id]')].map((element) => element.id);
-        return {
-          repeated: ids.filter((id, at) => ids.indexOf(id) !== at),
-          entries: [...preview.querySelectorAll('.contents-entry')].map((entry) => {
-            const id = entry.getAttribute('href')?.slice(1) ?? '';
-            const target = preview.querySelector(`[id="${id}"]`);
-            const sheet = target?.closest('.pagedjs_page');
-            return {
-              name: entry.textContent,
-              leadsTo: target?.textContent,
-              sheet: sheet ? sheets.indexOf(sheet) + 1 : 0,
-            };
-          }),
-        };
-      });
-      expect(printed.repeated).toEqual([]);
-      const parts = printed.entries.filter(({ name }) => name?.startsWith('Part '));
-      expect(parts.map(({ name }) => name)).toEqual(['Part One', 'Part Two', 'Part Three']);
-      for (const { name, leadsTo, sheet } of printed.entries) {
-        expect(leadsTo).toBe(name);
-        expect(sheet).toBeGreaterThan(1);
+    // The contents of the file is the one the notebook's style prints.
+    await owner.ok('PATCH', `${path}/style`, { contents: { headings: {} } });
+    try {
+      const folder = notebook.page(`/folders/${folderId.toLowerCase()}`);
+      for (const address of [`${folder}/print`, notebook.page('/print')]) {
+        await app.goto(address);
+        await expect(app.locator('.print-preview')).toHaveAttribute('data-ready', 'true', {
+          timeout: 90_000,
+        });
+        const printed = await app.locator('.print-preview').evaluate((preview) => {
+          const sheets = [...preview.querySelectorAll('.pagedjs_page')];
+          const ids = [...preview.querySelectorAll('[id]')].map((element) => element.id);
+          return {
+            repeated: ids.filter((id, at) => ids.indexOf(id) !== at),
+            entries: [...preview.querySelectorAll('.contents-entry')].map((entry) => {
+              const id = entry.getAttribute('href')?.slice(1) ?? '';
+              const target = preview.querySelector(`[id="${id}"]`);
+              const sheet = target?.closest('.pagedjs_page');
+              return {
+                name: entry.textContent,
+                leadsTo: target?.textContent,
+                sheet: sheet ? sheets.indexOf(sheet) + 1 : 0,
+              };
+            }),
+          };
+        });
+        expect(printed.repeated).toEqual([]);
+        const parts = printed.entries.filter(({ name }) => name?.startsWith('Part '));
+        expect(parts.map(({ name }) => name)).toEqual(['Part One', 'Part Two', 'Part Three']);
+        for (const { name, leadsTo, sheet } of printed.entries) {
+          expect(leadsTo).toBe(name);
+          expect(sheet).toBeGreaterThan(1);
+        }
       }
-    }
-    for (const address of [`${folder}/pdf`, notebook.page('/pdf')]) {
-      const tab = await app.context().newPage();
-      const download = tab.waitForEvent('download', { timeout: 150_000 }).then(() => 'made');
-      const shown = tab.waitForURL(/\/prints\/[^/]+\.pdf/, { timeout: 150_000 }).then(
-        () => 'made',
-        () => new Promise<string>(() => undefined),
-      );
-      await tab.goto(address);
-      expect(await Promise.race([download, shown])).toBe('made');
-      await tab.close();
+      for (const address of [`${folder}/pdf`, notebook.page('/pdf')]) {
+        const tab = await app.context().newPage();
+        const download = tab.waitForEvent('download', { timeout: 150_000 }).then(() => 'made');
+        const shown = tab.waitForURL(/\/prints\/[^/]+\.pdf/, { timeout: 150_000 }).then(
+          () => 'made',
+          () => new Promise<string>(() => undefined),
+        );
+        await tab.goto(address);
+        expect(await Promise.race([download, shown])).toBe('made');
+        await tab.close();
+      }
+    } finally {
+      await owner.ok('PATCH', `${path}/style`, { contents: null });
     }
   });
 

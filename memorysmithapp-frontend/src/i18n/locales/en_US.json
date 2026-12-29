@@ -221,6 +221,7 @@
     "templateOf": "Template of folder {{folder}}",
     "openFolder": "Open folder",
     "content": "Content",
+    "contentSwitch": "Show the whole content",
     "breadcrumb": "Notebook context trail"
   },
   "folder": {
@@ -1906,6 +1907,11 @@
     "title": "Reading mode",
     "open": "Reading mode",
     "openNotebook": "Read all",
+    "navigation": "Reading navigation",
+    "first": "First",
+    "previous": "Previous",
+    "next": "Next",
+    "last": "Last",
     "contents": "Contents",
     "emptyNotebook": "This notebook has nothing to read yet.",
     "emptyFolder": "This folder has nothing to read yet.",

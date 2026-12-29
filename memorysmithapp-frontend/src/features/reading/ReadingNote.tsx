@@ -151,6 +151,7 @@ function NoteText({
           invalidates={queryKeys.note(notebookId, note.id)}
           actions={false}
           onFollow={onFollow}
+          amongOthers
         />
       </Suspense>
     </div>

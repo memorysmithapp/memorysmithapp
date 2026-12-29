@@ -12,7 +12,12 @@ import { fitTrail, type TrailFit } from './trail-fit';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { FolderNode } from '../../shared/types/api';
-import { contextAddress, folderAddress, notebookAddress } from '../../shared/api/note-address';
+import {
+  contextAddress,
+  folderAddress,
+  foldersAddress,
+  notebookAddress,
+} from '../../shared/api/note-address';
 import type { NotebookOutletContext } from './NotebookLayout';
 import { useNotebookId } from './route-ids';
 import { useIsModel } from '../../shared/api/is-model';
@@ -224,15 +229,19 @@ export function NotebookBreadcrumb({ items }: NotebookBreadcrumbProps) {
   );
 }
 
-export function folderCrumbs(notebookId: string, chain: FolderNode[]): Crumb[] {
-  return chain.map((folder) => ({
-    label: folder.name,
-    to: folderAddress(notebookId, folder.id),
-  }));
+export function folderCrumbs(notebookId: string, t: TFunction, chain: FolderNode[]): Crumb[] {
+  return [
+    // The root they are in, a level up from the first of them (#749).
+    { label: t('structure.folders'), to: foldersAddress(notebookId) },
+    ...chain.map((folder) => ({
+      label: folder.name,
+      to: folderAddress(notebookId, folder.id),
+    })),
+  ];
 }
 
 /**
- * The Guidance, the Templates and the page of the folders are parts of the
+ * The Guidance and the Templates are parts of the
  * Context, and their trail says so: *Caderno / Contexto do caderno / Orientação*.
  */
 export function contextCrumbs(notebookId: string, t: TFunction, page: string): Crumb[] {

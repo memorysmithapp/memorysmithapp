@@ -6,35 +6,162 @@
    over its notes, and the name of a note over the headings inside it, which
    are drawn a step down from its own page, where the note is the whole. */
 
-/* A line a person reads for long, narrower than the page of one note. */
-.content-pane.reading-page {
-  max-width: 48rem;
+/* The band of reading mode, under the bar. What is scrolled to lands below it. */
+:root {
+  --reading-now-h: 44px;
 }
-
-.reading-contents {
-  margin-bottom: 2.5rem;
-  padding: 0.75rem 1.25rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-2xl);
-  background: var(--surface);
-  font-size: var(--text-sm);
+.notebook-content:has(> .reading-now),
+.app-main:has(.reading-now) {
+  scroll-padding-top: calc(var(--bar-h) + var(--reading-now-h));
 }
-.reading-contents-title {
+.reading-now {
+  position: sticky;
+  top: var(--bar-h);
+  z-index: 9;
+  height: var(--reading-now-h);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.reading-now > .content-pane {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  padding-block: 0;
+}
+.reading-now-button {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
   color: var(--text-soft);
   cursor: pointer;
 }
-.content-pane .reading-contents ul {
-  margin: 0.5rem 0 0;
+.reading-now-button:first-child {
+  /* The icon, and not its box, starts where the text does. */
+  margin-left: -9px;
+}
+.reading-now-button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.reading-now-button[aria-expanded='true'] {
+  color: var(--chosen);
+}
+.reading-now-button[aria-disabled='true'] {
+  background: none;
+  color: var(--text-soft);
+  opacity: 0.4;
+  cursor: default;
+}
+.reading-now-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.content-pane .reading-now-folder {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  margin: 0;
+  color: var(--text-soft);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.reading-now-folder svg {
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+}
+/* The folder being read is the last to be cut, the ones over it the first. */
+.reading-now-above,
+.reading-now-folder strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.reading-now-above {
+  flex: 0 1000 auto;
+  min-width: 0;
+}
+.reading-now-folder strong {
+  min-width: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+.reading-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 1.5rem;
+  width: min(26rem, calc(100% - 3rem));
+  max-height: min(60vh, 32rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--menu-shadow);
+  font-size: var(--text-sm);
+}
+.content-pane .reading-panel ul {
+  margin: 0;
   padding: 0;
   list-style: none;
 }
-.content-pane .reading-contents li {
+.content-pane .reading-panel li {
   margin: 0;
-  padding: 0.3rem 0 0.3rem calc(var(--reading-depth) * 1.1rem);
+}
+.reading-panel li.is-folder {
+  font-weight: 600;
+}
+.reading-panel a {
+  display: block;
+  padding: 0.35rem 0.6rem 0.35rem calc(0.6rem + var(--reading-depth) * 1.1rem);
+  border-radius: var(--radius-md);
+  color: var(--text);
   overflow-wrap: anywhere;
 }
-.reading-contents li.is-folder {
+.reading-panel a:hover {
+  background: var(--hover);
+  text-decoration: none;
+}
+.reading-panel a[aria-current] {
+  background: var(--hover);
+  color: var(--chosen);
   font-weight: 600;
+}
+@media (max-width: 560px) {
+  .reading-now-above {
+    display: none;
+  }
+  .reading-now > .content-pane {
+    gap: 0;
+  }
+  .reading-panel {
+    left: 0.75rem;
+    width: calc(100% - 1.5rem);
+  }
+}
+@media (pointer: coarse) {
+  .reading-now-button {
+    height: 44px;
+  }
+  .reading-panel a {
+    padding-block: 0.75rem;
+  }
+}
+@media print {
+  .reading-now {
+    display: none;
+  }
 }
 
 /* A folder is a passage of the text, and one inside another is set in from it
@@ -165,25 +292,5 @@
   }
   .content-pane .reading-note-name {
     font-size: 1.375em;
-  }
-  .content-pane .reading-contents li {
-    padding-left: calc(var(--reading-depth) * 0.75rem);
-  }
-}
-
-/* Under a finger the contents are as tall as any control. */
-@media (pointer: coarse) {
-  .reading-contents {
-    padding-block: 0;
-  }
-  .reading-contents-title {
-    padding-block: 0.75rem;
-  }
-  .content-pane .reading-contents li {
-    padding-block: 0;
-  }
-  .reading-contents li a {
-    display: block;
-    padding-block: 0.75rem;
   }
 }

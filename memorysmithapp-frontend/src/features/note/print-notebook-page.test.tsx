@@ -89,7 +89,7 @@ let text: Record<string, string>;
 
 const structureOf = (
   folders = FOLDERS,
-  style: NotebookStructure['style'] = DEFAULT_NOTEBOOK_STYLE,
+  style: NotebookStructure['style'] = { ...DEFAULT_NOTEBOOK_STYLE, contents: {} },
 ): NotebookStructure => ({
   notebook: { id: NOTEBOOK, name: 'Field notes' } as NotebookStructure['notebook'],
   guidance: null,
@@ -248,6 +248,42 @@ describe('what goes in the file (#746)', () => {
     expect(preview().textContent).toContain(said('reading.emptyFolder'));
     expect(preview().querySelector('.print-contents')).toBeNull();
     expect(api.getNote).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no contents', null, null],
+    ['a contents on the screen alone', { print: 'none' as const }, null],
+    ['a contents at the end', { place: 'end' as const }, 'last'],
+    ['a contents in print alone', { screen: 'none' as const }, 'first'],
+  ])('prints the contents where the style says: %s', async (_name, contents, place) => {
+    api.getNotebookStructure.mockResolvedValue(
+      structureOf(FOLDERS, { ...DEFAULT_NOTEBOOK_STYLE, contents }),
+    );
+    await open();
+    await until(ready);
+    const parts = [...preview().querySelectorAll('.print-part')];
+    const at = parts.findIndex((part) => part.querySelector('.print-contents'));
+    expect(at === -1 ? null : at === 0 ? 'first' : at === parts.length - 1 ? 'last' : at).toBe(
+      place,
+    );
+    expect(preview().querySelector('.print-cover')?.textContent).toBe('Field notes');
+  });
+
+  it('has one contents, and in a note only the one the note writes (#746)', async () => {
+    text = {
+      [FIRST]: '## Heading of first\n',
+      [SECOND]: '## Heading of second\n\n```contents\n```\n',
+    };
+    api.getNotebookStructure.mockResolvedValue(
+      structureOf(FOLDERS, { ...DEFAULT_NOTEBOOK_STYLE, contents: { headings: {} } }),
+    );
+    await open();
+    await until(ready);
+    expect(preview().querySelectorAll('.print-contents')).toHaveLength(1);
+    const own = [...preview().querySelectorAll('.print-note .contents')];
+    expect(own.map((each) => each.textContent)).toEqual([
+      expect.stringContaining('Heading of second'),
+    ]);
   });
 
   it('lays the pages with the style of the notebook', async () => {

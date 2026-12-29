@@ -221,6 +221,7 @@
     "templateOf": "Modelo de nota da pasta {{folder}}",
     "openFolder": "Abrir pasta",
     "content": "Conteúdo",
+    "contentSwitch": "Mostrar o conteúdo inteiro",
     "breadcrumb": "Trilha do contexto do caderno"
   },
   "folder": {
@@ -1909,6 +1910,11 @@
     "title": "Modo leitura",
     "open": "Modo leitura",
     "openNotebook": "Ler tudo",
+    "navigation": "Navegação da leitura",
+    "first": "Primeiro",
+    "previous": "Anterior",
+    "next": "Próximo",
+    "last": "Último",
     "contents": "Sumário",
     "emptyNotebook": "Este caderno ainda não tem nada para ler.",
     "emptyFolder": "Esta pasta ainda não tem nada para ler.",

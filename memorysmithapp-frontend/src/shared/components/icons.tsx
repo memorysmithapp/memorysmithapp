@@ -176,6 +176,33 @@ export function ChevronDownIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** The entry above, in a text read down (#745). */
+export function PreviousIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base(props)}>
+      <path d="m6 15 6-6 6 6" />
+    </svg>
+  );
+}
+
+/** The first entry of a text read down (#745). */
+export function FirstIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base(props)}>
+      <path d="M6 5h12M6 17l6-6 6 6" />
+    </svg>
+  );
+}
+
+/** The last entry of a text read down (#745). */
+export function LastIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base(props)}>
+      <path d="m6 7 6 6 6-6M6 19h12" />
+    </svg>
+  );
+}
+
 /** The way forward, at the end of a row of a menu that opens a page (#201). */
 export function ChevronRightIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -270,6 +297,16 @@ export function FolderIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg {...base(props)}>
       <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+    </svg>
+  );
+}
+
+/** The structure of a notebook: its folders and notes, one inside another (#749). */
+export function StructureIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base(props)}>
+      <path d="M8 5h13M13 12h8M13 19h8" />
+      <path d="M3 4v6a2 2 0 0 0 2 2h4M3 10v7a2 2 0 0 0 2 2h4" />
     </svg>
   );
 }
