@@ -11,6 +11,8 @@ issues each entry cites.
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-29
+
 ### Added
 
 - **Read a notebook, or a folder, from beginning to end as one text.** The switch beside *Content* in the side menu changes the folders for *Read all*, which opens the whole notebook, and *Reading mode*, on a folder's page, opens that folder. Both draw the notes one after the other in the order of the side menu, each under its name, in the style of the notebook and at the width of a note's page. A band that stays at the top says the folder you are reading, opens a table of contents over the text that leads to any folder or note, and goes to the first, the previous, the next and the last folder. A link to a note you are already reading takes you to its text, without leaving the page. Archived notes and the properties of each note are left out, a note shows a table of contents only when it writes its own, notes load as you scroll, and nothing can be changed there: the name of a note opens its page, and going back returns to that note. Whoever reads the notebook has it, a Reader of a share included (#745).
@@ -1523,7 +1525,8 @@ Search by meaning left the version, with the whole vector index: the explanation
 
 - The HMAC key signing the `state` of the CIMD proxy moved from a Lambda environment variable to Secrets Manager, read at runtime. As an environment variable the value sat in clear text.
 
-[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.31.0...HEAD
+[Unreleased]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/memorysmithapp/memorysmithapp/compare/v0.28.0...v0.29.0
