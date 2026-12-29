@@ -76,11 +76,12 @@ interface PrintDto {
 
 /** Starts a print and waits for the renderer to make its file, or say why it did not. */
 async function printed(api: Api, notebookId: string, noteId: string): Promise<PrintDto> {
-  const started = await api.ok<PrintDto>(
-    'POST',
-    `/portability/notebooks/${notebookId}/notes/${noteId}/pdf`,
-    { locale: 'pt_BR' },
-  );
+  return printedAt(api, `/portability/notebooks/${notebookId}/notes/${noteId}/pdf`);
+}
+
+/** The same, of whatever the path prints (#746). */
+async function printedAt(api: Api, path: string): Promise<PrintDto> {
+  const started = await api.ok<PrintDto>('POST', path, { locale: 'pt_BR' });
   expect(started.status).toBe('running');
   return eventually(
     'the print to end',
@@ -162,6 +163,48 @@ test.describe('a note as a PDF made by the server', () => {
       `/portability/notebooks/${unknownId()}/notes/${notebook.noteId}/pdf`,
       {},
     );
+    expect(refused.status).toBe(404);
+  });
+});
+
+test.describe('a folder or a notebook as a PDF made by the server', () => {
+  /** The file of a print that ended well. */
+  async function fileOf(print: PrintDto): Promise<Buffer> {
+    expect(print.failure ?? null).toBeNull();
+    expect(print.status).toBe('ready');
+    const downloaded = await fetch(new URL(print.downloadUrl ?? ''));
+    expect(downloaded.status).toBe(200);
+    expect(downloaded.headers.get('content-type')).toBe('application/pdf');
+    return Buffer.from(await downloaded.arrayBuffer());
+  }
+
+  test('[route:POST /portability/notebooks/:v/folders/:f/pdf] prints a folder as the person who asked (#746)', async ({
+    owner,
+    notebook,
+  }) => {
+    test.setTimeout(240_000);
+    const print = await printedAt(
+      owner,
+      `/portability/notebooks/${notebook.notebookId}/folders/${notebook.folderId}/pdf`,
+    );
+    expect((await fileOf(print)).subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    // A notebook the caller cannot read starts nothing at all.
+    const refused = await owner.call(
+      'POST',
+      `/portability/notebooks/${unknownId()}/folders/${notebook.folderId}/pdf`,
+      {},
+    );
+    expect(refused.status).toBe(404);
+  });
+
+  test('[route:POST /portability/notebooks/:v/pdf] prints the whole notebook as the person who asked (#746)', async ({
+    owner,
+    notebook,
+  }) => {
+    test.setTimeout(240_000);
+    const print = await printedAt(owner, `/portability/notebooks/${notebook.notebookId}/pdf`);
+    expect((await fileOf(print)).subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    const refused = await owner.call('POST', `/portability/notebooks/${unknownId()}/pdf`, {});
     expect(refused.status).toBe(404);
   });
 });

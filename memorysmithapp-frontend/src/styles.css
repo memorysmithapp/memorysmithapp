@@ -935,7 +935,7 @@
   white-space: nowrap;
 }
 
-/* The content of a notebook's sidebar: the rule, its caption and the tree. */
+/* The content of a notebook's sidebar: the rule, how it is read and the tree. */
 .sidebar-content {
   display: flex;
   flex-direction: column;
@@ -966,7 +966,7 @@
   background: var(--surface);
   color: var(--text-soft);
   font: var(--text-xs) var(--sans);
-  line-height: 1;
+  line-height: 1.5;
   cursor: pointer;
 }
 .sidebar-fold:hover {
@@ -1820,6 +1820,18 @@
   font-weight: 500;
 }
 
+/* The title of the content, which says how it is shown, and its switch (#745). */
+.contents-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.contents-tree[hidden] {
+  display: none;
+}
+
 /* ── The navigation of a notebook (#228) ─────────────────────────────────────
    Everything at 400; only what is open goes to 600, its icon in a thicker
    stroke. Never a rule and never blue: the fill is the cursor alone. */
@@ -1842,7 +1854,7 @@
   padding: 0 10px;
   border-radius: var(--radius-md);
   font-size: var(--text-xs);
-  line-height: 1;
+  line-height: 1.5;
   color: var(--text);
 }
 .nav-row.is-child {
@@ -1938,7 +1950,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--text-xs);
-  line-height: 1;
+  line-height: 1.5;
   color: var(--text);
 }
 .tree-folder a:hover {
@@ -2028,7 +2040,7 @@
   gap: 6px;
   font-family: var(--sans);
   font-size: var(--text-xs);
-  line-height: 1;
+  line-height: 1.5;
   color: var(--text-soft);
   white-space: nowrap;
   overflow: hidden;
@@ -2951,7 +2963,7 @@ a:hover > .is-archived,
 .graph-switch-dot.is-on {
   border: 0;
 }
-.graph-switch input {
+:is(.graph-switch input, .contents-switch) {
   appearance: none;
   flex-shrink: 0;
   position: relative;
@@ -2964,7 +2976,7 @@ a:hover > .is-archived,
   cursor: pointer;
   transition: background 0.15s ease-out;
 }
-.graph-switch input::after {
+:is(.graph-switch input, .contents-switch)::after {
   content: '';
   position: absolute;
   top: 2px;
@@ -2976,7 +2988,7 @@ a:hover > .is-archived,
   transition: transform 0.15s ease-out;
 }
 /* On, the track wears the colour its row brings to the drawing (#511). */
-.graph-switch input:checked {
+:is(.graph-switch input, .contents-switch):checked {
   background: var(--switch-on, var(--chosen));
 }
 /* The notes' row: their colour, and no switch, since notes are always drawn. */
@@ -2986,10 +2998,10 @@ a:hover > .is-archived,
 .graph-switch.is-static:hover {
   background: none;
 }
-.graph-switch input:checked::after {
+:is(.graph-switch input, .contents-switch):checked::after {
   transform: translateX(12px);
 }
-.graph-switch input:focus-visible {
+:is(.graph-switch input, .contents-switch):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -4735,8 +4747,8 @@ button.attachment-thumb:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   .notebook-sidebar,
-  .graph-switch input,
-  .graph-switch input::after {
+  :is(.graph-switch input, .contents-switch),
+  :is(.graph-switch input, .contents-switch)::after {
     transition: none;
   }
   /* The placeholder still holds the frame; only the sheen stops. */
@@ -8373,6 +8385,12 @@ button.attachment-thumb:focus-visible {
 }
 .share-licence {
   margin-bottom: 0.75rem;
+}
+/* The e-mail a link asked to share with (#747), never cut. */
+.callout-warning .share-asked {
+  margin: 0.4rem 0 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .share-licence .callout-warning {
   margin: 0 0 0.5rem;

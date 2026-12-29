@@ -64,6 +64,7 @@ import { isArchivedRefusal } from '../api/error-mapper';
 import { queryKeys, type InterfaceQueryKey } from '../api/query-keys';
 import { intlLocale } from '../../i18n/intl-locale';
 import { readingStyles } from '../lib/reading-styles';
+import { contentsOfBlocksAlone } from '../../features/structure/style-settings';
 import { effectiveTheme, usePreferences } from '../store/preferences';
 import { useWriteStatus } from '../store/write-status';
 import { fileKindKey } from './file-kind';
@@ -394,7 +395,18 @@ export function NoteContent({
   printing = false,
   tablesAsAppendices = false,
   noteStyle,
+  onFollow,
+  amongOthers = false,
 }: {
+  /** Drawn with other notes under one contents, so only its own `contents` block draws one (#745). */
+  amongOthers?: boolean;
+  /**
+   * Where a link of the note leads, when the page takes it in its own hands:
+   * reading mode arrives at a note it already draws (#745). Every way a link is
+   * followed comes here, the choice between two notes of one name included.
+   * Left out, the router. Its identity is kept across renders by the page.
+   */
+  onFollow?: ((address: string) => void) | undefined;
   /** In print, each table at the end of the note as an appendix, a reference in its place (#494). */
   tablesAsAppendices?: boolean;
   /**
@@ -438,7 +450,8 @@ export function NoteContent({
   // The renderer's and KaTeX's stylesheets, before the first note draws (#547).
   use(readingStyles());
   const client = useQueryClient();
-  const navigate = useNavigate();
+  const routed = useNavigate();
+  const navigate: (address: string) => void | Promise<void> = onFollow ?? routed;
   const { t, i18n } = useTranslation();
   // The block asks, and the notebook's tables answer (#366).
   const queryTable = useCallback(
@@ -475,7 +488,14 @@ export function NoteContent({
   // and its contents, and the defaults of one that writes a block (#530,
   // #521): the notebook's style, in the renderer's own structure.
   const hostProperties = notebookStyle?.properties as PropertiesSettings | undefined;
-  const hostContents = (notebookStyle?.contents ?? undefined) as ContentsSettings | undefined;
+  const notebookContents = notebookStyle?.contents ?? null;
+  const hostContents = useMemo(
+    () =>
+      ((amongOthers
+        ? contentsOfBlocksAlone(notebookContents, printing ? 'print' : 'screen')
+        : notebookContents) ?? undefined) as ContentsSettings | undefined,
+    [amongOthers, notebookContents, printing],
+  );
   const theme = usePreferences((state) => state.theme);
   const paper = usePreferences((state) => state.paper);
   const scheme = effectiveTheme(theme, paper);
@@ -736,6 +756,7 @@ export function NoteContent({
               : null
           }
           onClose={() => setRow(null)}
+          onFollow={onFollow}
         />
       ) : null}
     </NoteHeader.Provider>

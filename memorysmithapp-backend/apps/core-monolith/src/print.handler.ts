@@ -2,8 +2,9 @@
  * The renderer of prints and previews (#263, #260, RN-PRT-031, RN-PRT-032): a
  * function of its own, because it carries a browser.
  *
- * Each message is one note to draw, as the person who asked. A print opens the
- * page the print tab previews, with their session, laid as the notebook's style says, and the
+ * Each message is one thing to draw, as the person who asked. A print, of a note,
+ * a folder or a notebook (#746), opens the page the print tab previews, with
+ * their session, laid as the notebook's style says, and the
  * pages it lays are saved as a PDF; a preview opens the preview page with the
  * note, or the draft kept beside it, and what it draws is captured as a PNG.
  * Either is kept under their subscription, beside which nothing else is
@@ -17,7 +18,7 @@
  */
 
 import { S3Client } from '@aws-sdk/client-s3';
-import type { PrintJob } from '@memorysmithapp/svc-portability/application/prints';
+import { printIsLate, type PrintJob } from '@memorysmithapp/svc-portability/application/prints';
 import type { PreviewJob } from '@memorysmithapp/svc-portability/application/previews';
 import { S3PrintOutput } from '@memorysmithapp/svc-portability/adapters/prints';
 import { S3PreviewOutput } from '@memorysmithapp/svc-portability/adapters/previews';
@@ -70,6 +71,12 @@ const config: RendererConfig = {
 
 async function print(job: PrintJob): Promise<void> {
   try {
+    // It waited in the queue for longer than the person does.
+    if (printIsLate(job.printId, Date.now())) {
+      annotate(refusedWith('TIMED_OUT'));
+      await output.fail(job.subscriptionId, job.printId, 'TIMED_OUT');
+      return;
+    }
     const rendered = await renderPrint(job, config);
     if (rendered.ok)
       await output.keep(job.subscriptionId, job.printId, rendered.pdf, rendered.name);

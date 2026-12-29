@@ -85,7 +85,6 @@ export interface NoteDetail {
   folderId: string;
   /** `null` when the frontmatter of the note states no name a link could use. */
   name: string | null;
-  folderNames: string[];
   frontmatter: Record<string, string>;
   /** Which of those the notebook wrote as a list; they are drawn as chips. */
   listProperties: string[];

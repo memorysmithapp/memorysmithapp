@@ -16,6 +16,8 @@
  *   POST   /uploads/:t/finish          ->  the whole becomes a file, or is refused
  *   POST   /uploads/:t/link            ->  points it at another notebook (RN-PRT-029)
  *   POST   /notebooks/:v/notes/:n/pdf  ->  starts a print, answers it (RN-PRT-031)
+ *   POST   /notebooks/:v/folders/:f/pdf -> the same, of a folder (#746)
+ *   POST   /notebooks/:v/pdf           ->  the same, of the whole notebook (#746)
  *   GET    /prints/:p                  ->  the print, with a link once its file is made
  *   POST   /notebooks/:v/previews      ->  starts drawing a note or a draft (RN-PRT-032)
  *   GET    /previews/:p                ->  the preview, with its image once it is drawn
@@ -520,10 +522,14 @@ export function createPortabilityRoutes(
   });
 
   /**
-   * A note as a PDF made by the server (RN-PRT-031). A job, as an export is:
-   * the answer is the print, and the screen asks for it until its file is made.
+   * A note, a folder or the whole notebook (#746) as a PDF made by the server
+   * (RN-PRT-031). A job, as an export is: the answer is the print, and the
+   * screen asks for it until its file is made.
    */
-  app.post('/notebooks/:v/notes/:n/pdf', async (c) => {
+  async function startPrinting(
+    c: Context<{ Variables: Variables }>,
+    scope: { noteId?: string; folderId?: string },
+  ): Promise<Response> {
     const request = c.get('portability');
     const notebookId = c.req.param('v') ?? '';
     if (!(await request.canRead(notebookId))) {
@@ -536,18 +542,27 @@ export function createPortabilityRoutes(
         DomainError.validation('That is not a print this page makes', body.error.issues),
       );
     }
-    const refused = await request.contentRefusal?.(notebookId, c.req.param('n') ?? '');
+    const refused =
+      scope.noteId === undefined ? null : await request.contentRefusal?.(notebookId, scope.noteId);
     if (refused) return fail(c, refused);
     const started = await useCases.startPrint(request).execute({
       notebookId,
-      noteId: c.req.param('n') ?? '',
+      ...scope,
       accessToken: request.accessToken,
       locale: body.data.locale,
     });
     return started.ok
       ? c.json({ printId: started.value.printId, status: 'running' }, 202)
       : fail(c, started.error);
-  });
+  }
+
+  app.post('/notebooks/:v/notes/:n/pdf', (c) =>
+    startPrinting(c, { noteId: c.req.param('n') ?? '' }),
+  );
+  app.post('/notebooks/:v/folders/:f/pdf', (c) =>
+    startPrinting(c, { folderId: c.req.param('f') ?? '' }),
+  );
+  app.post('/notebooks/:v/pdf', (c) => startPrinting(c, {}));
 
   app.get('/prints/:p', async (c) => {
     const request = c.get('portability');

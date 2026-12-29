@@ -4,6 +4,7 @@ import { useLiveInterval } from '../../shared/api/live';
 import { useWriteStatus } from '../../shared/store/write-status';
 import { useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { pdfAddress } from '../../shared/api/note-address';
 import { getNote, getTemplate } from '../../shared/api/source';
 import type { FolderNode } from '../../shared/types/api';
 import { NoteContent } from '../../shared/components/NoteContent';
@@ -21,7 +22,6 @@ import { useNoteEditSession } from './edit-session';
 import { newSessionId } from './note-saves';
 import { folderTrailForNote } from '../structure/trail';
 import { BarButton, BarLink, NotebookBar, folderCrumbs } from '../structure/NotebookBreadcrumb';
-import { pdfAddress } from '../../shared/api/note-address';
 import type { NotebookOutletContext } from '../structure/NotebookLayout';
 import { useNotebookId } from '../structure/route-ids';
 import { highlightOf, useSearchHighlight } from './search-highlight';
@@ -139,7 +139,7 @@ export function NotePage({ noteId }: { noteId: string }) {
 
   // The trail of a note stops at the folder that holds it: the name of the
   // note is the title of the page, and the bar never repeats it (#225).
-  const crumbs = folderCrumbs(notebookId, folderTrailForNote(structure.folders, noteId));
+  const crumbs = folderCrumbs(notebookId, t, folderTrailForNote(structure.folders, noteId));
 
   if (isPending) {
     return (
@@ -245,7 +245,8 @@ export function NotePage({ noteId }: { noteId: string }) {
           onClick={() => setHistoryOpen(true)}
         />
         {/* The note's PDF, in a tab of its own that becomes the file (#522):
-            every role that reads it prints it, from the browser's viewer. */}
+            every role that reads it prints it, from the browser's viewer. A
+            folder's and the whole notebook's are made in reading mode (#746). */}
         <BarLink
           icon={<PrinterIcon />}
           label={t('print.short')}

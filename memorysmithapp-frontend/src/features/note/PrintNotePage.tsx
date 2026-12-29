@@ -11,7 +11,6 @@ import {
 import { identifierOf } from '../../shared/api/note-address';
 
 import { queryKeys } from '../../shared/api/query-keys';
-import { usePreferences } from '../../shared/store/preferences';
 import { NotebookIdProvider } from '../../shared/components/notebook-id';
 import { NoteContent, styleOfParts } from '../../shared/components/NoteContent';
 import { NoteSkeleton } from '../../shared/components/skeletons';
@@ -20,6 +19,7 @@ import { DEFAULT_NOTEBOOK_STYLE } from '@memorysmithapp/contracts';
 import { useNotebookId } from '../structure/route-ids';
 import { paginate, unpaginate } from './paginate';
 import { whenDrawn } from './drawn';
+import { fitTables, markPropertiesAtTheEnd, usePaper, useSheetScale } from './sheet';
 
 /**
  * A note alone, laid on A4 pages (#258): the page the server's browser opens
@@ -53,19 +53,14 @@ export function PrintNotePage() {
   const { t } = useTranslation();
   const notebookId = useNotebookId();
   const noteId = identifierOf(useParams().noteId);
-  const setPaper = usePreferences((s) => s.setPaper);
   const client = useQueryClient();
   const source = useRef<HTMLDivElement>(null);
   const preview = useRef<HTMLDivElement>(null);
   const [drawn, setDrawn] = useState(false);
   /** The pages of the choices in force, or null while they are being laid. */
   const [pages, setPages] = useState<number | null>(null);
-  const [scale, setScale] = useState(1);
 
-  useEffect(() => {
-    setPaper(true);
-    return () => setPaper(false);
-  }, [setPaper]);
+  usePaper();
 
   // What the body resolves against is read into the page before it is drawn:
   // a picture drawn before the files arrive is drawn as a file that is missing.
@@ -108,6 +103,7 @@ export function PrintNotePage() {
   const asAppendices = style.printTables === 'appendices';
   const appendixOrientation = style.appendixOrientation ?? orientation;
   const pageWord = t('print.appendixPage');
+  const scale = useSheetScale(preview, orientation);
 
   const failed = !enabled || [structure, names, files, note].some((query) => query.isError);
   const ready = !failed && [structure, names, files, note].every((query) => query.isSuccess);
@@ -182,21 +178,6 @@ export function PrintNotePage() {
   ]);
 
   useEffect(() => () => unpaginate(preview.current), []);
-
-  /**
-   * On a screen narrower than the sheet, the pages are scaled down to its
-   * width rather than reflowed: a page of A4 shows what a page of A4 holds.
-   */
-  useEffect(() => {
-    const area = preview.current;
-    if (!area) return;
-    const sheetWidth = (orientation === 'landscape' ? 297 : 210) * (96 / 25.4);
-    const measure = () => setScale(Math.min(1, (area.clientWidth - 16) / sheetWidth));
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(area);
-    return () => observer.disconnect();
-  }, [orientation]);
 
   if (failed) return <p className="status">{t('common.notFound')}</p>;
 
@@ -273,56 +254,4 @@ export function PrintNotePage() {
       </div>
     </NotebookIdProvider>
   );
-}
-
-/**
- * How small a table may shrink before it wraps instead: below this the type
- * stops being read, and a table that does not fit at it wraps its text.
- */
-const SMALLEST_TABLE = 0.6;
-
-/**
- * Fits every table of the sheet to its width. Wrapping is the stylesheet's
- * (`data-tables="wrap"`); shrinking is measured, a table at a time, because
- * only the drawn table knows how much wider than the sheet it is. Whatever is
- * still wider than the sheet after either breaks inside its words, which is
- * the last resort: it is what split "Kind" into three lines when it was the
- * first.
- */
-function fitTables(root: HTMLElement | null, fit: 'wrap' | 'shrink'): void {
-  if (!root) return;
-  for (const table of root.querySelectorAll<HTMLTableElement>('table')) {
-    table.style.fontSize = '';
-    table.classList.remove('is-wrapped', 'is-broken');
-    const room = table.parentElement?.clientWidth ?? 0;
-    if (room <= 0) continue;
-    const fits = () => table.scrollWidth <= room;
-    if (fit === 'shrink' && !fits()) {
-      // The type shrinks and the padding of the cells does not, so one
-      // measurement undershoots: measure again until it fits or reaches the floor.
-      let scale = 1;
-      for (let pass = 0; pass < 6 && !fits(); pass++) {
-        scale = Math.max(SMALLEST_TABLE, scale * (room / table.scrollWidth) * 0.98);
-        table.style.fontSize = `${Math.floor(scale * 100)}%`;
-        if (scale === SMALLEST_TABLE) break;
-      }
-      if (!fits()) table.classList.add('is-wrapped');
-    }
-    if (!fits()) table.classList.add('is-broken');
-  }
-}
-
-/**
- * The properties the renderer drew at the end of the note (#530) open a page
- * of their own, as a colophon: they are what is left after the body, its
- * footnotes and its appendices aside.
- */
-function markPropertiesAtTheEnd(root: HTMLElement | null): void {
-  if (!root) return;
-  for (const part of root.querySelectorAll<HTMLElement>('.note-properties')) {
-    let next = part.nextElementSibling;
-    while (next && !next.textContent?.trim()) next = next.nextElementSibling;
-    const last = next === null || next.matches('.footnotes, .table-appendix, [role="status"]');
-    part.classList.toggle('print-end', last && part.previousElementSibling !== null);
-  }
 }

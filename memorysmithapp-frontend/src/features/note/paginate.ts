@@ -23,7 +23,8 @@ export const PAGE_MARGINS = '18mm 16mm 20mm';
 
 /**
  * The rules only the paginator reads: the page box, the break before the
- * properties at the end, on a page of their own, and the page each entry of a
+ * properties at the end, on a page of their own, and before a folder of a file
+ * of several notes (#746), and the page each entry of a
  * contents lands on, at its right (#521), a dotted line leading to it (#539),
  * and, when the style asks, a page for each list of a contents and for what
  * follows it (#542). A block kept whole and a heading never alone at the foot
@@ -37,7 +38,7 @@ export function pageRules(
 ): string {
   return `
 @page { size: A4 ${orientation}; margin: ${PAGE_MARGINS}; }
-.print-end { break-before: page; }
+.print-end, .print-opens { break-before: page; }
 ${CONTENTS_ENTRIES}
 ${contentsPages ? CONTENTS_PAGES : ''}
 ${appendices ? appendixRules(appendices) : ''}`;
@@ -219,10 +220,12 @@ const NAMED_ID = /#(-?[A-Za-z_][\w-]*)/g;
  * mermaid draws styles its shapes from a `<style>` of its own, every rule under
  * the SVG's id, and reaches its arrowheads by `url(#…)`.
  */
-export function renamedIds(text: string, ids: ReadonlySet<string>): string {
-  return text.replace(NAMED_ID, (named, id: string) =>
-    ids.has(id) ? `#${PRINTED_ID}${id}` : named,
-  );
+export function renamedIds(
+  text: string,
+  ids: ReadonlySet<string>,
+  prefix: string = PRINTED_ID,
+): string {
+  return text.replace(NAMED_ID, (named, id: string) => (ids.has(id) ? `#${prefix}${id}` : named));
 }
 
 /**
@@ -238,32 +241,44 @@ export function renamedIds(text: string, ids: ReadonlySet<string>): string {
  * outside the note is left as it was. A diagram's stylesheet and its
  * `url(#…)` follow the renamed ids, or its shapes fall back to black (#585).
  */
-export function separateIds(content: ParentNode): void {
+export function separateIds(content: ParentNode, prefix: string = PRINTED_ID): void {
   const ids = new Set<string>();
   for (const element of content.querySelectorAll('[id]')) {
     ids.add(element.id);
-    element.id = PRINTED_ID + element.id;
+    element.id = prefix + element.id;
   }
   if (ids.size === 0) return;
   for (const link of content.querySelectorAll('a[href^="#"]')) {
     const fragment = link.getAttribute('href')?.slice(1) ?? '';
-    if (ids.has(fragmentId(fragment))) link.setAttribute('href', `#${PRINTED_ID}${fragment}`);
+    if (ids.has(fragmentId(fragment))) link.setAttribute('href', `#${prefix}${fragment}`);
   }
   for (const name of ID_REFERENCES) {
     for (const element of content.querySelectorAll(`[${name}]`)) {
       const named = (element.getAttribute(name) ?? '').split(/\s+/).filter(Boolean);
-      element.setAttribute(name, named.map((id) => (ids.has(id) ? PRINTED_ID + id : id)).join(' '));
+      element.setAttribute(name, named.map((id) => (ids.has(id) ? prefix + id : id)).join(' '));
     }
   }
   // A diagram keeps its look: its stylesheet and its url(#…) follow its ids (#585).
   for (const style of content.querySelectorAll('style')) {
-    style.textContent = renamedIds(style.textContent ?? '', ids);
+    style.textContent = renamedIds(style.textContent ?? '', ids, prefix);
   }
   for (const name of URL_REFERENCES) {
     for (const element of content.querySelectorAll(`[${name}]`)) {
       const value = element.getAttribute(name) ?? '';
-      if (value.includes('url(')) element.setAttribute(name, renamedIds(value, ids));
+      if (value.includes('url(')) element.setAttribute(name, renamedIds(value, ids, prefix));
     }
+  }
+}
+
+/**
+ * Gives each note of a file of several (#746) ids of its own: two notes may
+ * have a footnote or a heading of the same id, and a link, a diagram's colours
+ * or the page of an entry of the contents would be the first note's. A part
+ * says in `data-ids` what goes before every id inside it.
+ */
+export function separateNotes(content: ParentNode): void {
+  for (const part of content.querySelectorAll<HTMLElement>('[data-ids]')) {
+    separateIds(part, part.dataset['ids']);
   }
 }
 
@@ -334,6 +349,15 @@ function blockAt(overflow: Range): Element | null {
  * break along.
  */
 export function keepTitleWithTable(overflow: Range): Range | undefined {
+  const moved = tableWithoutRows(overflow);
+  if (!moved?.previousElementSibling) return undefined;
+  const range = overflow.cloneRange();
+  range.setStartBefore(moved);
+  return range;
+}
+
+/** The table, or the title right above it, that an overflow leaves with no row on the page. */
+function tableWithoutRows(overflow: Range): Element | undefined {
   const block = blockAt(overflow);
   const table = block?.matches('table') ? block : block?.querySelector('table');
   if (!block || !table) return undefined;
@@ -342,10 +366,37 @@ export function keepTitleWithTable(overflow: Range): Range | undefined {
   const firstRow = table.querySelector('tbody tr');
   if (firstRow && overflow.comparePoint(firstRow, firstRow.childNodes.length) < 0) return undefined;
   const title = block.previousElementSibling;
-  const moved = title && isTableTitle(title) ? title : block;
-  if (!moved.previousElementSibling) return undefined;
+  return title && isTableTitle(title) ? title : block;
+}
+
+/** What says something of a note on a page besides words. */
+const DRAWN = 'img, svg, table, hr, input';
+
+/**
+ * Where a page breaks when only the name of a note would be left at its foot,
+ * with its properties or a heading at most, in a file of several (#746): the
+ * note goes whole to the next page. A note that opens its page stays.
+ */
+export function keepNameWithNote(overflow: Range): Range | undefined {
+  const start = overflow.startContainer;
+  const element = start.nodeType === ELEMENT_NODE ? (start as Element) : start.parentElement;
+  const note = element?.closest('.print-note');
+  if (!note?.previousElementSibling?.matches('.print-note')) return undefined;
+  const kept = overflow.cloneRange();
+  kept.setStart(note, 0);
+  // The head of a table none of whose rows fits says nothing alone (#537).
+  const headless = tableWithoutRows(overflow);
+  if (headless) kept.setEndBefore(headless);
+  else kept.setEnd(overflow.startContainer, overflow.startOffset);
+  const above = kept.cloneContents();
+  for (const said of above.querySelectorAll(
+    'h1, h2, h3, h4, h5, h6, .properties-box, .note-properties, style',
+  )) {
+    said.remove();
+  }
+  if (above.textContent?.trim() || above.querySelector(DRAWN)) return undefined;
   const range = overflow.cloneRange();
-  range.setStartBefore(moved);
+  range.setStartBefore(note);
   return range;
 }
 
@@ -592,7 +643,8 @@ export function paginate(
       class KeepTogether extends Handler {
         onOverflow(overflow: Range | undefined): Range | undefined {
           return overflow
-            ? (keepTitleWithTable(overflow) ??
+            ? (keepNameWithNote(overflow) ??
+                keepTitleWithTable(overflow) ??
                 keepCaptionWithItem(overflow) ??
                 keepCodeLines(overflow))
             : undefined;
@@ -606,6 +658,7 @@ export function paginate(
 
     const content = document.createDocumentFragment();
     for (const part of source.children) content.appendChild(part.cloneNode(true));
+    separateNotes(content);
     separateIds(content);
     hangContents(source, content);
     splitCodeLines(content);

@@ -36,7 +36,9 @@ export interface PrintJob {
   readonly printId: string;
   readonly subscriptionId: string;
   readonly notebookId: string;
-  readonly noteId: string;
+  /** What the file is of (#746): a note, a folder, or with neither the whole notebook. */
+  readonly noteId?: string;
+  readonly folderId?: string;
   readonly accessToken: string;
   /** The language the page is drawn in, as the person reads it. */
   readonly locale: string;
@@ -84,7 +86,12 @@ const LINK_SECONDS = 900;
  * died leaves no file and no failure behind, and the screen may not wait for
  * one forever.
  */
-export const PRINT_DEADLINE_MILLIS = 3 * 60 * 1000;
+export const PRINT_DEADLINE_MILLIS = 6 * 60 * 1000;
+
+/** Whether the screen has already given up on a print: drawing it would keep the next one waiting. */
+export function printIsLate(printId: string, now: number): boolean {
+  return now - ulidTime(printId) > PRINT_DEADLINE_MILLIS;
+}
 
 export class StartPrint {
   constructor(
@@ -94,12 +101,22 @@ export class StartPrint {
 
   async execute(input: {
     notebookId: string;
-    noteId: string;
+    noteId?: string;
+    folderId?: string;
     accessToken: string;
     locale: string;
   }): Promise<Result<{ printId: string }, DomainError>> {
-    const noteId = canonicalUlid(input.noteId);
-    if (!noteId) return err(DomainError.notFound('Note not found'));
+    // A note, a folder, or with neither the whole notebook (#746).
+    let scope: Pick<PrintJob, 'noteId' | 'folderId'> = {};
+    if (input.noteId !== undefined) {
+      const noteId = canonicalUlid(input.noteId);
+      if (!noteId) return err(DomainError.notFound('Note not found'));
+      scope = { noteId };
+    } else if (input.folderId !== undefined) {
+      const folderId = canonicalUlid(input.folderId);
+      if (!folderId) return err(DomainError.notFound('Folder not found'));
+      scope = { folderId };
+    }
     if (!input.accessToken) {
       return err(DomainError.validation('A print is made as the person who asks for it'));
     }
@@ -108,7 +125,7 @@ export class StartPrint {
       printId,
       subscriptionId: this.subscriptionId,
       notebookId: input.notebookId,
-      noteId,
+      ...scope,
       accessToken: input.accessToken,
       locale: input.locale,
     });
@@ -145,7 +162,7 @@ export class GetPrint {
       });
     }
     if (state.status === 'failed') return ok({ printId, status: 'failed', failure: state.failure });
-    if (this.now() - ulidTime(printId) > PRINT_DEADLINE_MILLIS) {
+    if (printIsLate(printId, this.now())) {
       return ok({ printId, status: 'failed', failure: 'TIMED_OUT' });
     }
     return ok({ printId, status: 'running' });

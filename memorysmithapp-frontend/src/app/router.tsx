@@ -89,11 +89,17 @@ const PrintDashboardPage = lazyPage(() =>
 const DashboardsPage = lazyPage(() =>
   import('../features/dashboards/DashboardsPage').then((module) => module.DashboardsPage),
 );
+const ReadingPage = lazyPage(() =>
+  import('../features/reading/ReadingPage').then((module) => module.ReadingPage),
+);
 const LinkTargetPage = lazyPage(() =>
   import('../features/note/LinkTargetPage').then((module) => module.LinkTargetPage),
 );
 const PrintNotePage = lazyPage(() =>
   import('../features/note/PrintNotePage').then((module) => module.PrintNotePage),
+);
+const PrintNotebookPage = lazyPage(() =>
+  import('../features/note/PrintNotebookPage').then((module) => module.PrintNotebookPage),
 );
 const GeneratePdfPage = lazyPage(() =>
   import('../features/note/GeneratePdfPage').then((module) => module.GeneratePdfPage),
@@ -165,9 +171,18 @@ export const router = createBrowserRouter([
           // A note laid on A4 pages, opened by the renderer of the server to
           // make its PDF (#263) and never from the interface (#522).
           { path: '/notebooks/:notebookId/notes/:noteId/print', element: <PrintNotePage /> },
+          // A folder or a whole notebook laid the same way (#746).
+          { path: '/notebooks/:notebookId/print', element: <PrintNotebookPage /> },
+          {
+            path: '/notebooks/:notebookId/folders/:folderId/print',
+            element: <PrintNotebookPage />,
+          },
           // The tab that becomes a note's PDF (#522), outside the frame of the
           // application, as the file it turns into is.
           { path: '/notebooks/:notebookId/notes/:noteId/pdf', element: <GeneratePdfPage /> },
+          // The same tab for a folder and for the whole notebook (#746).
+          { path: '/notebooks/:notebookId/folders/:folderId/pdf', element: <GeneratePdfPage /> },
+          { path: '/notebooks/:notebookId/pdf', element: <GeneratePdfPage /> },
           // A note or a draft drawn for an agent to see, opened by the renderer
           // of the server and never from the interface (#260): outside the
           // frame of the application, at the reading width.
@@ -281,6 +296,9 @@ export const router = createBrowserRouter([
                       { path: 'model/versions/:version', element: <OldModelVersion kind="own" /> },
                       { path: 'folders', element: <FoldersPage /> },
                       { path: 'folders/:folderId', element: <FolderPage /> },
+                      // The notebook, or one folder, read as one text (#745).
+                      { path: 'read', element: <ReadingPage /> },
+                      { path: 'folders/:folderId/read', element: <ReadingPage /> },
                       { path: 'notes/:noteId', element: <NoteRoute /> },
                       { path: 'links/:target', element: <LinkTargetPage /> },
                       { path: '*', element: <NotFound /> },

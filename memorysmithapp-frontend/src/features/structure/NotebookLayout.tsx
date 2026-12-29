@@ -9,8 +9,8 @@ import { NotebookIdProvider } from '../../shared/components/notebook-id';
 import { NARROW_NOTEBOOK, useMatchMedia } from '../../shared/lib/media';
 import { MobileMenuNotebook } from '../../shared/components/MobileMenu';
 import { NotebookNav } from './NotebookNav';
-import { FolderTree } from './FolderTree';
-import { FolderTreeSkeleton, NoteSkeleton } from '../../shared/components/skeletons';
+import { ContentsIcons, NotebookContents, useContentsView } from './NotebookContents';
+import { NoteSkeleton } from '../../shared/components/skeletons';
 import { SkeletonBar } from '../../shared/components/Skeleton';
 import { queryState } from '../../shared/api/query-state';
 import { messageKeyOf } from '../../shared/api/error-mapper';
@@ -18,6 +18,7 @@ import { useNotebookId } from './route-ids';
 import { queryKeys } from '../../shared/api/query-keys';
 import { flushEverySession, useEditSessions } from '../../shared/store/edit-sessions';
 import { usePreferences } from '../../shared/store/preferences';
+import { AskedShare } from '../sharing/AskedShare';
 import { SidebarFold } from '../../shared/components/SidebarFold';
 
 export interface NotebookOutletContext {
@@ -38,6 +39,9 @@ export function NotebookLayout() {
   const narrow = useMatchMedia(NARROW_NOTEBOOK);
   // Folded to its icons, by the same choice as the shell's sidebar (#414).
   const collapsed = usePreferences((s) => s.sidebarCollapsed);
+
+  // Which way the menu shows the content, the same in both forms of the sidebar (#745).
+  const view = useContentsView(notebookId);
 
   const query = useQuery({
     queryKey: queryKeys.notebookStructure(notebookId),
@@ -93,11 +97,17 @@ export function NotebookLayout() {
   return (
     <NotebookIdProvider notebookId={notebookId}>
       <LeaveGuard />
+      {data ? (
+        <AskedShare
+          notebook={{ id: notebookId, name: data.notebook.name }}
+          owner={data.effectiveRole === 'OWNER'}
+        />
+      ) : null}
       <div className="notebook-layout">
         {narrow ? (
           <MobileMenuNotebook>
             {/* The notebook in the menu of the ☰ (#419), in groups: its name, its
-                Context and its pages, and its content as the tree. Its notes
+                Context and its pages, and its content, by folder or read whole. Its notes
                 are searched from the search at the top of the menu (#418). */}
             <section className="mobile-menu-group" aria-label={data?.notebook.name}>
               <div className="sidebar-head">
@@ -107,12 +117,7 @@ export function NotebookLayout() {
               </div>
               <NotebookNav notebookId={notebookId} />
               <hr className="sidebar-rule" />
-              <p className="sidebar-caption">{t('structure.content')}</p>
-              {data ? (
-                <FolderTree notebookId={notebookId} folders={data.folders} />
-              ) : (
-                <FolderTreeSkeleton />
-              )}
+              <NotebookContents notebookId={notebookId} folders={data?.folders} view={view} />
             </section>
           </MobileMenuNotebook>
         ) : (
@@ -134,14 +139,12 @@ export function NotebookLayout() {
                   </h2>
                 </div>
                 <NotebookNav notebookId={notebookId} />
+                {collapsed ? (
+                  <ContentsIcons notebookId={notebookId} folders={data?.folders} view={view} />
+                ) : null}
                 <div className="sidebar-content">
                   <hr className="sidebar-rule" />
-                  <p className="sidebar-caption">{t('structure.content')}</p>
-                  {data ? (
-                    <FolderTree notebookId={notebookId} folders={data.folders} />
-                  ) : (
-                    <FolderTreeSkeleton />
-                  )}
+                  <NotebookContents notebookId={notebookId} folders={data?.folders} view={view} />
                 </div>
               </div>
               <SidebarFold />

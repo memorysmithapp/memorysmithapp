@@ -160,6 +160,9 @@ export interface ApiStackProps extends StackProps {
   readonly notices?: NoticeWiring | null;
 }
 
+/** How many prints and previews are drawn at the same time: the others wait in the queue. */
+const PRINTS_AT_ONCE = 10;
+
 export class ApiStack extends Stack {
   readonly apiOrigin: string;
   /** Where the parts of an upload are sent (#241). */
@@ -216,7 +219,7 @@ export class ApiStack extends Stack {
     const printQueue = new Queue(this, 'PrintQueue', {
       queueName: physicalName(props.environment, 'mv-print'),
       // Longer than the timeout of the renderer.
-      visibilityTimeout: Duration.minutes(3),
+      visibilityTimeout: Duration.minutes(6),
       deadLetterQueue: { queue: printDlq, maxReceiveCount: 1 },
     });
 
@@ -695,11 +698,14 @@ export class ApiStack extends Stack {
       layers: [chromium],
       memorySize: 2048,
       ephemeralStorageSize: Size.mebibytes(1024),
-      timeout: Duration.minutes(2),
+      // A whole notebook is drawn and saved in one invocation (#746).
+      timeout: Duration.minutes(5),
     });
-    // One note at a time: a browser draws one page well, and a batch would
+    // One job at a time: a browser draws one page well, and a batch would
     // make one long note hold up the others.
-    printer.function.addEventSource(new SqsEventSource(printQueue, { batchSize: 1 }));
+    printer.function.addEventSource(
+      new SqsEventSource(printQueue, { batchSize: 1, maxConcurrency: PRINTS_AT_ONCE }),
+    );
     // It writes the file, or the reason there is none, under `prints/` and
     // `previews/` alone, and reads only the draft a preview draws (#260),
     // which the API kept under `previews/`: the page reads everything else

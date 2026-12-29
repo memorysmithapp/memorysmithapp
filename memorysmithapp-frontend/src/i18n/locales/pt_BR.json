@@ -221,6 +221,7 @@
     "templateOf": "Modelo de nota da pasta {{folder}}",
     "openFolder": "Abrir pasta",
     "content": "Conteúdo",
+    "contentSwitch": "Mostrar o conteúdo inteiro",
     "breadcrumb": "Trilha do contexto do caderno"
   },
   "folder": {
@@ -334,7 +335,9 @@
   "print": {
     "short": "Gerar PDF",
     "open": "Gerar o PDF da nota numa folha A4, para imprimir ou salvar pelo navegador",
-    "appendixPage": ", página "
+    "appendixPage": ", página ",
+    "openFolder": "Gerar o PDF da pasta numa folha A4, para imprimir ou salvar pelo navegador",
+    "openNotebook": "Gerar o PDF do caderno numa folha A4, para imprimir ou salvar pelo navegador"
   },
   "pdf": {
     "title": "Gerando PDF…",
@@ -350,7 +353,18 @@
     },
     "elapsed_one": "Há {{count}} segundo",
     "elapsed_other": "Há {{count}} segundos",
-    "upTo": "uma nota longa pode levar até 3 minutos."
+    "upTo": "uma nota longa pode levar até 6 minutos.",
+    "tooLarge": "É grande demais para um PDF só, que leva até 100 notas e 200 KB de texto. Gere por pasta.",
+    "folder": {
+      "making": "Gerando o PDF da pasta. Ele abre aqui assim que ficar pronto, e daí você imprime ou salva pelo navegador.",
+      "gone": "Esta pasta não existe mais, ou você não tem mais acesso a ela.",
+      "upTo": "uma pasta grande pode levar até 6 minutos."
+    },
+    "notebook": {
+      "making": "Gerando o PDF do caderno. Ele abre aqui assim que ficar pronto, e daí você imprime ou salva pelo navegador.",
+      "gone": "Este caderno não existe mais, ou você não tem mais acesso a ele.",
+      "upTo": "um caderno grande pode levar até 6 minutos."
+    }
   },
   "style": {
     "intro": "Como todas as notas deste caderno aparecem na tela e na impressão, para todo mundo que as lê. Um trecho de uma nota que precise ser diferente usa um bloco :::{style} na própria nota.",
@@ -1383,6 +1397,10 @@
   "sharing": {
     "accept": "Aceitar",
     "reject": "Recusar",
+    "asked": {
+      "check": "Um link preencheu estes campos, e nada foi compartilhado ainda. Confira o e-mail e o acesso: o que a pessoa ler não tem como ser desfeito.",
+      "notOwner": "Só quem é dono deste caderno pode compartilhá-lo. Nada foi compartilhado."
+    },
     "dialog": {
       "title": "Compartilhar caderno",
       "email": "E-mail da pessoa",
@@ -1887,6 +1905,20 @@
     "person": "uma pessoa",
     "agent": "agente {{name}}",
     "agentAs": "agente {{name}} como {{profile}}"
+  },
+  "reading": {
+    "title": "Modo leitura",
+    "open": "Modo leitura",
+    "openNotebook": "Ler tudo",
+    "navigation": "Navegação da leitura",
+    "first": "Primeiro",
+    "previous": "Anterior",
+    "next": "Próximo",
+    "last": "Último",
+    "contents": "Sumário",
+    "emptyNotebook": "Este caderno ainda não tem nada para ler.",
+    "emptyFolder": "Esta pasta ainda não tem nada para ler.",
+    "noteFailed": "Não foi possível carregar esta nota. Abra-a pelo nome ou abra o modo leitura de novo."
   },
   "folderTable": {
     "property": "Propriedade",

@@ -6,8 +6,9 @@ import { useTranslation } from 'react-i18next';
 import { getTemplate, setNoteOrder } from '../../shared/api/source';
 import { Segmented } from '../../shared/components/Segmented';
 import { Hint } from '../../shared/components/Hint';
-import { identifierOf } from '../../shared/api/note-address';
-import { ChevronRightIcon, PencilIcon } from '../../shared/components/icons';
+import { folderReadingAddress, identifierOf } from '../../shared/api/note-address';
+import { readingOrder } from '../reading/reading-order';
+import { ReadingIcon, ChevronRightIcon, PencilIcon } from '../../shared/components/icons';
 import { TemplateSkeleton } from '../../shared/components/skeletons';
 import { FolderNotesTable } from './FolderNotesTable';
 import { FolderRows } from './FolderRows';
@@ -15,7 +16,7 @@ import { TemplateBody } from './TemplateBody';
 import { useDocumentTitle } from '../../shared/components/document-title';
 import type { NotebookOutletContext } from './NotebookLayout';
 import { folderTrailOf } from './trail';
-import { BarButton, NotebookBar, folderCrumbs } from './NotebookBreadcrumb';
+import { BarButton, BarLink, NotebookBar, folderCrumbs } from './NotebookBreadcrumb';
 import { EditFolderDialog } from './EditFolder';
 import { useNotebookId } from './route-ids';
 import { queryKeys } from '../../shared/api/query-keys';
@@ -81,8 +82,17 @@ export function FolderPage() {
   return (
     <>
       <NotebookBar
-        crumbs={[...folderCrumbs(notebookId, chain.slice(0, -1)), { label: folder.name }]}
+        crumbs={[...folderCrumbs(notebookId, t, chain.slice(0, -1)), { label: folder.name }]}
       >
+        {/* For every role: reading it changes nothing (#745). */}
+        {readingOrder([folder]).length > 0 ? (
+          <BarLink
+            icon={<ReadingIcon />}
+            label={t('reading.open')}
+            to={folderReadingAddress(notebookId, folder.id)}
+            sameTab
+          />
+        ) : null}
         {/* The name and the description, which directs the next agent that
             writes here (#278): only a role that writes is offered it. */}
         {writable ? (

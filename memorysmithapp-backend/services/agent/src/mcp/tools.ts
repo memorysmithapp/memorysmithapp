@@ -23,7 +23,11 @@ import {
   type NoteOrder,
   notebookStyleOf,
   notebookStylePatchSchema,
+  isShareLinkAccess,
+  isShareLinkEmail,
   readTagFilter,
+  SHARE_LINK_ACCESSES,
+  shareLinkFragment,
   TAG_LIMIT,
   TAG_MAX_LENGTH,
   readTags,
@@ -1036,6 +1040,8 @@ export class McpToolAdapter {
     private readonly uploadsOrigin: string | null = null,
     /** Whether this installation keeps a community catalog, whose tools it serves only then. */
     private readonly community = true,
+    /** Where the interface answers, for a link the person opens (#747). */
+    private readonly siteOrigin: string | null = null,
   ) {
     this.catalogue = catalogueOf(community);
   }
@@ -1495,6 +1501,50 @@ export class McpToolAdapter {
           );
         }
         return json(notebooks);
+      }
+
+      case 'share_notebook': {
+        const notebookId = requireString(args, 'notebook', 'share_notebook');
+        const email = requireString(args, 'email', 'share_notebook').trim();
+        const access = args['access'] === undefined ? 'reader' : String(args['access']);
+        if (!isShareLinkEmail(email)) {
+          throw new GatewayError('VALIDATION', 'share_notebook takes one e-mail address.');
+        }
+        if (!isShareLinkAccess(access)) {
+          throw new GatewayError(
+            'VALIDATION',
+            `share_notebook takes as "access" one of ${SHARE_LINK_ACCESSES.join(', ')}.`,
+          );
+        }
+        const notebook = (await knowledge.listNotebooks(caller)).find(
+          (each) => each.notebookId === notebookId,
+        );
+        if (!notebook) throw new GatewayError('NOT_FOUND', 'Notebook not found');
+        if (notebook.ownership !== 'own') {
+          throw new GatewayError(
+            'FORBIDDEN',
+            `This notebook is shared with the person by ${notebook.owner ?? 'its owner'}, and only its owner shares it.`,
+          );
+        }
+        if (!this.siteOrigin) {
+          throw new GatewayError(
+            'PRECONDITION_FAILED',
+            'This installation does not say where its interface is: the person shares the ' +
+              'notebook from its menu on Notebooks. Nothing was shared.',
+          );
+        }
+        // Nothing is asked about the e-mail: whether it has an account is the
+        // person's to read, in the dialog (RN-ACC-025, RN-SUB-037).
+        return json({
+          shared: false,
+          confirmAt: `${this.siteOrigin}/notebooks/${notebookId.toLowerCase()}#${shareLinkFragment({ email, access })}`,
+          notebook: notebook.name,
+          email,
+          access,
+          next:
+            'Nothing was shared. Give the person this link: it opens the share dialog filled ' +
+            'in, and only they confirm it. If it asks them to sign in, they open it again after.',
+        });
       }
 
       case 'create_notebook': {

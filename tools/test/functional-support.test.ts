@@ -47,7 +47,13 @@ describe('the pages of the interface', () => {
       // Outside the frame of the application, drawn as the sign-in (#214).
       '/profile/password',
       '/notebooks/:notebookId/notes/:noteId/print',
+      // Several notes on paper, opened by the renderer (#746).
+      '/notebooks/:notebookId/print',
+      '/notebooks/:notebookId/folders/:folderId/print',
       '/notebooks/:notebookId/notes/:noteId/pdf',
+      // The same tab for a folder and for the whole notebook (#746).
+      '/notebooks/:notebookId/folders/:folderId/pdf',
+      '/notebooks/:notebookId/pdf',
       // Opened by the renderer of the server, never from the interface (#260).
       '/notebooks/:notebookId/preview',
       // A dashboard drawn whole for its image, by the same renderer (#368).
@@ -88,6 +94,9 @@ describe('the pages of the interface', () => {
       '/notebooks/:notebookId/model/versions/:version',
       '/notebooks/:notebookId/folders',
       '/notebooks/:notebookId/folders/:folderId',
+      // A notebook, or a folder, read as one text (#745).
+      '/notebooks/:notebookId/read',
+      '/notebooks/:notebookId/folders/:folderId/read',
       '/notebooks/:notebookId/notes/:noteId',
       '/notebooks/:notebookId/links/:target',
       '/notebooks/:notebookId/*',

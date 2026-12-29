@@ -23,11 +23,14 @@ export function TableRowDialog({
   fields,
   note,
   onClose,
+  onFollow,
 }: {
   table: string;
   fields: readonly TableRowField[];
   note?: string | null | undefined;
   onClose: () => void;
+  /** Where the note opens, when the page takes it in its own hands (#745); else, its page. */
+  onFollow?: ((address: string) => void) | undefined;
 }) {
   const { t } = useTranslation();
   return (
@@ -38,7 +41,18 @@ export function TableRowDialog({
       className="table-row-dialog"
       actions={
         note ? (
-          <ButtonLink to={note} variant="primary" onClick={onClose}>
+          <ButtonLink
+            to={note}
+            variant="primary"
+            onClick={(event) => {
+              onClose();
+              const plain = !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
+              if (!onFollow || !plain) return;
+              event.preventDefault();
+              // Once the dialog is gone: nothing under it takes the focus before.
+              setTimeout(() => onFollow(note));
+            }}
+          >
             {t('tables.openNote')}
           </ButtonLink>
         ) : undefined
