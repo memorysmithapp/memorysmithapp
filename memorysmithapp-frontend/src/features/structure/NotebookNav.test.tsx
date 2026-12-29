@@ -15,12 +15,12 @@ vi.mock('../../shared/api/source', () => ({ getModel: vi.fn() }));
 
 const NOTEBOOK = '01J8X2K9QZ3M4N5P6R7S8T9V0A';
 
-function menu(model: unknown): string {
+function menu(model: unknown, at = '/'): string {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   client.setQueryData(queryKeys.model(NOTEBOOK), model);
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[at]}>
         <NotebookNav notebookId={NOTEBOOK} />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -41,5 +41,22 @@ describe('the item of a notebook model', () => {
 
   it('is absent from a notebook that is not one', () => {
     expect(hrefs(menu(null)).some((href) => /\/model$/.test(href ?? ''))).toBe(false);
+  });
+});
+
+describe('the page the menu marks as open', () => {
+  const root = `/notebooks/${NOTEBOOK.toLowerCase()}`;
+  const marked = (at: string) =>
+    [...menu(null, at).matchAll(/<a [^>]*aria-current="page"[^>]*>/g)].flatMap(([link]) =>
+      hrefs(link),
+    );
+
+  it.each([
+    ['', ''],
+    // Reading mode of the notebook is entered from its overview (#745).
+    ['/read', ''],
+    ['/graph', '/graph'],
+  ])('at %s of the notebook is %s', (at, page) => {
+    expect(marked(root + at)).toEqual([root + page]);
   });
 });
