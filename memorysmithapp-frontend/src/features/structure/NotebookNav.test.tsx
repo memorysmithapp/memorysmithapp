@@ -53,10 +53,10 @@ describe('the page the menu marks as open', () => {
 
   it.each([
     ['', ''],
-    // Reading mode of the notebook is entered from its overview (#745).
-    ['/read', ''],
+    // Read whole is chosen, and marked, over its content (#745).
+    ['/read', null],
     ['/graph', '/graph'],
   ])('at %s of the notebook is %s', (at, page) => {
-    expect(marked(root + at)).toEqual([root + page]);
+    expect(marked(root + at)).toEqual(page === null ? [] : [root + page]);
   });
 });

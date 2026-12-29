@@ -13,7 +13,6 @@ import {
   contextAddress,
   modelAddress,
   notebookAddress,
-  readingAddress,
   styleAddress,
   templatesAddress,
 } from '../../shared/api/note-address';
@@ -126,13 +125,8 @@ export function NotebookNav({ notebookId }: { notebookId: string }) {
 
   return (
     <nav className="notebook-nav" aria-label={t('structure.openNavigation')}>
-      {/* What the notebook is, on one screen: its root (#417), and reading
-          mode of the whole notebook, which is entered from it (#745). */}
-      <NavItem
-        to={notebookAddress(notebookId)}
-        end={pathname !== readingAddress(notebookId)}
-        icon={<BookIcon />}
-      >
+      {/* What the notebook is, on one screen: its root (#417). */}
+      <NavItem to={notebookAddress(notebookId)} end icon={<BookIcon />}>
         {t('overview.title')}
       </NavItem>
       <div className="nav-row-wrap">

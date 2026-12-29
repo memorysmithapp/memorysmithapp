@@ -335,9 +335,6 @@
     "short": "Gerar PDF",
     "open": "Gerar o PDF da nota numa folha A4, para imprimir ou salvar pelo navegador",
     "appendixPage": ", página ",
-    "more": "Mais opções de PDF",
-    "folder": "Esta pasta",
-    "notebook": "O caderno inteiro",
     "openFolder": "Gerar o PDF da pasta numa folha A4, para imprimir ou salvar pelo navegador",
     "openNotebook": "Gerar o PDF do caderno numa folha A4, para imprimir ou salvar pelo navegador"
   },
@@ -1911,6 +1908,7 @@
   "reading": {
     "title": "Modo leitura",
     "open": "Modo leitura",
+    "openNotebook": "Ler tudo",
     "contents": "Sumário",
     "emptyNotebook": "Este caderno ainda não tem nada para ler.",
     "emptyFolder": "Esta pasta ainda não tem nada para ler.",

@@ -1,6 +1,7 @@
 /**
- * Where reading mode is offered (#745): the overview of a notebook and the page
- * of a folder, to whoever only reads, and only when there is something to read.
+ * Where a page offers reading mode (#745): a folder's, to whoever only reads and
+ * only when there is something to read. The whole notebook is read from the menu
+ * (`notebook-contents.test.tsx`), and its overview has no button for it.
  */
 
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -76,20 +77,19 @@ const overview = `/notebooks/${NOTEBOOK}`;
 const folderPage = `${overview}/folders/${FOLDER}`;
 
 describe('where reading mode is offered (#745)', () => {
-  it.each([
-    [overview, `href="/notebooks/${NOTEBOOK.toLowerCase()}/read"`],
-    [
-      folderPage,
-      `href="/notebooks/${NOTEBOOK.toLowerCase()}/folders/${FOLDER.toLowerCase()}/read"`,
-    ],
-  ])('%s leads a Reader to it when there is something to read', (path, address) => {
-    expect(draw(path, withNote)).toContain(address);
-    expect(draw(path, allArchived)).not.toMatch(/\/read"/);
+  it('the page of a folder leads a Reader to it when there is something to read', () => {
+    const address = `href="/notebooks/${NOTEBOOK.toLowerCase()}/folders/${FOLDER.toLowerCase()}/read"`;
+    expect(draw(folderPage, withNote)).toContain(address);
+    expect(draw(folderPage, allArchived)).not.toMatch(/\/read"/);
   });
 
-  it.each([overview, folderPage])('opens from %s in the same tab', (path) => {
-    const link = /<a [^>]*\/read"[^>]*>/.exec(draw(path, withNote))?.[0];
+  it('opens from the page of a folder in the same tab', () => {
+    const link = /<a [^>]*\/read"[^>]*>/.exec(draw(folderPage, withNote))?.[0];
     expect(link).toBeDefined();
     expect(link).not.toContain('target=');
+  });
+
+  it('the overview leaves it to the menu', () => {
+    expect(draw(overview, withNote)).not.toMatch(/\/read"/);
   });
 });

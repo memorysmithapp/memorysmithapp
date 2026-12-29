@@ -335,9 +335,6 @@
     "short": "Generate PDF",
     "open": "Generate the note's PDF on A4 pages, to print or save from the browser",
     "appendixPage": ", page ",
-    "more": "More PDF options",
-    "folder": "This folder",
-    "notebook": "The whole notebook",
     "openFolder": "Generate the folder’s PDF on A4 pages, to print or save from the browser",
     "openNotebook": "Generate the notebook’s PDF on A4 pages, to print or save from the browser"
   },
@@ -1908,6 +1905,7 @@
   "reading": {
     "title": "Reading mode",
     "open": "Reading mode",
+    "openNotebook": "Read all",
     "contents": "Contents",
     "emptyNotebook": "This notebook has nothing to read yet.",
     "emptyFolder": "This folder has nothing to read yet.",

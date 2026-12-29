@@ -1948,7 +1948,14 @@ test.describe('the pages of an account', () => {
     });
     await expect(app.locator('.reading-note').first()).toContainText('Text of chapter One.');
 
-    // The notebook whole, on a phone: the contents arrive at a note not loaded yet.
+    // The notebook whole, from the menu and in the same tab.
+    const whole = app.locator('aside#notebook-sidebar').getByRole('radio').last();
+    await whole.click();
+    await expect(app).toHaveURL(notebook.page('/read'));
+    await expect(whole).toBeChecked();
+    await expect(app.locator('aside#notebook-sidebar .tree-root')).toBeHidden();
+
+    // And on a phone: the contents arrive at a note not loaded yet.
     await app.setViewportSize({ width: 390, height: 844 });
     await app.goto(notebook.page('/read'));
     await app.locator('.reading-contents-title').click();
@@ -2848,6 +2855,8 @@ test.describe('the pages of an account', () => {
       // made, named after the note (#263, #522). A browser with a PDF viewer
       // shows it; a headless one, which has none, saves it.
       await paper.emulateMedia({ media: 'screen' });
+      // One button and no menu: a folder's PDF is made in reading mode (#746).
+      await expect(app.locator('.notebook-bar .is-bar')).toHaveCount(2);
       const opening = app.context().waitForEvent('page');
       await app.getByRole('link', { name: words.printNote, exact: true }).click();
       const tab = await opening;

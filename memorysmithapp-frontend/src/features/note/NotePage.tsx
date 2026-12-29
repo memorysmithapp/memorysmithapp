@@ -4,6 +4,7 @@ import { useLiveInterval } from '../../shared/api/live';
 import { useWriteStatus } from '../../shared/store/write-status';
 import { useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { pdfAddress } from '../../shared/api/note-address';
 import { getNote, getTemplate } from '../../shared/api/source';
 import type { FolderNode } from '../../shared/types/api';
 import { NoteContent } from '../../shared/components/NoteContent';
@@ -14,14 +15,13 @@ import { useDocumentTitle } from '../../shared/components/document-title';
 import { updateNote } from '../../shared/api/source';
 
 import { orderedProperties } from '../../shared/components/PropertyValue';
-import { ArchiveIcon, HistoryIcon } from '../../shared/components/icons';
+import { ArchiveIcon, HistoryIcon, PrinterIcon } from '../../shared/components/icons';
 import { NoteHistoryDialog } from './NoteHistory';
 import { queryKeys } from '../../shared/api/query-keys';
 import { useNoteEditSession } from './edit-session';
 import { newSessionId } from './note-saves';
 import { folderTrailForNote } from '../structure/trail';
-import { BarButton, NotebookBar, folderCrumbs } from '../structure/NotebookBreadcrumb';
-import { PdfChoice } from './PdfChoice';
+import { BarButton, BarLink, NotebookBar, folderCrumbs } from '../structure/NotebookBreadcrumb';
 import type { NotebookOutletContext } from '../structure/NotebookLayout';
 import { useNotebookId } from '../structure/route-ids';
 import { highlightOf, useSearchHighlight } from './search-highlight';
@@ -245,9 +245,14 @@ export function NotePage({ noteId }: { noteId: string }) {
           onClick={() => setHistoryOpen(true)}
         />
         {/* The note's PDF, in a tab of its own that becomes the file (#522):
-            every role that reads it prints it, from the browser's viewer. Its
-            folder and the whole notebook are in the menu beside it (#746). */}
-        <PdfChoice notebookId={notebookId} noteId={noteId} folderId={data.folderId} />
+            every role that reads it prints it, from the browser's viewer. A
+            folder's and the whole notebook's are made in reading mode (#746). */}
+        <BarLink
+          icon={<PrinterIcon />}
+          label={t('print.short')}
+          title={t('print.open')}
+          to={pdfAddress(notebookId, noteId)}
+        />
       </NotebookBar>
       <article className="content-pane is-wide" ref={pane}>
         <NoteContent

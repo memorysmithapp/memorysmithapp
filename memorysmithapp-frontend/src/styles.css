@@ -935,7 +935,7 @@
   white-space: nowrap;
 }
 
-/* The content of a notebook's sidebar: the rule, its caption and the tree. */
+/* The content of a notebook's sidebar: the rule, how it is read and the tree. */
 .sidebar-content {
   display: flex;
   flex-direction: column;
@@ -1260,34 +1260,6 @@
   top: calc(100% + 4px);
   right: 0;
   width: 220px;
-}
-/* *Generate PDF* on a note, and the menu of what else goes in one (#746). */
-.pdf-choice {
-  position: relative;
-  display: flex;
-  gap: 2px;
-}
-.button.is-bar.pdf-choice-more {
-  width: 32px;
-  padding: 0;
-}
-.menu.pdf-choice-menu {
-  top: calc(100% + 6px);
-  right: 0;
-}
-@media (max-width: 40rem), (pointer: coarse) {
-  .button.is-bar.pdf-choice-more {
-    width: 44px;
-    min-height: 44px;
-  }
-  .menu.pdf-choice-menu .menu-item {
-    min-height: 44px;
-  }
-}
-/* The bar is a layer of its own: with the menu open it rises over the page,
-   so the sheet of a phone and its scrim cover the header too. */
-.notebook-bar:has(.pdf-choice-menu) {
-  z-index: 60;
 }
 .notebook-card-confirm {
   display: flex;

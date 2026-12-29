@@ -9,8 +9,8 @@ import { NotebookIdProvider } from '../../shared/components/notebook-id';
 import { NARROW_NOTEBOOK, useMatchMedia } from '../../shared/lib/media';
 import { MobileMenuNotebook } from '../../shared/components/MobileMenu';
 import { NotebookNav } from './NotebookNav';
-import { FolderTree } from './FolderTree';
-import { FolderTreeSkeleton, NoteSkeleton } from '../../shared/components/skeletons';
+import { NotebookContents, ReadAllRow } from './NotebookContents';
+import { NoteSkeleton } from '../../shared/components/skeletons';
 import { SkeletonBar } from '../../shared/components/Skeleton';
 import { queryState } from '../../shared/api/query-state';
 import { messageKeyOf } from '../../shared/api/error-mapper';
@@ -104,7 +104,7 @@ export function NotebookLayout() {
         {narrow ? (
           <MobileMenuNotebook>
             {/* The notebook in the menu of the ☰ (#419), in groups: its name, its
-                Context and its pages, and its content as the tree. Its notes
+                Context and its pages, and its content, by folder or read whole. Its notes
                 are searched from the search at the top of the menu (#418). */}
             <section className="mobile-menu-group" aria-label={data?.notebook.name}>
               <div className="sidebar-head">
@@ -114,12 +114,7 @@ export function NotebookLayout() {
               </div>
               <NotebookNav notebookId={notebookId} />
               <hr className="sidebar-rule" />
-              <p className="sidebar-caption">{t('structure.content')}</p>
-              {data ? (
-                <FolderTree notebookId={notebookId} folders={data.folders} />
-              ) : (
-                <FolderTreeSkeleton />
-              )}
+              <NotebookContents notebookId={notebookId} folders={data?.folders} />
             </section>
           </MobileMenuNotebook>
         ) : (
@@ -141,14 +136,10 @@ export function NotebookLayout() {
                   </h2>
                 </div>
                 <NotebookNav notebookId={notebookId} />
+                {collapsed ? <ReadAllRow notebookId={notebookId} folders={data?.folders} /> : null}
                 <div className="sidebar-content">
                   <hr className="sidebar-rule" />
-                  <p className="sidebar-caption">{t('structure.content')}</p>
-                  {data ? (
-                    <FolderTree notebookId={notebookId} folders={data.folders} />
-                  ) : (
-                    <FolderTreeSkeleton />
-                  )}
+                  <NotebookContents notebookId={notebookId} folders={data?.folders} />
                 </div>
               </div>
               <SidebarFold />
