@@ -281,7 +281,8 @@ export function BarButton({
 }
 
 /**
- * A button of the bar that opens a page in a tab of its own (#258). It is a
+ * A button of the bar that opens a page, in a tab of its own (#258) unless it
+ * is one more page of the notebook, as reading mode is (#745). It is a
  * link and not a button that calls `window.open`, so it is announced as one
  * and the browser offers what it offers for any link.
  */
@@ -290,14 +291,21 @@ export function BarLink({
   label,
   title,
   to,
+  sameTab = false,
 }: {
   icon: ReactNode;
   label: string;
   title?: string;
   to: string;
+  sameTab?: boolean;
 }) {
   return (
-    <ButtonLink to={to} target="_blank" variant="bar" title={title ?? label}>
+    <ButtonLink
+      to={to}
+      target={sameTab ? undefined : '_blank'}
+      variant="bar"
+      title={title ?? label}
+    >
       <ActionWord icon={icon} word={label} />
     </ButtonLink>
   );

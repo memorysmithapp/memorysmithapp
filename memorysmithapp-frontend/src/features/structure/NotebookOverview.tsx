@@ -192,6 +192,7 @@ export function NotebookOverview() {
             icon={<ReadingIcon />}
             label={t('reading.open')}
             to={readingAddress(notebookId)}
+            sameTab
           />
         ) : null}
         {/* The name of the notebook is its owner's to change (#578, RN-KNW-099). */}

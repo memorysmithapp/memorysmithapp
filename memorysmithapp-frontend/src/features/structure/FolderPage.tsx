@@ -90,6 +90,7 @@ export function FolderPage() {
             icon={<ReadingIcon />}
             label={t('reading.open')}
             to={folderReadingAddress(notebookId, folder.id)}
+            sameTab
           />
         ) : null}
         {/* The name and the description, which directs the next agent that

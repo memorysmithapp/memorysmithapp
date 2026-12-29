@@ -86,4 +86,10 @@ describe('where reading mode is offered (#745)', () => {
     expect(draw(path, withNote)).toContain(address);
     expect(draw(path, allArchived)).not.toMatch(/\/read"/);
   });
+
+  it.each([overview, folderPage])('opens from %s in the same tab', (path) => {
+    const link = /<a [^>]*\/read"[^>]*>/.exec(draw(path, withNote))?.[0];
+    expect(link).toBeDefined();
+    expect(link).not.toContain('target=');
+  });
 });
