@@ -26,9 +26,10 @@ export interface ContentsView {
 /**
  * The choice of a notebook, held over the sidebar because its two forms, whole
  * and folded to its icons, share it. Arriving at the whole notebook, by any way
- * in, turns the switch to it, and arriving at the root of the structure turns it
- * back, so the row of the open page is in sight; a folder or a note unfolds the
- * structure it is in.
+ * in, turns the switch to it, so the row of the open page is in sight. Nothing
+ * else turns it but the person, in the content itself: the page of the folders
+ * is a part of the Context too, and opening it from there leaves it as it was.
+ * A folder or a note unfolds the tree it is in.
  */
 export function useContentsView(notebookId: string): ContentsView {
   const { pathname } = useLocation();
@@ -41,7 +42,7 @@ export function useContentsView(notebookId: string): ContentsView {
   if (last.pathname !== pathname || last.notebookId !== notebookId) {
     setLast({ pathname, notebookId });
     if (reading) setWhole(true);
-    else if (atRoot || last.notebookId !== notebookId) setWhole(false);
+    else if (last.notebookId !== notebookId) setWhole(false);
     if (atRoot || inStructure || last.notebookId !== notebookId) setOpen(true);
   }
   return { whole, setWhole, open, setOpen };
@@ -66,7 +67,7 @@ function useReading(folders: FolderNode[] | undefined) {
  * its row in the whole sidebar. Each opens its page, and the sidebar stays
  * folded.
  */
-export function ContentsIcons({ notebookId, folders }: Omit<ContentsProps, 'view'>) {
+export function ContentsIcons({ notebookId, folders, view }: ContentsProps) {
   const { t } = useTranslation();
   const { readable } = useReading(folders);
   const root = t('structure.folders');
@@ -79,6 +80,8 @@ export function ContentsIcons({ notebookId, folders }: Omit<ContentsProps, 'view
         className="nav-row"
         title={root}
         aria-label={root}
+        // Chosen here, the folders are what the menu shows once it is unfolded.
+        onClick={() => view.setWhole(false)}
       >
         <StructureIcon />
       </NavLink>

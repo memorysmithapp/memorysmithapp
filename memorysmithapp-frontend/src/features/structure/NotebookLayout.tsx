@@ -140,7 +140,7 @@ export function NotebookLayout() {
                 </div>
                 <NotebookNav notebookId={notebookId} />
                 {collapsed ? (
-                  <ContentsIcons notebookId={notebookId} folders={data?.folders} />
+                  <ContentsIcons notebookId={notebookId} folders={data?.folders} view={view} />
                 ) : null}
                 <div className="sidebar-content">
                   <hr className="sidebar-rule" />

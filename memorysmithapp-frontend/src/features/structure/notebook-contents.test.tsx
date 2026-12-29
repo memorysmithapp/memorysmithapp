@@ -6,7 +6,7 @@
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { FolderNode } from '../../shared/types/api';
 import { folder, note } from '../reading/reading-fixtures';
 import { usePreferences } from '../../shared/store/preferences';
@@ -61,10 +61,11 @@ function Menu({ folders }: { folders?: FolderNode[] | undefined }) {
   return <Shown notebookId={NOTEBOOK} folders={folders} view={view} />;
 }
 
-async function open(at: string, folders?: FolderNode[]) {
+async function open(at: string, folders?: FolderNode[], outside = home) {
   const menu = (
     <>
       <Menu folders={folders} />
+      <Link className="outside" to={outside} />
       <Address />
     </>
   );
@@ -169,6 +170,14 @@ it('selects the root of the structure, and folds what is under it apart', async 
   expect(address()).toBe(`${home}/folders`);
   expect(rootRow()?.getAttribute('aria-current')).toBe('page');
   expect([fold()?.getAttribute('aria-expanded'), tree()]).toEqual(['true', true]);
+});
+
+it('leaves the switch as it was when the folders are opened from outside the content', async () => {
+  await open(`${home}/read`, plans(), `${home}/folders`);
+  expect(toggle()?.checked).toBe(true);
+  await act(async () => host.querySelector<HTMLAnchorElement>('a.outside')?.click());
+  expect(address()).toBe(`${home}/folders`);
+  expect([toggle()?.checked, tree()]).toEqual([true, false]);
 });
 
 it('is two icons that say their names in the folded sidebar, which stays folded', async () => {
